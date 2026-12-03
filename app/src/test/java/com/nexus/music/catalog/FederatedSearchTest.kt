@@ -77,14 +77,15 @@ class FederatedSearchTest {
     }
 
     @Test
-    fun rankerPrefersExactAndStrongTitleMatchesAndPreservesTies() {
+    fun rankerPrefersExactAndStrongTitleMatchesAndPreservesTieOrder() {
         val generic = track("abcdefghijk", "A Train Song")
+        val genericTie = track("mnopqrstuvw", "Night Train")
         val live = track("lmnopqrstuv", "Blue Train Live")
         val exact = track("12345678901", "Blue Train")
 
-        val ranked = SearchResultRanker.rank("Blue Train", listOf(generic, live, exact))
+        val ranked = SearchResultRanker.rank("Blue Train", listOf(generic, live, exact, genericTie))
 
-        assertEquals(listOf(exact, live, generic), ranked)
+        assertEquals(listOf(exact, live, generic, genericTie), ranked)
         assertTrue(ranked.first().title == "Blue Train")
     }
 
