@@ -75,23 +75,17 @@ class SearchPanel(
         }
 
         scopeToggleButton = Button(context).apply {
-            text = "Songs | All"
-            textSize = 11f
+            text = "⌕"
+            textSize = 24f
             isAllCaps = false
             minWidth = 0
             minimumWidth = 0
             minimumHeight = NexusUi.dp(context, 48)
-            setPadding(NexusUi.dp(context, 10), 0, NexusUi.dp(context, 10), 0)
-            typeface = Typeface.DEFAULT_BOLD
-            setOnClickListener {
-                onScopeSelected(
-                    if (selectedScope == YoutubeSearchScope.MUSIC_SONGS) {
-                        YoutubeSearchScope.EVERYTHING
-                    } else {
-                        YoutubeSearchScope.MUSIC_SONGS
-                    }
-                )
-            }
+            setPadding(NexusUi.dp(context, 8), 0, NexusUi.dp(context, 8), 0)
+            typeface = Typeface.DEFAULT
+            isClickable = false
+            isFocusable = false
+            contentDescription = "Search mode: all YouTube videos"
         }
 
         searchRow.addView(queryInput, LayoutParams(0, NexusUi.dp(context, 54), 1f))
@@ -148,18 +142,10 @@ class SearchPanel(
     }
 
     fun setSelectedScope(scope: YoutubeSearchScope) {
-        selectedScope = scope
-        val songsSelected = scope == YoutubeSearchScope.MUSIC_SONGS
-        scopeToggleButton.isSelected = songsSelected
-        scopeToggleButton.contentDescription =
-            "Search scope: ${if (songsSelected) "Songs" else "All"}. Tap to switch."
-        scopeToggleButton.setTextColor(
-            NexusUi.Colors.foreground
-        )
+        selectedScope = YoutubeSearchScope.EVERYTHING
+        scopeToggleButton.setTextColor(NexusUi.Colors.foreground)
         scopeToggleButton.background = NexusUi.rounded(
-            context,
-            if (songsSelected) NexusUi.Colors.raised else NexusUi.Colors.surface,
-            NexusDesignSystem.Shape.control
+            context, NexusUi.Colors.surface, NexusDesignSystem.Shape.control
         )
     }
 }

@@ -186,7 +186,7 @@ class MainActivity : Activity() {
     private var downloadJob: Job? = null
     private var pendingUpdate: NexusUpdate? = null
     private var requiresCleanInstall = false
-    private var selectedScope = YoutubeSearchScope.MUSIC_SONGS
+    private var selectedScope = YoutubeSearchScope.EVERYTHING
     private var searchJob: Job? = null
     private var searchGeneration = 0L
     private var youRenderGeneration = 0L
