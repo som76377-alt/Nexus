@@ -68,7 +68,6 @@ android {
         buildConfigField("String", "PIPED_API_ENDPOINTS", "\"${pipedApiEndpoints.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "INVIDIOUS_API_ENDPOINTS", "\"${invidiousApiEndpoints.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "STREAM_PROVIDER_ORDER", "\"${streamProviderOrder.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
-        buildConfigField("String", "YOUTUBE_DATA_API_KEY", "\"${youtubeDataApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
     buildFeatures { buildConfig = true }
     signingConfigs {
