@@ -49,7 +49,7 @@ internal class ProviderInstanceDiscovery(
                 val discovered = when (provider) {
                     StreamProvider.PIPED -> parsePipedInstances(fetchDirectory(client, PIPED_DIRECTORY_URL))
                     StreamProvider.INVIDIOUS -> parseInvidiousInstances(fetchDirectory(client, INVIDIOUS_DIRECTORY_URL))
-                    StreamProvider.NEWPIPE, StreamProvider.YOUTUBE_DATA_API -> emptyList()
+                    StreamProvider.NEWPIPE -> emptyList()
                 }
                 if (discovered.isNotEmpty()) {
                     preferences.edit()
