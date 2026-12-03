@@ -1,27 +1,23 @@
 package com.nexus.music.ui
 
 import android.graphics.Color
-import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.HorizontalScrollView
 import org.json.JSONArray
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
-import com.nexus.music.catalog.YoutubeSearchScope
 
 /**
  * Home search controls and their presentation containers.
  *
- * Search execution and result rendering remain owned by MainActivity; this view only reports
- * search and scope intents and exposes the status/results slots for the Activity to populate.
+ * Search execution and result rendering remain owned by MainActivity; this view exposes the
+ * all-results search field and the status/results slots for the Activity to populate.
  */
 class SearchPanel(
     context: android.content.Context,
-    initialScope: YoutubeSearchScope,
-    private val onSearchRequested: () -> Unit,
-    private val onScopeSelected: (YoutubeSearchScope) -> Unit
+    private val onSearchRequested: () -> Unit
 ) : LinearLayout(context) {
     val queryInput: EditText
     val statusText = NexusUi.text(
@@ -42,8 +38,7 @@ class SearchPanel(
         orientation = VERTICAL
     }
 
-    private var selectedScope = initialScope
-    private val scopeToggleButton: Button
+    private val searchModeIndicator: ImageView
 
     init {
         orientation = VERTICAL
@@ -56,7 +51,7 @@ class SearchPanel(
         }
 
         queryInput = EditText(context).apply {
-            hint = "Songs, artists, albums..."
+            hint = "Videos, music, artists, channels..."
             setHintTextColor(NexusUi.Colors.muted)
             setTextColor(NexusUi.Colors.foreground)
             textSize = 15f
@@ -74,22 +69,17 @@ class SearchPanel(
             }
         }
 
-        scopeToggleButton = Button(context).apply {
-            text = "⌕"
-            textSize = 24f
-            isAllCaps = false
-            minWidth = 0
-            minimumWidth = 0
-            minimumHeight = NexusUi.dp(context, 48)
-            setPadding(NexusUi.dp(context, 8), 0, NexusUi.dp(context, 8), 0)
-            typeface = Typeface.DEFAULT
+        searchModeIndicator = ImageView(context).apply {
+            setImageResource(android.R.drawable.ic_menu_search)
+            setColorFilter(NexusUi.Colors.foreground)
+            contentDescription = "Search mode: all YouTube videos"
             isClickable = false
             isFocusable = false
-            contentDescription = "Search mode: all YouTube videos"
+            setPadding(NexusUi.dp(context, 7), NexusUi.dp(context, 7), NexusUi.dp(context, 7), NexusUi.dp(context, 7))
         }
 
         searchRow.addView(queryInput, LayoutParams(0, NexusUi.dp(context, 54), 1f))
-        searchRow.addView(scopeToggleButton, LayoutParams(-2, NexusUi.dp(context, 48)))
+        searchRow.addView(searchModeIndicator, LayoutParams(NexusUi.dp(context, 40), NexusUi.dp(context, 48)))
         addView(searchRow, LayoutParams(-1, -2).apply {
             bottomMargin = NexusUi.dp(context, 8)
         })
@@ -138,14 +128,6 @@ class SearchPanel(
 
         addView(statusText, LayoutParams(-1, -2))
         addView(resultsContainer, LayoutParams(-1, -2))
-        setSelectedScope(initialScope)
     }
 
-    fun setSelectedScope(scope: YoutubeSearchScope) {
-        selectedScope = YoutubeSearchScope.EVERYTHING
-        scopeToggleButton.setTextColor(NexusUi.Colors.foreground)
-        scopeToggleButton.background = NexusUi.rounded(
-            context, NexusUi.Colors.surface, NexusDesignSystem.Shape.control
-        )
-    }
 }
