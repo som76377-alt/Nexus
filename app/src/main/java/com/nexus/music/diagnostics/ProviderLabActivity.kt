@@ -289,7 +289,6 @@ class ProviderLabActivity : Activity() {
                     discovery.cachedEndpoints(StreamProvider.INVIDIOUS)).distinct(),
                 client
             )
-            StreamProvider.YOUTUBE_DATA_API -> throw IllegalArgumentException("YouTube Data API is search-only.")
         }
     }
 
