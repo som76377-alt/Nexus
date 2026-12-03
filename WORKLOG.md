@@ -182,3 +182,11 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Ported the ranked-pool preservation fix so reroll/shelf refresh does not shuffle away the discovery engine's relevance ordering.
 - Reroll regenerates the plan; long-press on a recommendation marks it not interested and rerolls. Category browse shortcuts remain available, but are no longer the sole recommendation source.
 - PR #135 code head `99bbe9b` passed Android CI (lint, 272 unit tests with 1 skipped, Debug APK assembled/uploaded) and Web Room Test. Official API pages are cached in memory for 10 minutes (128-entry cap) to reduce repeated quota/data use. Live extractor smoke test was skipped; real API-key/quota behavior and physical-device scroll, visual, mobile-data, and data-use validation remain UNVERIFIED.
+
+
+## Federated search engine replacement — implementation in progress
+
+- Removed the YouTube Data API search source, API-key BuildConfig field, Gradle property/environment injection, CI/release workflow secret injection, Provider enum entry, Provider Lab branch, and API-only tests. Historical entries above remain as an accurate record of the earlier implementation.
+- Search UI queries now use independent NewPipe, Piped, and Invidious sources; NewPipe uses provider-owned continuation cursors, while the public JSON sources currently contribute their first page. The existing stream resolver/playback path is unchanged.
+- Added bounded exact-first query relaxation (one fallback only when a provider returns fewer than eight items), canonical-ID merging, stable per-provider relevance ranking, and a three-minute/96-entry process-local page cache. Search remains all-results mode.
+- Exact head and CI evidence will be recorded after validation. Live provider/rare-video coverage and physical-device network/data/playback behavior remain UNVERIFIED.
