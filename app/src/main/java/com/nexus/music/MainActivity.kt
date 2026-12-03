@@ -240,24 +240,23 @@ class MainActivity : Activity() {
         }
         mainScroll = scroll
         scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            if (activeContentKey == "search" && scroll.childCount > 0 &&
+            if (scroll.childCount > 0 &&
                 scrollY + scroll.height >= scroll.getChildAt(0).height - dp(420)
             ) {
-                val session = activeSearchSession
-                if (session != null && session.state.value.hasMore &&
-                    !session.state.value.isLoadingMore && searchLoadMoreJob?.isActive != true
-                ) {
-                    searchLoadMoreJob = activityScope.launch { session.loadMore() }
+                if (activeContentKey == "search") {
+                    val session = activeSearchSession
+                    if (session != null && session.state.value.hasMore &&
+                        !session.state.value.isLoadingMore && searchLoadMoreJob?.isActive != true
+                    ) {
+                        searchLoadMoreJob = activityScope.launch { session.loadMore() }
+                    }
                 }
+                if (activeContentKey == "home" &&
+                    scrollY + scroll.height >= scroll.getChildAt(0).height - dp(650)
+                ) loadMoreHomeShelves()
             }
         }
-        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            if (activeContentKey == "home" && scroll.childCount > 0 &&
-                scrollY + scroll.height >= scroll.getChildAt(0).height - dp(650)
-            ) {
-                loadMoreHomeShelves()
-            }
-        }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(28), dp(22), dp(32))
@@ -1214,9 +1213,17 @@ class MainActivity : Activity() {
                 fun renderLoadedFeed() {
                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
                     val loadedSpecs = homeShelfSpecs.take(nextHomeShelfIndex)
+                    val discoveryMemory = homeDiscoveryMemory.snapshot()
                     val bucketResults = loadedSpecs.associate { spec ->
                         val snapshot = homeSnapshots[spec.id]
-                        spec.id to (snapshot?.pool ?: cachedById[spec.id] ?: emptyList())
+                        val pool = snapshot?.pool ?: cachedById[spec.id] ?: emptyList()
+                        spec.id to HomeDiscoveryEngine.rankTracks(
+                            tracks = pool,
+                            memory = discoveryMemory,
+                            recentTracks = recentTracks,
+                            savedTracks = savedTracks,
+                            seed = generation xor spec.id.hashCode().toLong()
+                        ).take(HOME_POOL_LIMIT)
                     }
                     val shelves = loadedSpecs.map { spec ->
                         DiscoveryShelf(
@@ -1409,7 +1416,9 @@ class MainActivity : Activity() {
         tracks: List<CatalogTrack>,
         bucket: DiscoveryBucket
     ): List<CatalogTrack> {
-        val longForm = bucket.id in setOf("study", "ambient", "nature") ||\n            (bucket.id.startsWith("explore-") && (bucket.query.contains("long mix", ignoreCase = true) ||\n                bucket.query.contains("long duration", ignoreCase = true)))
+        val longForm = bucket.id in setOf("study", "ambient", "nature") ||
+            (bucket.id.startsWith("explore-") && (bucket.query.contains("long mix", ignoreCase = true) ||
+                bucket.query.contains("long duration", ignoreCase = true)))
         // Category queries already constrain the search. Do not require a second "official"
         // marker here: that discarded ordinary catalogue results and left only Nature ambience.
         // Keep real single-track results, including lyrics, covers and remixes.
