@@ -56,7 +56,6 @@ import com.nexus.music.recommendations.RecommendationCacheStore
 import com.nexus.music.catalog.ResolvedAudio
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.SearchSessionManager
-import com.nexus.music.catalog.RepositorySearchSource
 import com.nexus.music.catalog.YoutubeCatalogRepository
 import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
