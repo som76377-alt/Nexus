@@ -1,26 +1,35 @@
-# Nexus search coverage and fallback
+# Nexus federated search
 
-## Search-source strategy
+## Search behavior
 
-Nexus combines a first-page result from its existing NewPipe/provider resolver with additional independent search sources that are configured and reachable:
+The Search screen always uses the **all-results** scope. It does not apply YouTube's Music category filter. The search icon in the field is an indicator, not a mode switch.
 
-- **YouTube Data API v3** (optional, authoritative official search index) when `YOUTUBE_DATA_API_KEY` / `nexusYoutubeDataApiKey` is supplied at build time. It returns canonical video IDs and metadata and exposes page tokens; scroll-to-bottom requests another page. Music scope uses YouTube's Music category filter, which is narrower than a perfect "all songs" classifier.
-- **Piped and Invidious** are additional best-effort metadata search sources only when their HTTPS instances are configured or have been discovered and cached. They are not treated as permanent or guaranteed services.
-- **NewPipe and the existing provider resolver** remain the default path when no API key is configured or third-party search sources are unavailable.
+Nexus now owns the search orchestration. It does not use the YouTube Data API, an API key, or a Google Cloud quota.
 
-SearchSession deduplicates across source results by parsed YouTube video ID and retains the exact canonical watch URL. The selection path hands that URL to the existing resolver; it does not reconstruct IDs from titles.
+## Search sources
 
-## Optional official API configuration
+- **NewPipeExtractor** is the primary public YouTube search source. It returns canonical video URLs and metadata; its continuation page is retained in an opaque, session-owned cursor so scrolling can request more results.
+- **Piped** and **Invidious** are independent, best-effort metadata sources. Nexus reads their public instance directories, accepts HTTPS endpoints only, caches the last known-good endpoint lists, and rotates across available instances. Instances are not permanent or guaranteed.
+- The existing resolver remains responsible for converting a selected canonical video URL into playable audio. Search providers do not supply a stream URL to the player.
 
-1. In Google Cloud, create a project, enable **YouTube Data API v3**, and create an API key.
-2. Restrict the key to YouTube Data API v3 and, where practical, the Nexus Android package plus signing-certificate fingerprints. A key compiled into an APK is extractable; it is not a server secret.
-3. Local build: `./gradlew :app:assembleDebug -PnexusYoutubeDataApiKey=YOUR_KEY`, or set `YOUTUBE_DATA_API_KEY` in the build environment.
-4. GitHub Actions: add repository secret `YOUTUBE_DATA_API_KEY`; Android CI and signed validation workflows pass it to Gradle if configured. Without the secret, builds still succeed and use the available extractor/instance sources.
+All sources are queried independently within the SearchSession concurrency/deadline limits. Results are de-duplicated by canonical YouTube video ID. Each provider page is ranked against the original query using title and channel/uploader matches; ties preserve the provider's returned order, and already displayed results are never reordered.
 
-The YouTube Data API quota is project-wide. `search.list` costs 100 quota units per request; the standard default quota is commonly 10,000 units/day, so a configured project has roughly 100 search-page requests/day absent quota changes or other API usage. The source requests 25 results/page, caches each successful query/page in memory for 10 minutes (up to 128 page entries), and only asks for subsequent pages when the user scrolls. SearchSession caps each source at three pages (up to 75 items) for one query. Monitor the Cloud Console quota and restrict the key.
+## Bounded query expansion and caching
 
-## What “missing videos” means
+1. Nexus tries the exact user query first.
+2. Only when a provider returns fewer than eight results does it try at most one conservative fallback: remove query quotation marks, relax punctuation, or drop the last token from a query of at least four tokens.
+3. The fallback is merged with the exact-query results and de-duplicated. The original query remains the pagination source, so a broader fallback cannot replace the user's actual search.
 
-This increases discoverability for public, indexed videos; it cannot guarantee every YouTube item. Private, deleted, unlisted (not surfaced by search), age/region-restricted, unavailable, or unindexed videos may not appear or may not be resolvable.
+Successful first pages are cached in memory for three minutes, with a 96-entry limit, by provider/query/scope. Failures are not cached. NewPipe continuation pages are fetched only when the user scrolls; SearchSession currently caps a source at three pages. Piped and Invidious currently contribute their first page only.
 
-The API supplies metadata/video IDs, not audio stream URLs. Nexus still attempts its existing resolver for background audio. If that fails, it offers to open the original canonical YouTube URL in the YouTube app/browser. This deliberately does **not** inject scripts into a hidden WebView or extract streams from an embedded player: that approach is brittle and can conflict with YouTube's terms and playback restrictions. Review YouTube API Services terms and applicable platform terms before distributing an app that combines API-derived results with third-party extraction/background playback.
+This design deliberately avoids sending speculative keyword floods on every search. The extra fallback request is conditional on sparse results, and duplicate IDs are discarded before they reach the UI.
+
+## Limits and playback
+
+This is a federated metasearch engine, not a locally owned copy of YouTube's index. It can improve coverage by combining independent sources, but cannot guarantee every public video. Private, deleted, unlisted, region/age-restricted, unindexed, or source-blocked videos may be absent. Piped/Invidious instance outages or upstream changes can reduce coverage.
+
+A search result is not proof that background audio can be resolved. Nexus passes the canonical video URL to its existing resolver. When resolution fails, the UI offers the original video in YouTube or a browser. No hidden WebView player scripting or stream extraction was added.
+
+## Validation
+
+Unit tests cover source expansion limits, result de-duplication, query relevance ordering, cache expiry, provider failure isolation, and NewPipe page cursor handling at the SearchSession boundary. Live provider availability, long-tail coverage, mobile-data usage, Wi-Fi behavior, and playback on physical devices must still be verified on-device.
