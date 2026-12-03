@@ -12,139 +12,139 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.nexus.music.catalog.YoutubeSearchScope
 
+data class HomeDiscoveryCategory(
+    val id: String,
+    val label: String,
+    val query: String,
+    val scope: YoutubeSearchScope
+)
+
+data class HomeDiscoveryGroup(
+    val title: String,
+    val categories: List<HomeDiscoveryCategory>
+)
+
 /**
- * Editorial Home discovery header. It only emits search intents; catalogue and playback
- * remain owned by MainActivity and the existing repository/service paths.
+ * Home's local library shortcuts and category browser.
+ * Category labels and search intents come from genre-buckets.json; this view does no networking.
  */
 class HomeDiscoveryView(
     context: Context,
-    private val onExplore: (String, YoutubeSearchScope) -> Unit,
-    private val onProviderLab: () -> Unit
+    private val onSaved: () -> Unit,
+    private val onHistory: () -> Unit,
+    private val onPlaylists: () -> Unit,
+    private val onBlend: () -> Unit,
+    partnerConnected: Boolean,
+    categories: List<HomeDiscoveryGroup>,
+    private val onCategorySelected: (HomeDiscoveryCategory) -> Unit
 ) : LinearLayout(context) {
-    private val ink = NexusDesignSystem.Palette.carbonInk
+    private val ink = NexusDesignSystem.Palette.foreground
     private val muted = NexusDesignSystem.Palette.muted
+    private val interfaceTypeface = NexusDesignSystem.Type.interfaceText(context)
+    private val boldTypeface = Typeface.create(interfaceTypeface, Typeface.BOLD)
 
     init {
         orientation = VERTICAL
-        setPadding(0, 0, 0, dp(24))
+        setPadding(0, dp(10), 0, dp(22))
 
         addView(TextView(context).apply {
-            text = "NEXUS"
-            setOnLongClickListener { onProviderLab(); true }
-            contentDescription = "Nexus. Long-press to open Provider Lab."
-            textSize = 11f
-            letterSpacing = 0.09f
-            setTextColor(NexusDesignSystem.Palette.deepVinylGreen)
-            typeface = NexusDesignSystem.Type.technical(context)
-        }, LayoutParams(-1, -2))
-
-        addView(TextView(context).apply {
-            text = "Find your\nnext favourite."
-            textSize = 36f
+            text = "Nexus"
+            textSize = 32f
             setTextColor(ink)
-            typeface = NexusDesignSystem.Type.display(context)
-            setLineSpacing(dp(1).toFloat(), 0.96f)
-            setPadding(0, dp(16), 0, dp(10))
+            typeface = interfaceTypeface
         }, LayoutParams(-1, -2))
 
-        addView(TextView(context).apply {
-            text = "Discover music beyond your usual rotation."
-            textSize = 14f
-            setTextColor(muted)
-            typeface = NexusDesignSystem.Type.interfaceText(context)
-        }, LayoutParams(-1, -2))
-
-        val feature = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = GradientDrawable().apply {
-                setColor(NexusDesignSystem.Palette.deepVinylGreen)
-                cornerRadius = dp(4).toFloat()
-            }
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            setOnClickListener { onExplore("Indian independent music", YoutubeSearchScope.MUSIC_SONGS) }
-            isClickable = true
-            isFocusable = true
-            minimumHeight = dp(132)
-            contentDescription = "Explore independent Indian music"
-        }
-        feature.addView(TextView(context).apply {
-            text = "FROM INDIA"
-            textSize = 10f
-            letterSpacing = 0.12f
-            setTextColor(Color.rgb(226, 210, 177))
-            typeface = NexusDesignSystem.Type.technical(context)
-        })
-        feature.addView(TextView(context).apply {
-            text = "Independent voices."
-            textSize = 29f
-            setTextColor(NexusDesignSystem.Palette.sleeveWhite)
-            typeface = NexusDesignSystem.Type.display(context)
-            setPadding(0, dp(12), 0, dp(6))
-        })
-        feature.addView(TextView(context).apply {
-            text = "Explore the Indian independent scene  →"
-            textSize = 12f
-            setTextColor(Color.rgb(236, 222, 197))
-            typeface = NexusDesignSystem.Type.interfaceText(context)
-        })
-        addView(feature, LayoutParams(-1, -2).apply {
-            topMargin = dp(22)
-            bottomMargin = dp(26)
-        })
-
-        addView(TextView(context).apply {
-            text = "START WITH A SOUND"
-            textSize = 10f
-            letterSpacing = 0.08f
-            setTextColor(muted)
-            typeface = NexusDesignSystem.Type.technical(context)
-        }, LayoutParams(-1, -2))
-
-        val scroll = HorizontalScrollView(context).apply {
+        val shortcutsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
         }
-        val categoriesRow = LinearLayout(context).apply {
+        val shortcuts = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            setPadding(0, dp(6), dp(4), dp(2))
+            gravity = Gravity.CENTER_VERTICAL
         }
-        HomeDiscoveryCategoryCatalog.load(context)
-            .flatMap { it.categories }
-            .forEach { category ->
-                val categoryView = TextView(context).apply {
+        listOf(
+            "Saved" to onSaved,
+            "History" to onHistory,
+            "Playlists" to onPlaylists
+        ).forEach { (label, action) ->
+            shortcuts.addView(shortcut(label, action), LayoutParams(-2, dp(48)).apply {
+                marginEnd = dp(10)
+            })
+        }
+        if (partnerConnected) {
+            shortcuts.addView(shortcut("Blend", onBlend), LayoutParams(-2, dp(48)))
+        }
+        shortcutsScroll.addView(shortcuts)
+        addView(shortcutsScroll, LayoutParams(-1, dp(52)))
+
+        addView(TextView(context).apply {
+            text = "Browse"
+            textSize = 18f
+            setTextColor(ink)
+            typeface = boldTypeface
+            setPadding(0, dp(12), 0, dp(5))
+        }, LayoutParams(-1, -2))
+
+        categories.filter { it.categories.isNotEmpty() }.forEach { group ->
+            addView(TextView(context).apply {
+                text = group.title
+                textSize = 14f
+                setTextColor(muted)
+                typeface = boldTypeface
+                setPadding(0, dp(7), 0, 0)
+            }, LayoutParams(-1, -2))
+
+            val categoryScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                clipToPadding = false
+                setPadding(0, 0, dp(4), 0)
+            }
+            val categoryRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            group.categories.forEach { category ->
+                categoryRow.addView(TextView(context).apply {
                     text = category.label
                     textSize = 13f
                     setTextColor(ink)
-                    typeface = Typeface.create(
-                        NexusDesignSystem.Type.interfaceText(context),
-                        Typeface.NORMAL
-                    )
+                    typeface = interfaceTypeface
                     gravity = Gravity.CENTER
-                    setPadding(dp(12), 0, dp(12), 0)
                     minimumHeight = dp(48)
+                    setPadding(dp(12), 0, dp(12), 0)
                     isClickable = true
                     isFocusable = true
                     background = RippleDrawable(
-                        ColorStateList.valueOf(Color.argb(24, 38, 33, 30)),
+                        ColorStateList.valueOf(Color.argb(28, 255, 255, 255)),
                         null,
                         null
                     )
-                    setOnClickListener { onExplore(category.query, category.scope) }
-                }
-                categoriesRow.addView(categoryView, LayoutParams(-2, dp(48)).apply {
-                    marginEnd = dp(4)
+                    setOnClickListener { onCategorySelected(category) }
+                }, LayoutParams(-2, dp(48)).apply {
+                    marginEnd = dp(3)
                 })
             }
-        scroll.addView(categoriesRow)
-        addView(scroll, LayoutParams(-1, -2))
+            categoryScroll.addView(categoryRow)
+            addView(categoryScroll, LayoutParams(-1, dp(50)))
+        }
+    }
 
-        addView(TextView(context).apply {
-            text = "Search and sort by popularity, title or duration."
-            textSize = 11f
-            setTextColor(muted)
-            typeface = NexusDesignSystem.Type.interfaceText(context)
-            setPadding(0, dp(8), 0, 0)
-        }, LayoutParams(-1, -2))
+    private fun shortcut(label: String, action: () -> Unit) = TextView(context).apply {
+        text = label
+        textSize = 14f
+        setTextColor(ink)
+        typeface = boldTypeface
+        gravity = Gravity.CENTER
+        minWidth = dp(48)
+        minHeight = dp(48)
+        isClickable = true
+        isFocusable = true
+        background = GradientDrawable().apply {
+            setColor(NexusDesignSystem.Palette.surface)
+            cornerRadius = dp(NexusDesignSystem.Shape.control).toFloat()
+        }
+        setPadding(dp(14), 0, dp(14), 0)
+        setOnClickListener { action() }
     }
 
     private fun dp(value: Int): Int =

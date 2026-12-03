@@ -12,12 +12,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsets
-import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -32,6 +34,7 @@ import android.widget.Toast
 import androidx.media3.common.Player
 import coil3.load
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.blend.TasteProfileComputer
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
 import com.nexus.music.ui.NexusUi
@@ -39,31 +42,41 @@ import com.nexus.music.ui.NowPlayingView
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.SearchPanel
 import com.nexus.music.ui.YouView
+import com.nexus.music.ui.PlaylistHubView
+import com.nexus.music.ui.NexusExperienceSettings
+import com.nexus.music.ui.NexusHaptics
+import com.nexus.music.ui.MaterialSurface
+import com.nexus.music.ui.DebugJankMonitor
+import com.nexus.music.ui.HomeDiscoveryCategory
+import com.nexus.music.ui.HomeDiscoveryGroup
+import com.nexus.music.recommendations.GenreBucket
+import com.nexus.music.recommendations.RecommendationMixer
+import com.nexus.music.recommendations.RecommendationHistoryStore
+import com.nexus.music.recommendations.RecommendationCacheStore
 import com.nexus.music.catalog.ResolvedAudio
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.SearchSessionManager
 import com.nexus.music.catalog.RepositorySearchSource
+import com.nexus.music.catalog.YoutubeCatalogRepository
 import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
-import com.nexus.music.catalog.HomeRerollSelector
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.playback.PlaybackConnection
-import com.nexus.music.playback.AudioPrefetchCoordinator
 import com.nexus.music.playback.PlaybackSnapshot
-import com.nexus.music.playback.AudioCacheStore
 import com.nexus.music.playback.CachedAudioResolver
 import com.nexus.music.playback.PersistentAudioCacheLookup
+import com.nexus.music.playback.AudioPrefetchCoordinator
+import com.nexus.music.performance.NexusPerformance
 import com.nexus.music.update.GitHubReleaseUpdater
 import com.nexus.music.update.InstallPermissionRequiredException
 import com.nexus.music.update.NexusUpdate
 import com.nexus.music.update.NexusUpdateInstaller
 import com.nexus.music.update.NexusUpdateScheduler
 import com.nexus.music.update.UpdateCheckResult
-import com.nexus.music.performance.NexusPerformance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -72,14 +85,34 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import kotlin.random.Random
 
 class MainActivity : Activity() {
     private enum class SearchSort { RELEVANCE, POPULAR, TITLE, DURATION }
+
+    private data class DiscoveryBucket(
+        val id: String,
+        val label: String,
+        val query: String,
+        val scope: YoutubeSearchScope
+    )
+    private data class DiscoveryShelf(
+        val id: String,
+        val title: String,
+        val buckets: List<DiscoveryBucket>
+    )
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { NexusCatalog.repository(this) }
     private var searchSessionManager: SearchSessionManager? = null
-
     private fun searchSessions(): SearchSessionManager = searchSessionManager
         ?: SearchSessionManager(activityScope, listOf(RepositorySearchSource(repository))).also {
             searchSessionManager = it
@@ -88,36 +121,9 @@ class MainActivity : Activity() {
     private val updateChecker by lazy { GitHubReleaseUpdater() }
     private val progressHandler = Handler(Looper.getMainLooper())
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var searchPanel: SearchPanel
     private lateinit var homeShelvesContainer: LinearLayout
-    private lateinit var homeLoadingText: TextView
-    private var homeLoadJob: Job? = null
-    private var homeGeneration = 0L
-    private var homeRerollButton: Button? = null
-    private val homeCache by lazy { HomeDiscoveryCacheStore(this) }
-    private val audioPrefetch by lazy {
-        AudioPrefetchCoordinator(
-            scope = activityScope,
-            resolveInBackground = { sourceUrl ->
-                CachedAudioResolver(
-                    PersistentAudioCacheLookup(this),
-                    { url ->
-                        repository.resolveAudioWithPriority(url, ExtractorWorkPriority.BACKGROUND)
-                    }
-                ).resolve(sourceUrl)
-            },
-            promoteInFlight = { job -> repository.promoteAudioResolution(job); Unit }
-        )
-    }
-    private var lastResolvedSourceUrl: String? = null
-    private val homeSnapshots = mutableMapOf<String, HomeShelfSnapshot>()
-    private val homeShelfViews = mutableMapOf<String, View>()
-    private val homeShelfSpecs = listOf(
-        HomeShelfSpec("popular-indian", "Popular Indian music", "popular Indian songs"),
-        HomeShelfSpec("independent-voices", "Independent voices", "Indian independent music"),
-        HomeShelfSpec("ghazal-archive", "Ghazal archive", "ghazal classics"),
-        HomeShelfSpec("instrumental-focus", "Instrumental focus", "Indian instrumental music")
-    )
     private lateinit var updateButton: Button
     private lateinit var updateStatusText: TextView
     private lateinit var updatePanel: LinearLayout
@@ -133,7 +139,40 @@ class MainActivity : Activity() {
     private lateinit var nowPlayingView: NowPlayingView
     private lateinit var mainScroll: ScrollView
     private lateinit var homeContent: LinearLayout
+    private lateinit var searchContent: LinearLayout
     private lateinit var bottomNavigationHost: LinearLayout
+    private var jankMonitor: DebugJankMonitor? = null
+    private val experienceSettings by lazy { NexusExperienceSettings(this) }
+    private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
+    private val recommendationCache by lazy { RecommendationCacheStore(this) }
+    private val discoveryShelves by lazy { readDiscoveryShelves() }
+    private var recommendationStatusText: TextView? = null
+    private var pickedForYouSection: LinearLayout? = null
+    private val displayedRecommendationIds = LinkedHashSet<String>()
+    private val searchResultCache = LinkedHashMap<String, List<CatalogTrack>>()
+    private val recommendationHistoryWriteMutex = Mutex()
+    private var recommendationsGeneration = 0L
+    private var lastHomeBucketIds: List<String> = emptyList()
+    private var recommendationsJob: Job? = null
+    private val homeCache by lazy { HomeDiscoveryCacheStore(this) }
+    private val homeSnapshots = mutableMapOf<String, HomeShelfSnapshot>()
+    private val audioPrefetch by lazy {
+        AudioPrefetchCoordinator(
+            scope = activityScope,
+            resolveInBackground = { sourceUrl ->
+                CachedAudioResolver(
+                    PersistentAudioCacheLookup(this),
+                    { url -> repository.resolveAudioWithPriority(url, ExtractorWorkPriority.BACKGROUND) }
+                ).resolve(sourceUrl)
+            },
+            promoteInFlight = { job -> repository.promoteAudioResolution(job); Unit }
+        )
+    }
+    private var playbackResolutionJob: Job? = null
+    private var playbackSelectionGeneration = 0L
+    private var activeContentKey = "home"
+    private var homeScrollPosition = 0
+    private var searchScrollPosition = 0
 
     private var playbackConnection: PlaybackConnection? = null
     private var updateCheckJob: Job? = null
@@ -143,7 +182,6 @@ class MainActivity : Activity() {
     private var selectedScope = YoutubeSearchScope.MUSIC_SONGS
     private var searchJob: Job? = null
     private var searchGeneration = 0L
-    private var isResolving = false
     private var youRenderGeneration = 0L
     private var isSeeking = false
     private var isActivityStarted = false
@@ -151,17 +189,13 @@ class MainActivity : Activity() {
     private var lastSearchResults: List<CatalogTrack> = emptyList()
     private var currentSort = SearchSort.RELEVANCE
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
-    private var lastPlaybackSourceId: String = ""
-    private var lastPlaybackPositionMs: Long = 0L
-    private var lastPlaybackState: Int = Player.STATE_IDLE
-    private var lastPlaybackIsPlaying = false
 
-    private val screenBackground = NexusDesignSystem.Palette.archiveIvory
-    private val surface = NexusDesignSystem.Palette.sleeveWhite
-    private val surfaceRaised = NexusDesignSystem.Palette.sleeveWhite
-    private val accent = NexusDesignSystem.Palette.terracotta
-    private val primaryText = NexusDesignSystem.Palette.carbonInk
-    private val secondaryText = Color.rgb(104, 94, 82)
+    private val screenBackground = NexusDesignSystem.Palette.canvas
+    private val surface = NexusDesignSystem.Palette.surface
+    private val surfaceRaised = NexusDesignSystem.Palette.raised
+    private val accent = NexusDesignSystem.Palette.muted
+    private val primaryText = NexusDesignSystem.Palette.foreground
+    private val secondaryText = NexusDesignSystem.Palette.muted
 
     private val progressTicker = object : Runnable {
         override fun run() {
@@ -179,25 +213,15 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val startupStartedAtMs = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
-        NexusPerformance.setForeground(true)
         window.statusBarColor = screenBackground
         window.navigationBarColor = screenBackground
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.decorView.systemUiVisibility = 0
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
-        val startupTrace = NexusPerformance.begin("app_startup", foreground = true)
-        val root = FrameLayout(this).apply { setBackgroundColor(screenBackground) }
-        if (NexusPerformance.isEnabled()) {
-            root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (root.viewTreeObserver.isAlive) root.viewTreeObserver.removeOnPreDrawListener(this)
-                    NexusPerformance.event(startupTrace, "first_ui_draw")
-                    NexusPerformance.finish(startupTrace)
-                    return true
-                }
-            })
-        }
+        val root = MaterialSurface(this, MaterialSurface.Role.CANVAS)
+        rootContainer = root
         val base = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenBackground)
@@ -215,23 +239,28 @@ class MainActivity : Activity() {
 
         content.addView(com.nexus.music.ui.HomeDiscoveryView(
             context = this,
-            onExplore = { query, scope ->
-                searchPanel.queryInput.setText(query)
-                selectedScope = scope
-                searchPanel.setSelectedScope(selectedScope)
-                performSearch()
+            onSaved = { showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true) },
+            onHistory = { showLibrary("History", libraryStore.recentTracks(), allowRemove = false) },
+            onPlaylists = ::showPlaylists,
+            onBlend = ::showBlend,
+            partnerConnected = false,
+            categories = discoveryShelves.map { shelf ->
+                HomeDiscoveryGroup(
+                    title = shelf.title,
+                    categories = shelf.buckets.map { bucket ->
+                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
+                    }
+                )
             },
-            onProviderLab = {
-                startActivity(Intent(this, com.nexus.music.diagnostics.ProviderLabActivity::class.java))
-            }
-        ), verticalParams(18))
+            onCategorySelected = ::openDiscoveryCategory
+        ), verticalParams(8))
 
         homeShelvesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(homeShelvesContainer, verticalParams(18))
 
         updatePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(surface, 14)
+            background = rounded(surface, NexusDesignSystem.Shape.large)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             visibility = View.GONE
         }
@@ -247,9 +276,9 @@ class MainActivity : Activity() {
             isAllCaps = false
             minWidth = 0
             minimumWidth = 0
-            setTextColor(Color.rgb(14, 20, 12))
+            setTextColor(primaryText)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(accent, 10)
+            background = rounded(surfaceRaised, NexusDesignSystem.Shape.control)
             setPadding(dp(12), 0, dp(12), 0)
             visibility = View.GONE
             setOnClickListener {
@@ -287,19 +316,6 @@ class MainActivity : Activity() {
         }
         updateProgressContainer.addView(updateProgressBar, LinearLayout.LayoutParams(-1, dp(9)))
         updatePanel.addView(updateProgressContainer)
-        content.addView(updatePanel, verticalParams(14))
-        searchPanel = SearchPanel(
-            context = this,
-            initialScope = selectedScope,
-            onSearchRequested = ::performSearch,
-            onScopeSelected = ::selectScope
-        )
-        val sortButton = NexusUi.actionButton(this, "Sort results", primary = false).apply {
-            setOnClickListener { showSearchSortMenu(this) }
-        }
-        content.addView(sortButton, verticalParams(8))
-        content.addView(searchPanel, verticalParams(18))
-
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
@@ -308,27 +324,31 @@ class MainActivity : Activity() {
         bottomNavigationHost.addView(buildBottomNavigation(), LinearLayout.LayoutParams(-1, dp(62)))
         base.addView(bottomNavigationHost, LinearLayout.LayoutParams(-1, dp(62)))
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
-        nowPlayingView = NowPlayingView(
-            context = this,
-            onClose = { nowPlayingView.visibility = View.GONE },
-            onToggle = { playbackConnection?.togglePlayback() },
-            onSeek = { playbackConnection?.seekTo(it) }
-        ).apply {
-            visibility = View.GONE
-            render(lastPlaybackSnapshot)
-        }
-        root.addView(nowPlayingView, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         when {
             intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
-            intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) -> showLibrary()
-            else -> traceHomeInteractive()
+            intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false) -> showSearch()
+            intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) -> showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true)
+            else -> showHome()
         }
         loadHomeShelves()
         registerBackNavigation()
         applySystemBarInsets(base)
         connectPlaybackService()
-        NexusUpdateScheduler.disableBackgroundUpdates(this)
+        activityScope.launch(Dispatchers.IO) {
+            NexusUpdateScheduler.disableBackgroundUpdates(applicationContext)
+        }
+        root.post {
+            if (!isDestroyed) {
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d(
+                        "NexusPerformance",
+                        "activity_content_ready_ms=${SystemClock.elapsedRealtime() - startupStartedAtMs}"
+                    )
+                }
+                reportFullyDrawn()
+            }
+        }
     }
 
     private fun registerBackNavigation() {
@@ -355,121 +375,211 @@ class MainActivity : Activity() {
             context = this,
             selected = selected,
             onHome = ::showHome,
-            onLibrary = ::showLibrary,
+            onSearch = ::showSearch,
             onRoom = ::openRoomPage,
             onYou = ::showYou
         )
 
+    private fun ensureSearchContent() {
+        if (::searchContent.isInitialized) return
+
+        searchPanel = SearchPanel(
+            context = this,
+            initialScope = selectedScope,
+            onSearchRequested = ::performSearch,
+            onScopeSelected = ::selectScope
+        )
+        searchContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(24), dp(22), dp(32))
+            addView(text("Search", 30f, primaryText, bold = true), verticalParams(8))
+        }
+        val sortButton = NexusUi.actionButton(this, "Sort results", primary = false).apply {
+            setOnClickListener { showSearchSortMenu(this) }
+        }
+        searchContent.addView(sortButton, verticalParams(8))
+        searchContent.addView(searchPanel, verticalParams(12))
+    }
+
+    private fun ensureNowPlayingView(): NowPlayingView {
+        if (!::nowPlayingView.isInitialized) {
+            nowPlayingView = NowPlayingView(
+                context = this,
+                onClose = { nowPlayingView.visibility = View.GONE },
+                onToggle = {
+                    if (::nowPlayingView.isInitialized) {
+                        NexusHaptics.confirm(nowPlayingView, experienceSettings)
+                    }
+                    playbackConnection?.togglePlayback()
+                },
+                onSeek = {
+                    if (::nowPlayingView.isInitialized) {
+                        NexusHaptics.seekStep(nowPlayingView, experienceSettings)
+                    }
+                    playbackConnection?.seekTo(it)
+                }
+            ).apply {
+                visibility = View.GONE
+                render(lastPlaybackSnapshot)
+            }
+            rootContainer.addView(nowPlayingView, FrameLayout.LayoutParams(-1, -1))
+        }
+        return nowPlayingView
+    }
+
+    private fun displayContent(view: View, key: String) {
+        if (mainScroll.childCount > 0) {
+            when (activeContentKey) {
+                "home" -> homeScrollPosition = mainScroll.scrollY
+                "search" -> searchScrollPosition = mainScroll.scrollY
+            }
+        }
+        activeContentKey = key
+        mainScroll.removeAllViews()
+        mainScroll.addView(view)
+        val restorePosition = when (key) {
+            "home" -> homeScrollPosition
+            "search" -> searchScrollPosition
+            else -> 0
+        }
+        mainScroll.post {
+            if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+        }
+    }
+
+    private fun renderBottomNavigation(selected: NexusUi.NavigationTab) {
+        bottomNavigationHost.removeAllViews()
+        bottomNavigationHost.addView(buildBottomNavigation(selected), LinearLayout.LayoutParams(-1, dp(62)))
+    }
+
     private fun showHome() {
         youRenderGeneration++
         if (!::mainScroll.isInitialized) return
-        mainScroll.removeAllViews()
-        mainScroll.addView(homeContent)
-        bottomNavigationHost.removeAllViews()
-        bottomNavigationHost.addView(buildBottomNavigation(NexusUi.NavigationTab.HOME), LinearLayout.LayoutParams(-1, dp(62)))
-        traceHomeInteractive()
-        loadHomeShelves()
+        displayContent(homeContent, "home")
+        renderBottomNavigation(NexusUi.NavigationTab.HOME)
     }
 
-    private fun traceHomeInteractive() {
-        if (!NexusPerformance.isEnabled() || !::mainScroll.isInitialized || isFinishing || isDestroyed) return
-        val trace = NexusPerformance.begin("home_interactive", foreground = NexusPerformance.isForeground())
-        val observer = mainScroll.viewTreeObserver
-        observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                if (observer.isAlive) observer.removeOnPreDrawListener(this)
-                NexusPerformance.event(trace, "home_ready_for_input")
-                NexusPerformance.finish(trace)
-                return true
-            }
-        })
-    }
-
-    private fun showLibrary() {
-        audioPrefetch.cancelSpeculation()
+    private fun showSearch() {
         youRenderGeneration++
         if (!::mainScroll.isInitialized) return
-        mainScroll.removeAllViews()
-        mainScroll.addView(
+        ensureSearchContent()
+        displayContent(searchContent, "search")
+        renderBottomNavigation(NexusUi.NavigationTab.SEARCH)
+    }
+
+    private fun showLibrary(
+        title: String,
+        tracks: List<CatalogTrack>,
+        allowRemove: Boolean,
+        onBack: () -> Unit = ::showHome
+    ) {
+        youRenderGeneration++
+        val removeAction: ((CatalogTrack) -> Unit)? = if (allowRemove) ({ track ->
+            when (title) {
+                "Saved" -> libraryStore.remove(track)
+                "Watch later" -> libraryStore.removeFromWatchLater(track)
+                else -> libraryStore.removeFromPlaylist(track, title)
+            }
+            showLibrary(title, libraryStoreTracks(title), allowRemove, onBack)
+        }) else null
+        displayContent(
             LibraryView(
                 context = this,
-                saved = libraryStore.savedTracks(),
-                recent = libraryStore.recentTracks(),
+                title = title,
+                tracks = tracks,
                 onPlay = ::startResolvingTrack,
-                onRemove = { track -> libraryStore.remove(track); showLibrary() },
-                onBack = ::showHome
-            )
+                onRemove = removeAction,
+                onBack = onBack,
+                onMore = { anchor, track -> showTrackMenu(anchor, track) }
+            ),
+            "library"
         )
-        bottomNavigationHost.removeAllViews()
-        bottomNavigationHost.addView(buildBottomNavigation(NexusUi.NavigationTab.LIBRARY), LinearLayout.LayoutParams(-1, dp(62)))
+        renderBottomNavigation(NexusUi.NavigationTab.HOME)
+    }
+
+    private fun libraryStoreTracks(title: String): List<CatalogTrack> = when (title) {
+        "Saved" -> libraryStore.savedTracks()
+        "History" -> libraryStore.recentTracks()
+        "Watch later" -> libraryStore.watchLaterTracks()
+        else -> libraryStore.playlistTracks(title)
+    }
+
+    private fun showPlaylists() {
+        youRenderGeneration++
+        val playlists = libraryStore.playlistNames().map { it to libraryStore.playlistTracks(it).size }
+        displayContent(
+            PlaylistHubView(
+                context = this,
+                watchLaterCount = libraryStore.watchLaterTracks().size,
+                playlists = playlists,
+                onOpen = ::showPlaylist,
+                onCreate = ::createPlaylist,
+                onBack = ::showHome
+            ),
+            "playlists"
+        )
+        renderBottomNavigation(NexusUi.NavigationTab.HOME)
+    }
+
+    private fun showPlaylist(name: String) {
+        showLibrary(
+            name,
+            libraryStore.playlistTracks(name),
+            allowRemove = true,
+            onBack = ::showPlaylists
+        )
+    }
+
+    private fun createPlaylist() = promptCreatePlaylist(null)
+
+    private fun showBlend() {
+        Toast.makeText(this, "Blend appears when a partner is connected.", Toast.LENGTH_SHORT).show()
     }
 
     private fun showYou() {
         if (!::mainScroll.isInitialized) return
-        audioPrefetch.cancelSpeculation()
-        val generation = ++youRenderGeneration
-        activityScope.launch {
-            val usedBytes = withContext(Dispatchers.IO) {
-                AudioCacheStore.usedBytes(this@MainActivity)
-            }
-            if (generation != youRenderGeneration || isFinishing || isDestroyed) return@launch
-            mainScroll.removeAllViews()
-            mainScroll.addView(
-                YouView(
-                    context = this@MainActivity,
-                    savedCount = libraryStore.savedTracks().size,
-                    recentCount = libraryStore.recentTracks().size,
-                    onLibrary = ::showLibrary,
-                    onAbout = ::showAboutNexus,
-                    cacheUsedBytes = usedBytes,
-                    cacheMaxBytes = AudioCacheStore.maxBytes(this@MainActivity),
-                    onClearCache = {
-                        val requestedGeneration = youRenderGeneration
-                        activityScope.launch(Dispatchers.IO) {
-                            PersistentAudioCacheLookup(this@MainActivity).clear()
-                            withContext(Dispatchers.Main) {
-                                if (requestedGeneration == youRenderGeneration) showYou()
-                            }
-                        }
-                    },
-                    onCacheLimitChanged = { bytes ->
-                        val requestedGeneration = youRenderGeneration
-                        activityScope.launch(Dispatchers.IO) {
-                            AudioCacheStore.setMaxBytes(this@MainActivity, bytes)
-                            withContext(Dispatchers.Main) {
-                                if (requestedGeneration == youRenderGeneration) showYou()
-                            }
-                        }
-                    }
-                )
-            )
-            bottomNavigationHost.removeAllViews()
-            bottomNavigationHost.addView(
-                buildBottomNavigation(NexusUi.NavigationTab.YOU),
-                LinearLayout.LayoutParams(-1, dp(62))
-            )
+        youRenderGeneration++
+        (updatePanel.parent as? ViewGroup)?.removeView(updatePanel)
+        val youContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(screenBackground)
         }
+        youContent.addView(
+            YouView(
+                context = this,
+                partnerStatus = "Not connected",
+                roomStatus = "Open Rooms to connect",
+                reduceEffects = experienceSettings.reduceEffects || experienceSettings.effectsShouldBeReduced(),
+                hapticsEnabled = experienceSettings.hapticsEnabled,
+                onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
+                onHapticsChanged = { experienceSettings.hapticsEnabled = it },
+                onAbout = ::showAboutNexus
+            ),
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        youContent.addView(updatePanel, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(22), dp(10), dp(22), dp(24))
+        })
+        displayContent(youContent, "you")
+        renderBottomNavigation(NexusUi.NavigationTab.YOU)
     }
 
     private fun showAboutNexus() {
         AlertDialog.Builder(this)
             .setTitle("Nexus")
-            .setMessage(
-                "The art of listening.\n\nDiscover music, keep a personal collection, " +
-                    "listen in the background and share listening rooms.\n\n" +
-                    "Official project and releases: github.com/som76377-alt/Nexus"
-            )
+            .setMessage("Music discovery and listening rooms.\n\nOfficial project: github.com/som76377-alt/Nexus")
             .setPositiveButton("Close", null)
             .show()
     }
 
     private fun openRoomPage() {
-        audioPrefetch.cancelSpeculation()
         youRenderGeneration++
         startActivity(
             Intent(this, com.nexus.music.rooms.ListeningRoomActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         )
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     /**
@@ -712,22 +822,27 @@ class MainActivity : Activity() {
     private fun buildPlayerPanel(): LinearLayout {
         val player = NexusUi.miniPlayer(
             context = this,
-            onTogglePlayback = { playbackConnection?.togglePlayback() },
+            onTogglePlayback = {
+                if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
+                playbackConnection?.togglePlayback()
+            },
             onSeekStarted = { isSeeking = true },
             onSeekChanged = { isSeeking = true },
             onSeekFinished = { progress ->
                 val duration = lastPlaybackSnapshot.durationMs
                 if (duration > 0L) {
                     val target = duration * progress.toLong() / playbackProgress.max
+                    NexusHaptics.seekStep(playbackProgress, experienceSettings)
                     playbackConnection?.seekTo(target)
                 }
                 isSeeking = false
             }
         )
         player.container.setOnClickListener {
-            nowPlayingView.setArtwork(lastPlaybackSnapshot.artworkUrl)
-            nowPlayingView.render(lastPlaybackSnapshot)
-            nowPlayingView.visibility = View.VISIBLE
+            val nowPlaying = ensureNowPlayingView()
+            nowPlaying.setArtwork(lastPlaybackSnapshot.artworkUrl)
+            nowPlaying.render(lastPlaybackSnapshot)
+            nowPlaying.visibility = View.VISIBLE
         }
         playbackProgress = player.progress
         playerArtwork = player.artwork
@@ -753,29 +868,6 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
-        if (snapshot.sourceId != lastPlaybackSourceId) {
-            lastPlaybackSourceId = snapshot.sourceId
-            lastPlaybackPositionMs = 0L
-            lastPlaybackState = Player.STATE_IDLE
-            lastPlaybackIsPlaying = false
-        }
-        if (snapshot.sourceId.isNotBlank()) {
-            if (snapshot.playbackState == Player.STATE_READY && lastPlaybackState != Player.STATE_READY) {
-                NexusPerformance.playbackEvent(snapshot.sourceId, "player_ready")
-            }
-            if (snapshot.positionMs > 0L && lastPlaybackPositionMs <= 0L) {
-                NexusPerformance.playbackEvent(
-                    snapshot.sourceId, "ui_position_advance_observed",
-                    "position_ms=" + snapshot.positionMs
-                )
-            }
-            if (snapshot.isPlaying && !lastPlaybackIsPlaying) {
-                NexusPerformance.playbackEvent(snapshot.sourceId, "is_playing")
-            }
-        }
-        lastPlaybackPositionMs = snapshot.positionMs
-        lastPlaybackState = snapshot.playbackState
-        lastPlaybackIsPlaying = snapshot.isPlaying
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
         }
@@ -825,6 +917,16 @@ class MainActivity : Activity() {
         if (searchPanel.queryInput.text.toString().isNotBlank()) performSearch()
     }
 
+    private fun openDiscoveryCategory(bucket: HomeDiscoveryCategory) {
+        ensureSearchContent()
+        selectedScope = bucket.scope
+        searchPanel.setSelectedScope(bucket.scope)
+        searchPanel.queryInput.setText(bucket.query)
+        searchPanel.queryInput.setSelection(searchPanel.queryInput.text.length)
+        showSearch()
+        performSearch()
+    }
+
     private fun performSearch() {
         val query = searchPanel.queryInput.text.toString().trim()
         if (query.isEmpty()) {
@@ -837,45 +939,80 @@ class MainActivity : Activity() {
             searchPanel.statusText.text = ""
             searchPanel.statusText.visibility = View.GONE
             searchPanel.statusText.setOnClickListener(null)
-            searchPanel.resultsContainer.removeAllViews()
             lastSearchResults = emptyList()
+            searchPanel.resultsContainer.removeAllViews()
             return
         }
-        audioPrefetch.cancelSpeculation()
+
+        // Cancel the previous session before starting a new query or scope.
         searchJob?.cancel()
         searchSessionManager?.cancelActive()
-        lastSearchResults = emptyList()
+        audioPrefetch.cancelSpeculation()
         searchPanel.queryInput.error = null
         val requestGeneration = ++searchGeneration
         val requestScope = selectedScope
+        val cacheKey = "${requestScope.name}:${query.lowercase()}"
+        val cachedResults = searchResultCache[cacheKey]
+        searchPanel.statusText.setOnClickListener(null)
+        if (cachedResults != null) {
+            lastSearchResults = cachedResults
+            renderSearchResults()
+            searchPanel.statusText.text = "Refreshing saved results…"
+            searchPanel.statusText.visibility = View.VISIBLE
+        } else {
+            lastSearchResults = emptyList()
+            searchPanel.statusText.text = "Searching…"
+            searchPanel.statusText.visibility = View.VISIBLE
+            searchPanel.resultsContainer.removeAllViews()
+        }
+
         val trace = NexusPerformance.begin(
             "catalog_search", foreground = isActivityStarted,
-            detail = "generation=" + requestGeneration + " scope=" + requestScope + " query_length=" + query.length
+            detail = "generation=" + requestGeneration + " scope=" + requestScope +
+                " query_length=" + query.length
         )
-        searchPanel.statusText.text = "Searching…"
-        searchPanel.statusText.visibility = View.VISIBLE
-        searchPanel.statusText.setOnClickListener(null)
-        searchPanel.resultsContainer.removeAllViews()
         val session = searchSessions().start(query, requestScope)
         searchJob = activityScope.launch {
             var traceFinished = false
+            var prefetched = false
             try {
                 session.state.collect { snapshot ->
                     if (requestGeneration != searchGeneration) return@collect
-                    lastSearchResults = snapshot.items
-                    NexusPerformance.event(trace, "search_snapshot",
-                        "count=" + snapshot.items.size + " failed_sources=" + snapshot.failedSources.size)
-                    renderSearchResults(trace)
+
+                    if (snapshot.items.isNotEmpty()) {
+                        if (searchResultCache.size >= 24 && cacheKey !in searchResultCache) {
+                            searchResultCache.remove(searchResultCache.keys.first())
+                        }
+                        searchResultCache[cacheKey] = snapshot.items
+                        lastSearchResults = snapshot.items
+                        renderSearchResults()
+                    } else if (cachedResults != null) {
+                        // Keep the last useful result set visible while sources are refreshing.
+                        lastSearchResults = cachedResults
+                    } else {
+                        lastSearchResults = emptyList()
+                    }
+
                     when {
                         snapshot.isLoadingFirstPage -> {
-                            searchPanel.statusText.text = "Searching…"
+                            searchPanel.statusText.text =
+                                if (cachedResults != null) "Refreshing saved results…" else "Searching…"
                             searchPanel.statusText.visibility = View.VISIBLE
                             searchPanel.statusText.setOnClickListener(null)
                         }
                         snapshot.allSourcesFailed -> {
-                            searchPanel.statusText.text = "Search unavailable · Retry"
+                            searchPanel.statusText.text = if (cachedResults != null) {
+                                "Refresh unavailable · Showing saved results · Retry"
+                            } else {
+                                "Search unavailable · Retry"
+                            }
                             searchPanel.statusText.visibility = View.VISIBLE
                             searchPanel.statusText.setOnClickListener { performSearch() }
+                        }
+                        snapshot.items.isEmpty() && cachedResults != null -> {
+                            searchPanel.statusText.text = "Showing saved results"
+                            searchPanel.statusText.visibility = View.VISIBLE
+                            searchPanel.statusText.setOnClickListener(null)
                         }
                         snapshot.items.isEmpty() -> {
                             searchPanel.statusText.text = "No results"
@@ -888,18 +1025,29 @@ class MainActivity : Activity() {
                             searchPanel.statusText.setOnClickListener(null)
                         }
                     }
+
                     if (!snapshot.isLoadingFirstPage && !traceFinished) {
                         NexusPerformance.finish(trace, "result_count=" + snapshot.items.size)
                         traceFinished = true
+                        if (snapshot.items.isNotEmpty() && !prefetched) {
+                            prefetched = true
+                            prefetchRecommendationAudio(snapshot.items.take(1))
+                        }
                     }
                 }
             } catch (error: CancellationException) {
                 if (!traceFinished) NexusPerformance.finish(trace, "cancelled")
                 throw error
             } catch (error: Exception) {
-                if (!traceFinished) NexusPerformance.finish(trace, "error=" + error.javaClass.simpleName)
+                if (!traceFinished) {
+                    NexusPerformance.finish(trace, "error=" + error.javaClass.simpleName)
+                }
                 if (requestGeneration == searchGeneration) {
-                    searchPanel.statusText.text = "Search unavailable · Retry"
+                    searchPanel.statusText.text = if (cachedResults != null) {
+                        "Refresh unavailable · Showing saved results · Retry"
+                    } else {
+                        "Search unavailable · Retry"
+                    }
                     searchPanel.statusText.visibility = View.VISIBLE
                     searchPanel.statusText.setOnClickListener { performSearch() }
                 }
@@ -907,258 +1055,590 @@ class MainActivity : Activity() {
                 if (requestGeneration == searchGeneration && !isDestroyed) {
                     if (!traceFinished) NexusPerformance.finish(trace, "ended")
                     searchJob = null
-                    if (isHomeVisible()) loadHomeShelves()
                 }
             }
         }
     }
-    private fun loadHomeShelves() {
-        if (!::homeShelvesContainer.isInitialized || isFinishing || isDestroyed) return
 
+    private fun loadHomeShelves(reroll: Boolean = false) {
+        recommendationsJob?.cancel()
         audioPrefetch.cancelSpeculation()
-        val generation = ++homeGeneration
-        homeLoadJob?.cancel()
-        homeSnapshots.clear()
-        homeShelfViews.clear()
-        homeShelvesContainer.removeAllViews()
 
-        val actions = LinearLayout(this).apply {
+        val generation = ++recommendationsGeneration
+        val allBuckets = discoveryShelves.flatMap { it.buckets }
+        val longFormIds = setOf("study", "ambient", "nature")
+        val regular = allBuckets.filterNot { it.id in longFormIds }
+        val retained = if (reroll) {
+            lastHomeBucketIds.mapNotNull { id -> allBuckets.firstOrNull { it.id == id } }
+                .shuffled()
+                .take(3)
+        } else {
+            emptyList()
+        }
+        val retainedRegular = retained.filterNot { it.id in longFormIds }
+        val regularSelection = (
+            retainedRegular +
+                regular.filterNot { it.id in retainedRegular.map { bucket -> bucket.id } }
+                    .shuffled()
+                    .take((5 - retainedRegular.size).coerceAtLeast(0))
+            ).shuffled()
+        val longForm = allBuckets.filter { it.id in longFormIds }
+        val selected = (
+            regularSelection +
+                if (longForm.isNotEmpty() && (!reroll || Random.nextInt(3) == 0)) {
+                    listOf(longForm.random())
+                } else {
+                    emptyList()
+                }
+            ).take(6)
+
+        lastHomeBucketIds = selected.map { it.id }
+        val shelves = selected.map { bucket -> DiscoveryShelf(bucket.id, bucket.label, listOf(bucket)) }
+        val buckets = selected
+
+        if (homeShelvesContainer.childCount == 0) {
+            renderRecommendationLoading()
+        } else {
+            recommendationStatusText?.apply {
+                text = "Updating"
+                visibility = View.VISIBLE
+            }
+        }
+
+        val discoveryStartedAtMs = SystemClock.elapsedRealtime()
+        val homeTrace = NexusPerformance.begin(
+            "home_discovery", isActivityStarted,
+            "generation=" + generation + " selected_buckets=" + buckets.size
+        )
+        recommendationsJob = activityScope.launch {
+            try {
+                // Preferences, JSON decoding and lazy repository construction stay off the UI thread.
+                val catalog = withContext(Dispatchers.IO) { repository }
+                val inMemoryExcludedIds = displayedRecommendationIds.toSet()
+                val storedSnapshots = mutableMapOf<String, HomeShelfSnapshot>()
+                val (cachedByBucket, tasteTracks, excludedIds) = withContext(Dispatchers.IO) {
+                    val historyIds = recommendationHistory.shownIds()
+                    val excluded = historyIds + inMemoryExcludedIds
+                    val cached = buckets.mapNotNull { bucket ->
+                        val snapshot = homeCache.read(bucket.id)?.takeIf {
+                            System.currentTimeMillis() - it.fetchedAtEpochMs < HOME_CACHE_TTL_MS
+                        }
+                        if (snapshot != null) storedSnapshots[bucket.id] = snapshot
+                        val cachedTracks = recommendationCache.get(bucket.id) ?: snapshot?.pool
+                        cachedTracks?.let {
+                            val available = filterHomeCandidates(it, bucket)
+                                .filterNot { track -> track.url in excluded }
+                            if (available.isEmpty()) null else bucket.id to available
+                        }
+                    }.toMap()
+                    val taste = (
+                        libraryStore.recentTracks().take(60) +
+                            libraryStore.savedTracks().take(60)
+                        ).distinctBy { it.url }
+                    Triple(cached, taste, excluded)
+                }
+
+                if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
+                    return@launch
+                }
+
+                val accumulated = LinkedHashMap(cachedByBucket)
+                var warmForYou = withContext(Dispatchers.Default) {
+                    RecommendationMixer.mix(
+                        tasteTracks = tasteTracks,
+                        genreTracks = accumulated,
+                        seed = Random.nextLong(),
+                        excludedIds = excludedIds,
+                        limit = 20
+                    )
+                }
+                var hasRenderedFeed = cachedByBucket.isNotEmpty() || warmForYou.isNotEmpty()
+                if (hasRenderedFeed) {
+                    // Cached shelves paint immediately; network refresh never gates the existing feed.
+                    renderDiscoveryResults(shelves, accumulated, generation, warmForYou, excludedIds)
+                }
+
+                val missingBuckets = buckets.filter { accumulated[it.id].isNullOrEmpty() }
+                val semaphore = Semaphore(3)
+                var discoveryTimedOut = false
+                if (missingBuckets.isNotEmpty()) {
+                    val byId = missingBuckets.associateBy { it.id }
+                    HomeShelfRefreshRunner(HOME_SHELF_TIMEOUT_MS).run(
+                        shelves = missingBuckets.map { HomeShelfSpec(it.id, it.label, it.query) },
+                        fetch = { spec, timeoutMs ->
+                            val bucket = byId.getValue(spec.id)
+                            val fetched = catalog.searchWithPriority(spec.query, bucket.scope,
+                                ExtractorWorkPriority.BACKGROUND, operationTimeoutMs = timeoutMs)
+                            filterHomeCandidates(fetched, bucket).distinctBy { it.url }.take(HOME_POOL_LIMIT)
+                        },
+                        onResult = { spec, tracks ->
+                            if (generation == recommendationsGeneration && !isFinishing && !isDestroyed) {
+                                val bucket = byId.getValue(spec.id)
+                                val snapshot = refreshedHomeShelfSnapshot(storedSnapshots[bucket.id] ?: homeSnapshots[bucket.id],
+                                    System.currentTimeMillis(), tracks, HOME_POOL_LIMIT, HOME_SHELF_VISIBLE_LIMIT, HOME_HISTORY_LIMIT)
+                                withContext(Dispatchers.IO) { recommendationCache.put(bucket.id, snapshot.pool); homeCache.write(bucket.id, snapshot) }
+                                storedSnapshots[bucket.id] = snapshot
+                                homeSnapshots[bucket.id] = snapshot
+                                val excludedNow = excludedIds + displayedRecommendationIds.toSet()
+                                val fresh = (if (tracks.isEmpty()) snapshot.pool else tracks).distinctBy { it.url }
+                                    .filterNot { it.url in excludedNow }.take(24)
+                                accumulated[bucket.id] = fresh
+                                if (fresh.isNotEmpty()) {
+                                    if (!hasRenderedFeed) {
+                                        warmForYou = withContext(Dispatchers.Default) { RecommendationMixer.mix(tasteTracks, accumulated, Random.nextLong(), excludedNow, 20) }
+                                        renderDiscoveryResults(shelves, accumulated, generation, warmForYou, excludedNow)
+                                        hasRenderedFeed = true
+                                        NexusPerformance.event(homeTrace, "first_usable_home", "shelf=" + bucket.id)
+                                    } else {
+                                        val visible = fresh.shuffled().take(HOME_SHELF_VISIBLE_LIMIT)
+                                        addRecommendationShelf(bucket.label, visible)
+                                        rememberDisplayedRecommendations(visible)
+                                    }
+                                }
+                            }
+                        },
+                        onFailure = { _, _ -> discoveryTimedOut = true }
+                    )
+                }
+                if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
+                    return@launch
+                }
+                if (!hasRenderedFeed) {
+                    // Do not erase a working feed just because every refresh provider failed.
+                    recommendationStatusText?.apply {
+                        text = if (discoveryTimedOut) "Showing previous results" else "No new results"
+                        visibility = View.VISIBLE
+                    }
+                    if (homeShelvesContainer.childCount <= 2) {
+                        homeShelvesContainer.addView(
+                            text("Recommendations unavailable · Tap to retry", 13f, secondaryText).apply {
+                                setOnClickListener { loadHomeShelves(reroll = true) }
+                            },
+                            verticalParams(8)
+                        )
+                    }
+                } else {
+                    val currentExcludedIds = excludedIds + displayedRecommendationIds.toSet()
+                    val refreshedForYou = withContext(Dispatchers.Default) {
+                        RecommendationMixer.mix(
+                            tasteTracks = tasteTracks,
+                            genreTracks = accumulated,
+                            seed = Random.nextLong(),
+                            excludedIds = currentExcludedIds,
+                            limit = 20
+                        )
+                    }
+                    if (refreshedForYou.isNotEmpty()) {
+                        warmForYou = refreshedForYou
+                        replacePickedForYouShelf(refreshedForYou, generation)
+                    }
+                    recommendationStatusText?.apply {
+                        text = if (discoveryTimedOut) "Showing available results" else ""
+                        visibility = if (discoveryTimedOut) View.VISIBLE else View.GONE
+                    }
+                }
+
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.d(
+                        "NexusPerformance",
+                        "home_discovery_complete_ms=${SystemClock.elapsedRealtime() - discoveryStartedAtMs} cached_buckets=${cachedByBucket.size} selected_buckets=${buckets.size} timed_out=$discoveryTimedOut"
+                    )
+                }
+
+                // Similar-artist requests enrich personal picks only after category shelves are visible.
+                val recentArtists = withContext(Dispatchers.IO) {
+                    TasteProfileComputer.compute(
+                        events = libraryStore.playHistory(),
+                        nowMs = System.currentTimeMillis()
+                    ).artists.take(2).map { it.artist }
+                }
+                if (recentArtists.isNotEmpty()) {
+                    val tasteSearches = coroutineScope {
+                        recentArtists.map { artist ->
+                            async {
+                                semaphore.withPermit {
+                                    searchCatalogSafely(
+                                        catalog,
+                                        "$artist similar artists music",
+                                        YoutubeSearchScope.MUSIC_SONGS
+                                    )
+                                }
+                            }
+                        }.awaitAll().flatten()
+                    }
+                    if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
+                        return@launch
+                    }
+                    val expandedTaste = withContext(Dispatchers.IO) {
+                        (
+                            libraryStore.recentTracks().take(60) +
+                                libraryStore.savedTracks().take(60)
+                            ).distinctBy { it.url }
+                    } + tasteSearches
+                    val currentExcludedIds = excludedIds + displayedRecommendationIds.toSet()
+                    val forYou = withContext(Dispatchers.Default) {
+                        RecommendationMixer.mix(
+                            tasteTracks = expandedTaste.distinctBy { it.url },
+                            genreTracks = accumulated,
+                            seed = Random.nextLong(),
+                            excludedIds = currentExcludedIds,
+                            limit = 20
+                        )
+                    }
+                    if (forYou.isNotEmpty()) {
+                        warmForYou = forYou
+                        // Enrichment changes only the personal rail; category shelves remain stable.
+                        replacePickedForYouShelf(forYou, generation)
+                    }
+                }
+
+                // Warm only after discovery's search work is finished; explicit user taps always win.
+                prefetchRecommendationAudio(
+                    (warmForYou.take(1) + accumulated.values.mapNotNull { it.firstOrNull() })
+                        .distinctBy { it.url }
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (generation == recommendationsGeneration && !isFinishing && !isDestroyed) {
+                    recommendationStatusText?.apply {
+                        text = "Could not refresh"
+                        visibility = View.VISIBLE
+                    }
+                    if (homeShelvesContainer.childCount <= 2) {
+                        homeShelvesContainer.addView(
+                            text("Recommendations unavailable · Tap to retry", 13f, secondaryText).apply {
+                                setOnClickListener { loadHomeShelves(reroll = true) }
+                            },
+                            verticalParams(8)
+                        )
+                    }
+                }
+            } finally {
+                NexusPerformance.finish(homeTrace)
+            }
+        }
+    }
+
+    private fun renderRecommendationLoading() {
+        homeShelvesContainer.removeAllViews()
+        addRecommendationHeader()
+        homeShelvesContainer.addView(
+            text("Finding music…", 12f, secondaryText),
+            verticalParams(8)
+        )
+    }
+
+    private fun renderDiscoveryResults(
+        shelves: List<DiscoveryShelf>,
+        bucketResults: Map<String, List<CatalogTrack>>,
+        generation: Long,
+        forYou: List<CatalogTrack>,
+        excludedIds: Set<String>
+    ) {
+        if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
+        val shelfTracks = shelves.mapNotNull { shelf ->
+            val tracks = shelf.buckets.flatMap { bucketResults[it.id].orEmpty() }
+                .filterNot { it.url in excludedIds }
+                .distinctBy { it.url }
+                .shuffled()
+                .take(8)
+            if (tracks.isEmpty()) null else shelf.title to tracks
+        }
+        renderRecommendationTiles(forYou, shelfTracks)
+    }
+
+    private suspend fun searchDiscoveryBucket(
+        catalog: YoutubeCatalogRepository,
+        bucket: DiscoveryBucket
+    ): List<CatalogTrack> {
+        val results = searchCatalogSafely(catalog, bucket.query, bucket.scope)
+        return filterHomeCandidates(results, bucket)
+            .distinctBy { it.url }
+    }
+
+    private suspend fun searchCatalogSafely(
+        catalog: YoutubeCatalogRepository,
+        query: String,
+        scope: YoutubeSearchScope
+    ): List<CatalogTrack> = try {
+        withContext(Dispatchers.IO) { catalog.search(query, scope) }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun filterHomeCandidates(
+        tracks: List<CatalogTrack>,
+        bucket: DiscoveryBucket
+    ): List<CatalogTrack> {
+        val longForm = bucket.id in setOf("study", "ambient", "nature")
+        // Category queries already constrain the search. Do not require a second "official"
+        // marker here: that discarded ordinary catalogue results and left only Nature ambience.
+        // Keep real single-track results, including lyrics, covers and remixes.
+        val multiTrackTerms = listOf(
+            "full album",
+            "full albums",
+            "album playlist",
+            "playlist",
+            "compilation",
+            "continuous mix",
+            "karaoke"
+        )
+        return tracks.filter { track ->
+            val title = track.title.trim()
+            val normalizedTitle = title.lowercase()
+            val duration = track.durationSeconds ?: return@filter false
+            val durationOk = if (longForm) {
+                duration >= 8L * 60L
+            } else {
+                duration in 45L..900L
+            }
+            title.length >= 2 &&
+                durationOk &&
+                multiTrackTerms.none(normalizedTitle::contains) &&
+                track.url.startsWith("https://")
+        }
+    }
+
+    private fun rememberDisplayedRecommendations(tracks: List<CatalogTrack>) {
+        val distinct = tracks.distinctBy { it.url }.filter { it.url.isNotBlank() }
+        if (distinct.isEmpty()) return
+        distinct.forEach { displayedRecommendationIds.add(it.url) }
+        while (displayedRecommendationIds.size > 300) {
+            val iterator = displayedRecommendationIds.iterator()
+            if (iterator.hasNext()) {
+                iterator.next()
+                iterator.remove()
+            }
+        }
+        activityScope.launch(Dispatchers.IO) {
+            recommendationHistoryWriteMutex.withLock {
+                recommendationHistory.remember(distinct)
+            }
+        }
+    }
+
+    private fun prefetchRecommendationAudio(tracks: List<CatalogTrack>) {
+        val candidate = tracks.distinctBy { it.url }.firstOrNull() ?: return
+        audioPrefetch.enqueue(candidate.url)
+    }
+
+    private fun readDiscoveryShelves(): List<DiscoveryShelf> = runCatching {
+        val raw = assets.open("genre-buckets.json").bufferedReader().use { it.readText() }
+        val source = org.json.JSONObject(raw).getJSONArray("shelves")
+        buildList {
+            for (index in 0 until source.length()) {
+                val item = source.optJSONObject(index) ?: continue
+                val id = item.optString("id").trim()
+                val title = item.optString("title").trim()
+                val entries = item.optJSONArray("buckets") ?: continue
+                val buckets = buildList {
+                    for (bucketIndex in 0 until entries.length()) {
+                        // Accept both the compact legacy tuple format and named objects.
+                        // The shipped genre-buckets.json uses [id, label, query, scope].
+                        val tuple = entries.optJSONArray(bucketIndex)
+                        val bucket = entries.optJSONObject(bucketIndex)
+                        val bucketId = (bucket?.optString("id") ?: tuple?.optString(0)).orEmpty().trim()
+                        val label = (bucket?.optString("label") ?: tuple?.optString(1)).orEmpty().trim()
+                        val query = (bucket?.optString("query") ?: tuple?.optString(2)).orEmpty().trim()
+                        val scopeName = bucket?.optString("scope")
+                            ?: tuple?.optString(3)
+                            ?: "MUSIC_SONGS"
+                        val scope = runCatching {
+                            YoutubeSearchScope.valueOf(scopeName)
+                        }.getOrDefault(YoutubeSearchScope.MUSIC_SONGS)
+                        if (bucketId.isNotEmpty() && label.isNotEmpty() && query.isNotEmpty()) {
+                            add(DiscoveryBucket(bucketId, label, query, scope))
+                        }
+                    }
+                }
+                if (id.isNotEmpty() && title.isNotEmpty() && buckets.isNotEmpty()) {
+                    add(DiscoveryShelf(id, title, buckets))
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun addRecommendationHeader() {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        actions.addView(text("DISCOVER", 10f, secondaryText, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-        val rerollButton = Button(this).apply {
-            text = "Reroll"
-            isAllCaps = false
-            isEnabled = false
-            setOnClickListener { rerollHomeShelves() }
-        }
-        homeRerollButton = rerollButton
-        actions.addView(rerollButton, LinearLayout.LayoutParams(-2, dp(44)))
-        homeShelvesContainer.addView(actions, verticalParams(8))
-
-        homeLoadingText = text("Recommendations are loading…", 12f, secondaryText)
-        homeShelvesContainer.addView(homeLoadingText, verticalParams(8))
-
-        // The shell is attached before disk reads. Cache decoding and every network request stay off
-        // the main thread; cached shelves are rendered before any refresh begins.
-        val homeTrace = NexusPerformance.begin(
-            "home_shelves", foreground = NexusPerformance.isForeground(),
-            detail = "shelf_count=" + homeShelfSpecs.size
+        header.addView(
+            text("Discover", 21f, primaryText, bold = true),
+            LinearLayout.LayoutParams(0, -2, 1f)
         )
-        homeLoadJob = activityScope.launch {
-            try {
-                val cacheStartedAt = if (NexusPerformance.isEnabled()) NexusPerformance.nowMs() else 0L
-                val cachedEntries = withContext(Dispatchers.IO) {
-                    homeShelfSpecs.mapNotNull { spec ->
-                        runCatching { homeCache.read(spec.id) }
-                            .getOrNull()
-                            ?.let { spec to it }
-                    }
-                }
-                if (NexusPerformance.isEnabled()) NexusPerformance.event(
-                    homeTrace, "home_cache_loaded",
-                    "duration_ms=" + (NexusPerformance.nowMs() - cacheStartedAt) + " shelves=" + cachedEntries.size
-                )
-                if (generation != homeGeneration || isFinishing || isDestroyed) return@launch
+        val status = text("", 11f, secondaryText).apply {
+            visibility = View.GONE
+            setPadding(0, 0, dp(8), 0)
+        }
+        recommendationStatusText = status
+        header.addView(status, LinearLayout.LayoutParams(-2, -2))
+        header.addView(
+            NexusUi.actionButton(this, "Reroll", primary = false).apply {
+                setOnClickListener { loadHomeShelves(reroll = true) }
+            },
+            LinearLayout.LayoutParams(-2, dp(48))
+        )
+        homeShelvesContainer.addView(header, verticalParams(12))
+    }
 
-                var firstUsableHomeRecorded = false
-                cachedEntries.forEach { (spec, snapshot) ->
-                    homeSnapshots[spec.id] = snapshot
-                    if (snapshot.displayedTracks.isNotEmpty()) {
-                        renderHomeShelf(spec, snapshot)
-                        if (!firstUsableHomeRecorded) {
-                            firstUsableHomeRecorded = true
-                            NexusPerformance.event(homeTrace, "first_usable_home", "source=cache shelf=" + spec.id)
-                        }
-                    }
-                }
-                updateHomeLoadingState(loading = true)
+    private fun renderRecommendationTiles(
+        forYou: List<CatalogTrack>,
+        shelves: List<Pair<String, List<CatalogTrack>>>
+    ) {
+        homeShelvesContainer.removeAllViews()
+        addRecommendationHeader()
 
-                val now = System.currentTimeMillis()
-                val staleShelves = homeShelfSpecs.filter { spec ->
-                    val cached = homeSnapshots[spec.id]
-                    cached == null || now - cached.fetchedAtEpochMs >= HOME_CACHE_FRESH_MS
-                }
-                HomeShelfRefreshRunner(HOME_SHELF_TIMEOUT_MS).run(
-                    shelves = staleShelves,
-                    fetch = { spec, timeoutMs ->
-                        val shelfTrace = NexusPerformance.begin(
-                            "home_shelf", foreground = false, detail = "shelf=" + spec.id
-                        )
-                        try {
-                            val fetched = if (NexusPerformance.isEnabled()) {
-                                withContext(NexusPerformance.TraceContext(shelfTrace)) {
-                                    repository.searchWithPriority(
-                                        spec.query,
-                                        YoutubeSearchScope.MUSIC_SONGS,
-                                        ExtractorWorkPriority.BACKGROUND,
-                                        operationTimeoutMs = timeoutMs
-                                    )
-                                }
-                            } else {
-                                repository.searchWithPriority(
-                                    spec.query,
-                                    YoutubeSearchScope.MUSIC_SONGS,
-                                    ExtractorWorkPriority.BACKGROUND,
-                                    operationTimeoutMs = timeoutMs
-                                )
-                            }
-                            val tracks = fetched.distinctBy { it.url }
-                                .sortedByDescending { it.viewCount ?: -1L }
-                                .take(HOME_POOL_LIMIT)
-                            NexusPerformance.event(shelfTrace, "shelf_results_received", "count=" + tracks.size)
-                            NexusPerformance.finish(shelfTrace)
-                            tracks
-                        } catch (error: CancellationException) {
-                            NexusPerformance.finish(shelfTrace, "cancelled")
-                            throw error
-                        } catch (error: Exception) {
-                            NexusPerformance.finish(shelfTrace, "error=" + error.javaClass.simpleName)
-                            throw error
-                        }
-                    },
-                    onResult = { spec, tracks ->
-                        if (generation == homeGeneration && !isFinishing && !isDestroyed) {
-                            val snapshot = refreshedHomeShelfSnapshot(
-                                previous = homeSnapshots[spec.id],
-                                fetchedAtEpochMs = System.currentTimeMillis(),
-                                tracks = tracks,
-                                poolLimit = HOME_POOL_LIMIT,
-                                visibleLimit = HOME_SHELF_VISIBLE_LIMIT,
-                                historyLimit = HOME_HISTORY_LIMIT
-                            )
-                            homeSnapshots[spec.id] = snapshot
-                            homeCache.write(spec.id, snapshot)
-                            if (snapshot.displayedTracks.isNotEmpty()) {
-                                renderHomeShelf(spec, snapshot)
-                                if (!firstUsableHomeRecorded) {
-                                    firstUsableHomeRecorded = true
-                                    NexusPerformance.event(homeTrace, "first_usable_home", "source=network shelf=" + spec.id)
-                                }
-                            }
-                            updateHomeLoadingState(loading = true)
-                        }
-                    },
-                    onFailure = { _, _ ->
-                        if (generation == homeGeneration) updateHomeLoadingState(loading = true)
-                    }
-                )
-            } finally {
-                if (generation == homeGeneration && !isDestroyed) {
-                    updateHomeLoadingState(loading = false)
-                    NexusPerformance.finish(homeTrace)
-                    homeLoadJob = null
-                    if (isHomeVisible() && searchJob?.isActive != true && !isResolving) {
-                        scheduleAudioPrefetch()
-                    }
-                }
+        pickedForYouSection = if (forYou.isNotEmpty()) {
+            addRecommendationShelf("Picked for you", forYou)
+        } else {
+            null
+        }
+        shelves.forEach { (title, tracks) -> addRecommendationShelf(title, tracks) }
+
+        if (forYou.isEmpty() && shelves.isEmpty()) {
+            recommendationStatusText?.apply {
+                text = "No fresh results"
+                visibility = View.VISIBLE
             }
         }
+        rememberDisplayedRecommendations(
+            (forYou + shelves.flatMap { it.second }).distinctBy { it.url }
+        )
     }
 
-    /** Reroll reads local pools and updates local history; it never calls the catalogue. */
-    private fun rerollHomeShelves() {
-        var rerolled = 0
-        homeShelfSpecs.forEach { spec ->
-            val current = homeSnapshots[spec.id] ?: return@forEach
-            if (current.pool.isEmpty()) return@forEach
-            val selected = HomeRerollSelector.select(
-                pool = current.pool,
-                history = current.history,
-                count = HOME_SHELF_VISIBLE_LIMIT
-            )
-            if (selected.isEmpty()) return@forEach
-            val selectedUrls = selected.map { it.url }
-            val next = current.copy(
-                displayedTracks = selected,
-                history = (current.history.filterNot { it in selectedUrls } + selectedUrls)
-                    .takeLast(HOME_HISTORY_LIMIT)
-            )
-            homeSnapshots[spec.id] = next
-            homeCache.write(spec.id, next)
-            renderHomeShelf(spec, next)
-            rerolled++
-        }
-        if (rerolled == 0) {
-            Toast.makeText(this, "Recommendations are still loading", Toast.LENGTH_SHORT).show()
-        }
-        updateHomeLoadingState(loading = homeLoadJob?.isActive == true)
-    }
-
-    private fun renderHomeShelf(spec: HomeShelfSpec, snapshot: HomeShelfSnapshot) {
-        if (snapshot.displayedTracks.isEmpty()) return
-        val view = buildHomeShelf(spec.title, snapshot.displayedTracks)
-        val existing = homeShelfViews[spec.id]
-        if (existing != null) {
-            val index = homeShelvesContainer.indexOfChild(existing)
-            if (index >= 0) {
-                homeShelvesContainer.removeViewAt(index)
-                homeShelvesContainer.addView(view, index, verticalParams(20))
+    private fun replacePickedForYouShelf(
+        tracks: List<CatalogTrack>,
+        generation: Long
+    ) {
+        if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
+        pickedForYouSection?.let(homeShelvesContainer::removeView)
+        pickedForYouSection = null
+        if (tracks.isNotEmpty()) {
+            val section = addRecommendationShelf("Picked for you", tracks)
+            if (section != null) {
+                homeShelvesContainer.removeView(section)
+                homeShelvesContainer.addView(section, 1.coerceAtMost(homeShelvesContainer.childCount))
+                pickedForYouSection = section
             }
-        } else {
-            val specIndex = homeShelfSpecs.indexOfFirst { it.id == spec.id }
-            val precedingRendered = homeShelfSpecs.take(specIndex)
-                .count { homeShelfViews.containsKey(it.id) }
-            val childIndex = (2 + precedingRendered).coerceAtMost(homeShelvesContainer.childCount)
-            homeShelvesContainer.addView(view, childIndex, verticalParams(20))
         }
-        homeShelfViews[spec.id] = view
+        rememberDisplayedRecommendations(tracks)
     }
 
-    private fun updateHomeLoadingState(loading: Boolean) {
-        if (!::homeLoadingText.isInitialized) return
-        val hasRecommendations = homeSnapshots.values.any { it.displayedTracks.isNotEmpty() }
-        homeLoadingText.text = if (loading) {
-            if (hasRecommendations) "Updating recommendations…" else "Recommendations are loading…"
-        } else {
-            "Recommendations unavailable"
+    private fun addRecommendationShelf(title: String, tracks: List<CatalogTrack>): LinearLayout? {
+        if (tracks.isEmpty()) return null
+
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        homeLoadingText.visibility = if (loading || !hasRecommendations) View.VISIBLE else View.GONE
-        homeRerollButton?.isEnabled = homeSnapshots.values.any { it.pool.isNotEmpty() }
-    }
-
-    private fun isHomeVisible(): Boolean =
-        ::mainScroll.isInitialized && mainScroll.childCount > 0 &&
-            mainScroll.getChildAt(0) === homeContent
-
-    private fun buildHomeShelf(title: String, tracks: List<CatalogTrack>): LinearLayout {
-        val section = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        section.addView(text(title, 22f, primaryText, bold = true))
-        section.addView(text("Sorted by available view count", 11f, secondaryText).apply {
-            setPadding(0, dp(3), 0, dp(10))
-        })
+        section.addView(
+            text(title, 17f, primaryText, bold = true),
+            verticalParams(9)
+        )
         val horizontal = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tracks.forEach { track ->
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { startResolvingTrack(track) }
-                contentDescription = "Play ${track.title}"
-            }
-            val art = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = rounded(surfaceRaised, 8)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            track.thumbnailUrl?.let { art.load(it) }
-            tile.addView(art, LinearLayout.LayoutParams(dp(142), dp(142)))
-            tile.addView(text(track.title.ifBlank { "Untitled" }, 13f, primaryText, bold = true, maxLines = 2).apply {
-                setPadding(0, dp(7), 0, dp(2))
-            }, LinearLayout.LayoutParams(dp(142), -2))
-            tile.addView(text(track.artist ?: "Unknown artist", 11f, secondaryText, maxLines = 1))
-            row.addView(tile, LinearLayout.LayoutParams(dp(142), -2).apply {
-                marginEnd = dp(12)
-            })
-        }
+        tracks.forEach { track -> row.addView(buildRecommendationTile(track)) }
         horizontal.addView(row)
-        section.addView(horizontal)
+        section.addView(horizontal, verticalParams(9))
+        homeShelvesContainer.addView(section, verticalParams(10))
+
+        // A brief, one-shot arrival transition only; no shimmer or background animation loop.
+        if (experienceSettings.effectsShouldBeReduced()) {
+            section.alpha = 1f
+        } else {
+            section.alpha = 0f
+            section.translationY = dp(3).toFloat()
+            section.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(140L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
         return section
+    }
+
+    private fun highResolutionThumbnail(track: CatalogTrack): String? {
+        val original = track.thumbnailUrl?.takeIf { it.startsWith("https://") }
+        val videoId = runCatching {
+            val uri = Uri.parse(track.url)
+            val host = uri.host.orEmpty().lowercase()
+            val segments = uri.pathSegments
+            val candidate = when {
+                host == "youtu.be" -> segments.firstOrNull()
+                host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com") ->
+                    uri.getQueryParameter("v")
+                        ?: segments.windowed(2).firstOrNull {
+                            it[0] in setOf("embed", "shorts", "live", "v")
+                        }?.get(1)
+                else -> null
+            }
+            candidate?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
+        }.getOrNull()
+        return videoId?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" } ?: original
+    }
+
+    private fun buildRecommendationTile(track: CatalogTrack): LinearLayout {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(158), -2).apply { marginEnd = dp(14) }
+        }
+        val artFrame = FrameLayout(this)
+        val art = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = rounded(surfaceRaised, NexusDesignSystem.Shape.media)
+            clipToOutline = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val originalThumbnail = track.thumbnailUrl?.takeIf { it.startsWith("https://") }
+        val preferredThumbnail = highResolutionThumbnail(track)
+        if (preferredThumbnail != null) {
+            art.load(preferredThumbnail) {
+                listener(onError = { _, _ ->
+                    if (originalThumbnail != null && originalThumbnail != preferredThumbnail) {
+                        art.load(originalThumbnail)
+                    }
+                })
+            }
+        }
+        artFrame.addView(art, FrameLayout.LayoutParams(-1, -1))
+        artFrame.setOnClickListener { startResolvingTrack(track) }
+        artFrame.contentDescription = "Play " + track.title
+        tile.addView(artFrame, LinearLayout.LayoutParams(-1, dp(158)))
+
+        val detail = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+        }
+        detail.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setOnClickListener { startResolvingTrack(track) }
+                addView(text(track.title.ifBlank { "Untitled" }, 13f, primaryText, bold = true, maxLines = 2))
+                addView(text(track.artist ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
+                    setPadding(0, dp(3), 0, 0)
+                })
+            },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        detail.addView(TextView(this).apply {
+            text = "⋮"
+            textSize = 20f
+            setTextColor(secondaryText)
+            gravity = Gravity.CENTER
+            minWidth = dp(36)
+            minHeight = dp(44)
+            contentDescription = "More actions for " + track.title
+            setOnClickListener { showTrackMenu(this, track) }
+        })
+        tile.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        return tile
     }
 
     private fun showSearchSortMenu(anchor: View) {
@@ -1176,7 +1656,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderSearchResults(trace: NexusPerformance.Trace? = null) {
+    private fun renderSearchResults() {
         searchPanel.resultsContainer.removeAllViews()
         val sorted = when (currentSort) {
             SearchSort.RELEVANCE -> lastSearchResults
@@ -1186,25 +1666,6 @@ class MainActivity : Activity() {
         }
         sorted.forEachIndexed { index, track ->
             searchPanel.resultsContainer.addView(resultCard(track), verticalParams(if (index == 0) 0 else 10))
-            if (index == 0 && trace != null && NexusPerformance.isEnabled()) {
-                NexusPerformance.event(trace, "first_result_view_created")
-            }
-        }
-        if (trace != null && NexusPerformance.isEnabled()) {
-            val activeTrace = trace
-            NexusPerformance.event(activeTrace, "all_result_views_created", "count=" + sorted.size)
-            if (sorted.isNotEmpty()) {
-                val observer = searchPanel.resultsContainer.viewTreeObserver
-                observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (observer.isAlive) observer.removeOnPreDrawListener(this)
-                        NexusPerformance.event(activeTrace, "first_results_displayed")
-                        NexusPerformance.event(activeTrace, "search_results_first_draw")
-                        NexusPerformance.finish(activeTrace)
-                        return true
-                    }
-                })
-            }
         }
     }
 
@@ -1212,8 +1673,8 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(surface, 16)
-            setPadding(dp(10), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(0, dp(8), 0, dp(8))
             isClickable = true
             isFocusable = true
             setOnClickListener { startResolvingTrack(track) }
@@ -1221,11 +1682,12 @@ class MainActivity : Activity() {
         }
         val thumbnail = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(surfaceRaised, 10)
+            background = rounded(surfaceRaised, NexusDesignSystem.Shape.media)
+            clipToOutline = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         track.thumbnailUrl?.let { thumbnail.load(it) }
-        card.addView(thumbnail, LinearLayout.LayoutParams(dp(112), dp(72)))
+        card.addView(thumbnail, LinearLayout.LayoutParams(dp(72), dp(72)))
 
         val details = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1243,64 +1705,116 @@ class MainActivity : Activity() {
             setPadding(0, dp(5), 0, 0)
         })
         card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-        val saved = libraryStore.isSaved(track)
         card.addView(TextView(this).apply {
-            text = if (saved) "✓" else "＋"
-            textSize = 21f
-            setTextColor(if (saved) NexusDesignSystem.Palette.deepVinylGreen else NexusDesignSystem.Palette.terracotta)
+            text = "⋮"
+            textSize = 22f
+            setTextColor(secondaryText)
             gravity = Gravity.CENTER
             minWidth = dp(48)
             minHeight = dp(48)
-            contentDescription = if (saved) "Remove ${track.title} from Library" else "Save ${track.title} to Library"
-            setOnClickListener {
-                if (libraryStore.isSaved(track)) {
-                    libraryStore.remove(track)
-                    Toast.makeText(this@MainActivity, "Removed from Library", Toast.LENGTH_SHORT).show()
-                } else {
-                    libraryStore.save(track)
-                    Toast.makeText(this@MainActivity, "Saved to Library", Toast.LENGTH_SHORT).show()
-                }
-                renderSearchResults()
-            }
+            contentDescription = "More actions for " + track.title
+            setOnClickListener { showTrackMenu(this, track) }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         return card
     }
 
-    private fun scheduleAudioPrefetch() {
-        if (isResolving || searchJob?.isActive == true || homeLoadJob?.isActive == true ||
-            !isHomeVisible() || !isActivityStarted || isFinishing || isDestroyed
-        ) return
+    private fun showTrackMenu(anchor: View, track: CatalogTrack) {
+        PopupMenu(this, anchor).apply {
+            menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
+            menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
+            menu.add("Add to playlist")
+            setOnMenuItemClickListener { item ->
+                when (item.title.toString()) {
+                    "Save" -> {
+                        libraryStore.save(track)
+                        NexusHaptics.confirm(anchor, experienceSettings)
+                        if (activeContentKey == "search") renderSearchResults()
+                    }
+                    "Remove from Saved" -> {
+                        libraryStore.remove(track)
+                        if (activeContentKey == "search") renderSearchResults()
+                    }
+                    "Watch later" -> {
+                        libraryStore.addToWatchLater(track)
+                        NexusHaptics.confirm(anchor, experienceSettings)
+                    }
+                    "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
+                    "Add to playlist" -> showPlaylistChooser(track)
+                }
+                true
+            }
+            show()
+        }
+    }
 
-        val candidate = lastSearchResults.firstOrNull { it.url != lastResolvedSourceUrl }
-            ?: homeShelfSpecs.asSequence()
-                .flatMap { spec -> homeSnapshots[spec.id]?.displayedTracks.orEmpty().asSequence() }
-                .firstOrNull { it.url != lastResolvedSourceUrl }
-        candidate?.let { audioPrefetch.enqueue(it.url) }
+    private fun showPlaylistChooser(track: CatalogTrack) {
+        val playlists = listOf("Watch later") + libraryStore.playlistNames() + "New playlist…"
+        AlertDialog.Builder(this)
+            .setTitle("Add to playlist")
+            .setItems(playlists.toTypedArray()) { _, index ->
+                when (index) {
+                    0 -> libraryStore.addToWatchLater(track)
+                    playlists.lastIndex -> promptCreatePlaylist(track)
+                    else -> libraryStore.addToPlaylist(track, playlists[index])
+                }
+                if (index < playlists.lastIndex) {
+                    NexusHaptics.confirm(mainScroll, experienceSettings)
+                    Toast.makeText(this, "Added to " + playlists[index], Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
+    }
+
+    private fun promptCreatePlaylist(track: CatalogTrack?) {
+        val input = android.widget.EditText(this).apply {
+            hint = "Playlist name"
+            isSingleLine = true
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("New playlist")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (libraryStore.createPlaylist(name)) {
+                    track?.let { libraryStore.addToPlaylist(it, name) }
+                    Toast.makeText(this, "Playlist created", Toast.LENGTH_SHORT).show()
+                    if (activeContentKey == "playlists") showPlaylists()
+                } else {
+                    Toast.makeText(this, "Enter a new playlist name.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
     }
 
     private fun startResolvingTrack(track: CatalogTrack) {
-        if (isResolving) return
-        isResolving = true
+        searchJob?.cancel()
+        searchSessionManager?.cancelActive()
+        searchJob = null
+        // The Home supervisor survives; only its active background extraction is preempted.
+        playbackResolutionJob?.cancel()
+        playbackResolutionJob = null
+        val selection = ++playbackSelectionGeneration
         val trace = NexusPerformance.begin(
-            "track_resolve", foreground = isActivityStarted,
-            detail = "source_id_hash=" + track.url.hashCode().toUInt().toString(16)
+            "track_resolve", isActivityStarted,
+            "source_id_hash=" + track.url.hashCode().toUInt().toString(16)
         )
         playerSubtitle.text = "Preparing audio…"
-        activityScope.launch {
+        playbackResolutionJob = activityScope.launch {
             try {
-                val foregroundResolver = CachedAudioResolver(
+                val resolver = CachedAudioResolver(
                     PersistentAudioCacheLookup(this@MainActivity),
-                    repository::resolveAudio
+                    { url -> repository.resolveAudioWithPriority(url, ExtractorWorkPriority.FOREGROUND) }
                 )
-                val resolve = suspend {
+                val audio = withContext(NexusPerformance.TraceContext(trace)) {
                     audioPrefetch.resolveForPlayback(track.url) { sourceUrl ->
-                        foregroundResolver.resolve(sourceUrl, trace)
+                        resolver.resolve(sourceUrl, trace)
                     }
                 }
-                val audio = if (NexusPerformance.isEnabled()) {
-                    withContext(NexusPerformance.TraceContext(trace)) { resolve() }
-                } else {
-                    resolve()
+                if (selection != playbackSelectionGeneration) {
+                    NexusPerformance.finish(trace, "superseded")
+                    return@launch
                 }
                 NexusPerformance.event(trace, "audio_resolved", "provider=" + audio.provider)
                 showResolved(audio, trace)
@@ -1309,36 +1823,33 @@ class MainActivity : Activity() {
                 throw error
             } catch (error: Exception) {
                 NexusPerformance.finish(trace, "error=" + error.javaClass.simpleName)
-                val message = "Could not prepare audio. Try another result or retry."
-                playerSubtitle.text = "Couldn't prepare audio"
-                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                if (selection == playbackSelectionGeneration) {
+                    playerSubtitle.text = "Couldn't prepare audio"
+                    Toast.makeText(this@MainActivity,
+                        "Could not prepare audio. Try another result or retry.", Toast.LENGTH_LONG).show()
+                }
             } finally {
-                isResolving = false
-                if (isHomeVisible()) loadHomeShelves()
+                if (selection == playbackSelectionGeneration) {
+                    playbackResolutionJob = null
+                }
             }
         }
     }
 
     private fun showResolved(audio: ResolvedAudio, trace: NexusPerformance.Trace) {
-        lastResolvedSourceUrl = audio.sourceUrl
+        NexusPerformance.registerPlayback(audio.sourceUrl, trace)
         playerTitle.text = audio.title
         playerSubtitle.text = "Sending audio to player…"
         playerArtwork.load(audio.thumbnailUrl?.takeIf(String::isNotBlank))
         if (::nowPlayingView.isInitialized) nowPlayingView.setArtwork(audio.thumbnailUrl)
         playPauseButton.isEnabled = true
-        lastPlaybackSourceId = audio.sourceUrl
-        lastPlaybackPositionMs = 0L
-        lastPlaybackState = Player.STATE_IDLE
-        lastPlaybackIsPlaying = false
-        NexusPerformance.registerPlayback(audio.sourceUrl, trace)
         if (playbackConnection?.play(audio) != true) {
-            NexusPerformance.finish(trace, "player_rejected")
             NexusPerformance.forgetPlayback(audio.sourceUrl)
+            NexusPerformance.finish(trace, "player_unavailable")
             playerSubtitle.text = "Player unavailable"
             Toast.makeText(this, "The player could not accept this track. Try selecting it again.", Toast.LENGTH_LONG).show()
             return
         }
-        NexusPerformance.event(trace, "player_command_sent", "provider=" + audio.provider)
         playerSubtitle.text = "Starting playback…"
         libraryStore.recordPlayed(
             CatalogTrack(
@@ -1371,7 +1882,12 @@ class MainActivity : Activity() {
 
     private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(radiusDp).toFloat()
+        val token = when {
+            radiusDp <= 6 -> NexusDesignSystem.Shape.media
+            radiusDp <= 12 -> NexusDesignSystem.Shape.control
+            else -> NexusDesignSystem.Shape.large
+        }
+        cornerRadius = dp(token).toFloat()
     }
 
     private fun verticalParams(top: Int) =
@@ -1403,7 +1919,8 @@ class MainActivity : Activity() {
         setIntent(intent)
         when {
             intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
-            intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) -> showLibrary()
+            intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false) -> showSearch()
+            intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) -> showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true)
             else -> showHome()
         }
     }
@@ -1412,18 +1929,16 @@ class MainActivity : Activity() {
         super.onStart()
         isActivityStarted = true
         NexusPerformance.setForeground(true)
-        NexusPerformance.logEvent("app_foreground")
+        jankMonitor?.setEnabled(true)
         if (::updateStatusText.isInitialized) checkForUpdates()
         updatePlaybackUi(playbackConnection?.snapshot() ?: lastPlaybackSnapshot)
-        if (homeLoadJob?.isActive != true && isHomeVisible()) scheduleAudioPrefetch()
     }
 
     override fun onStop() {
         isActivityStarted = false
         NexusPerformance.setForeground(false)
-        NexusPerformance.logEvent("app_background")
+        jankMonitor?.setEnabled(false)
         progressHandler.removeCallbacks(progressTicker)
-        if (::homeShelvesContainer.isInitialized) audioPrefetch.cancelSpeculation()
         super.onStop()
     }
 
@@ -1436,9 +1951,12 @@ class MainActivity : Activity() {
         searchJob?.cancel()
         searchJob = null
         searchSessionManager?.cancelActive()
-        homeGeneration++
-        homeLoadJob?.cancel()
-        homeLoadJob = null
+        recommendationsJob?.cancel()
+        recommendationsJob = null
+        playbackResolutionJob?.cancel()
+        playbackResolutionJob = null
+        audioPrefetch.close()
+        recommendationsGeneration++
         progressHandler.removeCallbacks(progressTicker)
         playbackConnection?.close()
         playbackConnection = null
@@ -1451,13 +1969,13 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val HOME_CACHE_FRESH_MS = 30 * 60 * 1000L
         private const val HOME_SHELF_TIMEOUT_MS = 6_000L
         private const val HOME_POOL_LIMIT = 40
         private const val HOME_SHELF_VISIBLE_LIMIT = 8
         private const val HOME_HISTORY_LIMIT = 120
-
+        private const val HOME_CACHE_TTL_MS = 6 * 60 * 60 * 1_000L
         const val EXTRA_OPEN_LIBRARY = "com.nexus.music.extra.OPEN_LIBRARY"
+        const val EXTRA_OPEN_SEARCH = "com.nexus.music.extra.OPEN_SEARCH"
         const val EXTRA_OPEN_YOU = "com.nexus.music.extra.OPEN_YOU"
     }
 }
