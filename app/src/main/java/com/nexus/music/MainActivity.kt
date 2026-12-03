@@ -186,7 +186,6 @@ class MainActivity : Activity() {
     private var downloadJob: Job? = null
     private var pendingUpdate: NexusUpdate? = null
     private var requiresCleanInstall = false
-    private var selectedScope = YoutubeSearchScope.EVERYTHING
     private var searchJob: Job? = null
     private var searchGeneration = 0L
     private var youRenderGeneration = 0L
@@ -410,9 +409,7 @@ class MainActivity : Activity() {
 
         searchPanel = SearchPanel(
             context = this,
-            initialScope = selectedScope,
-            onSearchRequested = ::performSearch,
-            onScopeSelected = ::selectScope
+            onSearchRequested = ::performSearch
         )
         searchContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -935,17 +932,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun selectScope(scope: YoutubeSearchScope) {
-        if (selectedScope == scope) return
-        selectedScope = scope
-        searchPanel.setSelectedScope(scope)
-        if (searchPanel.queryInput.text.toString().isNotBlank()) performSearch()
-    }
 
     private fun openDiscoveryCategory(bucket: HomeDiscoveryCategory) {
         ensureSearchContent()
-        selectedScope = bucket.scope
-        searchPanel.setSelectedScope(bucket.scope)
         searchPanel.queryInput.setText(bucket.query)
         searchPanel.queryInput.setSelection(searchPanel.queryInput.text.length)
         showSearch()
@@ -981,7 +970,7 @@ class MainActivity : Activity() {
         audioPrefetch.cancelSpeculation()
         searchPanel.queryInput.error = null
         val requestGeneration = ++searchGeneration
-        val requestScope = selectedScope
+        val requestScope = YoutubeSearchScope.EVERYTHING
         val cacheKey = "${requestScope.name}:${query.lowercase()}"
         val cachedResults = searchResultCache[cacheKey]
         searchPanel.statusText.setOnClickListener(null)
