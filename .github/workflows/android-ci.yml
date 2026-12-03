@@ -19,8 +19,6 @@ jobs:
   build-debug:
     name: Test and build debug APK
     runs-on: ubuntu-latest
-    env:
-      YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
     steps:
       - name: Check out source
         uses: actions/checkout@v6
