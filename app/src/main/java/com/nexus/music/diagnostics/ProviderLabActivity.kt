@@ -87,7 +87,7 @@ class ProviderLabActivity : Activity() {
             adapter = ArrayAdapter(
                 this@ProviderLabActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                StreamProvider.entries.map { it.key }
+                StreamProvider.DEFAULT_ORDER.map { it.key }
             )
         }
         failureSpinner = Spinner(this).apply {
@@ -138,7 +138,7 @@ class ProviderLabActivity : Activity() {
         labScope.launch {
             val rows = mutableListOf<ProviderLabReportFormatter.Cell>()
             val network = networkSummary()
-            val provider = StreamProvider.entries.first { it.key == providerSpinner.selectedItem.toString() }
+            val provider = StreamProvider.DEFAULT_ORDER.first { it.key == providerSpinner.selectedItem.toString() }
             val failure = if (BuildConfig.DEBUG) {
                 ProviderLabFailure.valueOf(failureSpinner.selectedItem.toString())
             } else ProviderLabFailure.NONE
@@ -289,6 +289,7 @@ class ProviderLabActivity : Activity() {
                     discovery.cachedEndpoints(StreamProvider.INVIDIOUS)).distinct(),
                 client
             )
+            StreamProvider.YOUTUBE_DATA_API -> throw IllegalArgumentException("YouTube Data API is search-only.")
         }
     }
 
@@ -297,7 +298,7 @@ class ProviderLabActivity : Activity() {
         cells: List<ProviderLabReportFormatter.Cell>
     ): String {
         val now = System.currentTimeMillis()
-        val health = StreamProvider.entries.flatMap { provider ->
+        val health = StreamProvider.DEFAULT_ORDER.flatMap { provider ->
             ProviderOperation.entries.map { operation ->
                 val value = healthStore.get(provider, operation)
                 ProviderLabReportFormatter.ProviderHealthRow(
