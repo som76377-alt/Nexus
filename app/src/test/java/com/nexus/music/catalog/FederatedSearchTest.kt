@@ -2,7 +2,7 @@ package com.nexus.music.catalog
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,7 +49,7 @@ class FederatedSearchTest {
         assertEquals("rare phrase", SearchQueryPlanner.fallbackQuery("\"rare phrase\""))
         assertEquals("rare obscure concert", SearchQueryPlanner.fallbackQuery("rare obscure concert recording"))
         assertEquals(null, SearchQueryPlanner.fallbackQuery("two words"))
-        assertNotEquals("unrelated search", SearchQueryPlanner.fallbackQuery("unrelated search"))
+        assertNull(SearchQueryPlanner.fallbackQuery("unrelated search"))
     }
 
     @Test
