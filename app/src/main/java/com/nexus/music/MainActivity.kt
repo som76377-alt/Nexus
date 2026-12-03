@@ -1450,6 +1450,7 @@ class MainActivity : Activity() {
         val distinct = tracks.distinctBy { it.url }.filter { it.url.isNotBlank() }
         if (distinct.isEmpty()) return
         distinct.forEach { displayedRecommendationIds.add(it.url) }
+        homeDiscoveryExcludedIds = (homeDiscoveryExcludedIds + distinct.map { it.url }).toList().takeLast(500).toSet()
         homeDiscoveryMemory.recordRecommended(distinct)
         while (displayedRecommendationIds.size > 300) {
             val iterator = displayedRecommendationIds.iterator()
