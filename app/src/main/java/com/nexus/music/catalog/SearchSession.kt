@@ -262,7 +262,7 @@ class SearchSession internal constructor(
                 page.nextCursor != null &&
                 pageNumber < maxPagesPerSource &&
                 noNewPages < maxConsecutiveNoNewPages &&
-                current.items.size + newItems.size < maxItems
+                current.items.size + rankedNewItems.size < maxItems
 
             sourceProgress[source.provider] = SourceProgress(
                 cursor = page.nextCursor.takeIf { canContinue },
