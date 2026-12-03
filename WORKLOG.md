@@ -181,4 +181,4 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Local-only preference memory tracks played artist weights, recommended URLs, explicit track/artist dismissals; ranking is novelty-first with taste and popularity tie-breaks. The plan remains on-device and does not upload listening history.
 - Ported the ranked-pool preservation fix so reroll/shelf refresh does not shuffle away the discovery engine's relevance ordering.
 - Reroll regenerates the plan; long-press on a recommendation marks it not interested and rerolls. Category browse shortcuts remain available, but are no longer the sole recommendation source.
-- Search-source/API and adaptive Home changes are being validated together on PR #135; exact-head CI and physical-device scroll/recommendation/data-use validation remain pending.
+- PR #135 code head `1666b75` passed Android CI (lint, 271 unit tests with 1 skipped, Debug APK assembled/uploaded) and Web Room Test. Live extractor smoke test was skipped; real API-key/quota behavior and physical-device scroll, visual, mobile-data, and data-use validation remain UNVERIFIED.
