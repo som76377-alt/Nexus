@@ -1336,8 +1336,8 @@ class MainActivity : Activity() {
                 if (generation == recommendationsGeneration && !isDestroyed) {
                     homePageLoading = false
                     recommendationsJob = null
-                    if (isHomeVisible() && searchJob?.isActive != true && !isResolving) {
-                        scheduleAudioPrefetch()
+                    if (activeContentKey == "home" && searchJob?.isActive != true && playbackResolutionJob?.isActive != true) {
+                        prefetchRecommendationAudio(homeSnapshots.values.flatMap { it.pool }.distinctBy { it.url }.take(1))
                     }
                 }
             }
