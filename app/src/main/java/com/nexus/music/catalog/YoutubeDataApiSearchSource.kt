@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Call
@@ -45,7 +46,7 @@ class YoutubeDataApiSearchSource(
             (it.token as? String)?.takeIf { token -> token.length <= 512 && token.isNotBlank() }
                 ?: throw IllegalArgumentException("Invalid YouTube Data API page token.")
         }
-        val url = HttpUrl.get(endpoint).newBuilder()
+        val url = endpoint.toHttpUrl().newBuilder()
             .addQueryParameter("part", "snippet")
             .addQueryParameter("type", "video")
             .addQueryParameter("maxResults", PAGE_SIZE.toString())

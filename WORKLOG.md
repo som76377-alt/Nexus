@@ -173,3 +173,12 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Exact canonical watch URLs remain the selection identity and pass unchanged to the existing resolver. If background-audio resolution is unavailable, UI offers opening the original video in YouTube/browser; no hidden WebView JS stream extraction was added.
 - API key can be passed as Gradle property `nexusYoutubeDataApiKey` or environment variable/GitHub secret `YOUTUBE_DATA_API_KEY`. Key/quota limitations and platform-terms caveat documented in `docs/YOUTUBE_SEARCH.md`.
 - CI, unit tests and APK assembly pending on the feature branch; live API quota/network and device behavior remain UNVERIFIED.
+
+
+## Adaptive Home discovery engine port — in progress
+
+- Porting the prior draft's useful adaptive engine onto the canonical redesigned `main`, not merging the old-base PR #134 wholesale. Home starts with a bounded taste/exploration query plan, pages five shelves at a time on scroll, and expands up to 40 shelf queries from artist names actually returned by catalog searches.
+- Local-only preference memory tracks played artist weights, recommended URLs, explicit track/artist dismissals; ranking is novelty-first with taste and popularity tie-breaks. The plan remains on-device and does not upload listening history.
+- Ported the ranked-pool preservation fix so reroll/shelf refresh does not shuffle away the discovery engine's relevance ordering.
+- Reroll regenerates the plan; long-press on a recommendation marks it not interested and rerolls. Category browse shortcuts remain available, but are no longer the sole recommendation source.
+- Search-source/API and adaptive Home changes are being validated together on PR #135; exact-head CI and physical-device scroll/recommendation/data-use validation remain pending.

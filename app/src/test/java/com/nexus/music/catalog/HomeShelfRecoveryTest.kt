@@ -230,6 +230,35 @@ class HomeShelfRecoveryTest {
     )
 
     @Test
+    fun refreshedShelfPreservesDiscoveryEngineRanking() {
+        val preferred = CatalogTrack(
+            url = "https://www.youtube.com/watch?v=preferred01",
+            title = "Preferred",
+            artist = "Artist",
+            thumbnailUrl = null,
+            durationSeconds = 180L,
+            viewCount = 10L
+        )
+        val lowerRanked = CatalogTrack(
+            url = "https://www.youtube.com/watch?v=lowrank0001",
+            title = "Lower ranked",
+            artist = "Artist",
+            thumbnailUrl = null,
+            durationSeconds = 180L,
+            viewCount = 100L
+        )
+        val refreshed = refreshedHomeShelfSnapshot(
+            previous = null,
+            fetchedAtEpochMs = 100L,
+            tracks = listOf(preferred, lowerRanked),
+            poolLimit = 40,
+            visibleLimit = 1,
+            historyLimit = 120
+        )
+        assertEquals(listOf(preferred), refreshed.displayedTracks)
+    }
+
+    @Test
     fun queuedShelfGetsItsFullTimeoutAfterEightSecondForegroundLease() = runTest {
         val queue = PriorityAdmissionQueue()
         val foregroundEntered = CompletableDeferred<Unit>()

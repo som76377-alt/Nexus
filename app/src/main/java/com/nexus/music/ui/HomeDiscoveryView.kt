@@ -21,7 +21,8 @@ data class HomeDiscoveryCategory(
 
 data class HomeDiscoveryGroup(
     val title: String,
-    val categories: List<HomeDiscoveryCategory>
+    val categories: List<HomeDiscoveryCategory>,
+    val id: String = title
 )
 
 /**

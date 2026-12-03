@@ -60,6 +60,8 @@ import com.nexus.music.catalog.RepositorySearchSource
 import com.nexus.music.catalog.YoutubeCatalogRepository
 import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
+import com.nexus.music.catalog.HomeDiscoveryEngine
+import com.nexus.music.catalog.HomeDiscoveryMemoryStore
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
@@ -155,6 +157,11 @@ class MainActivity : Activity() {
     private var lastHomeBucketIds: List<String> = emptyList()
     private var recommendationsJob: Job? = null
     private val homeCache by lazy { HomeDiscoveryCacheStore(this) }
+    private val homeDiscoveryMemory by lazy { HomeDiscoveryMemoryStore(this) }
+    private var homeShelfSpecs: List<HomeShelfSpec> = emptyList()
+    private var nextHomeShelfIndex = 0
+    private var homePageLoading = false
+    private var homeDiscoveryExcludedIds: Set<String> = emptySet()
     private val homeSnapshots = mutableMapOf<String, HomeShelfSnapshot>()
     private val audioPrefetch by lazy {
         AudioPrefetchCoordinator(
@@ -242,6 +249,13 @@ class MainActivity : Activity() {
                 ) {
                     searchLoadMoreJob = activityScope.launch { session.loadMore() }
                 }
+            }
+        }
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (activeContentKey == "home" && scroll.childCount > 0 &&
+                scrollY + scroll.height >= scroll.getChildAt(0).height - dp(650)
+            ) {
+                loadMoreHomeShelves()
             }
         }
         val content = LinearLayout(this).apply {
@@ -1091,259 +1105,256 @@ class MainActivity : Activity() {
         audioPrefetch.cancelSpeculation()
 
         val generation = ++recommendationsGeneration
-        val allBuckets = discoveryShelves.flatMap { it.buckets }
-        val longFormIds = setOf("study", "ambient", "nature")
-        val regular = allBuckets.filterNot { it.id in longFormIds }
-        val retained = if (reroll) {
-            lastHomeBucketIds.mapNotNull { id -> allBuckets.firstOrNull { it.id == id } }
-                .shuffled()
-                .take(3)
-        } else {
-            emptyList()
+        if (reroll || homeShelfSpecs.isEmpty()) {
+            val groups = discoveryShelves.map { shelf ->
+                HomeDiscoveryGroup(
+                    title = shelf.title,
+                    categories = shelf.buckets.map { bucket ->
+                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
+                    },
+                    id = shelf.id
+                )
+            }
+            homeShelfSpecs = HomeDiscoveryEngine.createInitialPlan(
+                groups = groups,
+                recentTracks = libraryStore.recentTracks(),
+                savedTracks = libraryStore.savedTracks(),
+                memory = homeDiscoveryMemory.snapshot(),
+                seed = Random.nextLong()
+            )
+            homeDiscoveryExcludedIds = recommendationHistory.shownIds() + displayedRecommendationIds
         }
-        val retainedRegular = retained.filterNot { it.id in longFormIds }
-        val regularSelection = (
-            retainedRegular +
-                regular.filterNot { it.id in retainedRegular.map { bucket -> bucket.id } }
-                    .shuffled()
-                    .take((5 - retainedRegular.size).coerceAtLeast(0))
-            ).shuffled()
-        val longForm = allBuckets.filter { it.id in longFormIds }
-        val selected = (
-            regularSelection +
-                if (longForm.isNotEmpty() && (!reroll || Random.nextInt(3) == 0)) {
-                    listOf(longForm.random())
-                } else {
-                    emptyList()
-                }
-            ).take(6)
-
-        lastHomeBucketIds = selected.map { it.id }
-        val shelves = selected.map { bucket -> DiscoveryShelf(bucket.id, bucket.label, listOf(bucket)) }
-        val buckets = selected
-
-        if (homeShelvesContainer.childCount == 0) {
+        nextHomeShelfIndex = minOf(HomeDiscoveryEngine.PAGE_SIZE, homeShelfSpecs.size)
+        homePageLoading = false
+        homeSnapshots.clear()
+        lastHomeBucketIds = homeShelfSpecs.map { it.id }
+        if (homeShelfSpecs.isEmpty()) {
             renderRecommendationLoading()
-        } else {
             recommendationStatusText?.apply {
-                text = "Updating"
+                text = "Discovery catalogue unavailable"
                 visibility = View.VISIBLE
             }
+            return
         }
+        renderRecommendationLoading()
+        loadHomeDiscoveryPage(
+            page = homeShelfSpecs.take(nextHomeShelfIndex),
+            generation = generation,
+            excludedIds = homeDiscoveryExcludedIds,
+            initialPage = true
+        )
+    }
 
-        val discoveryStartedAtMs = SystemClock.elapsedRealtime()
-        val homeTrace = NexusPerformance.begin(
-            "home_discovery", isActivityStarted,
-            "generation=" + generation + " selected_buckets=" + buckets.size
+    /** Load another real set of query shelves only when the user scrolls near Home's end. */
+    private fun loadMoreHomeShelves() {
+        if (activeContentKey != "home" || homePageLoading || recommendationsJob?.isActive == true ||
+            isFinishing || isDestroyed || nextHomeShelfIndex >= homeShelfSpecs.size
+        ) return
+        val page = homeShelfSpecs.drop(nextHomeShelfIndex).take(HomeDiscoveryEngine.PAGE_SIZE)
+        if (page.isEmpty()) return
+        nextHomeShelfIndex += page.size
+        homePageLoading = true
+        recommendationStatusText?.apply {
+            text = "Finding more music…"
+            visibility = View.VISIBLE
+        }
+        loadHomeDiscoveryPage(
+            page = page,
+            generation = recommendationsGeneration,
+            excludedIds = homeDiscoveryExcludedIds,
+            initialPage = false
+        )
+    }
+
+    private fun loadHomeDiscoveryPage(
+        page: List<HomeShelfSpec>,
+        generation: Long,
+        excludedIds: Set<String>,
+        initialPage: Boolean
+    ) {
+        homePageLoading = true
+        val startedAt = SystemClock.elapsedRealtime()
+        val trace = NexusPerformance.begin(
+            "home_discovery_page",
+            isActivityStarted,
+            "generation=$generation page_size=${page.size} initial=$initialPage"
         )
         recommendationsJob = activityScope.launch {
+            var discoveryTimedOut = false
+            var hasRenderedFeed = false
             try {
-                // Preferences, JSON decoding and lazy repository construction stay off the UI thread.
                 val catalog = withContext(Dispatchers.IO) { repository }
-                val inMemoryExcludedIds = displayedRecommendationIds.toSet()
-                val storedSnapshots = mutableMapOf<String, HomeShelfSnapshot>()
-                val (cachedByBucket, tasteTracks, excludedIds) = withContext(Dispatchers.IO) {
-                    val historyIds = recommendationHistory.shownIds()
-                    val excluded = historyIds + inMemoryExcludedIds
-                    val cached = buckets.mapNotNull { bucket ->
-                        val snapshot = homeCache.read(bucket.id)?.takeIf {
-                            System.currentTimeMillis() - it.fetchedAtEpochMs < HOME_CACHE_TTL_MS
-                        }
-                        if (snapshot != null) storedSnapshots[bucket.id] = snapshot
-                        val cachedTracks = recommendationCache.get(bucket.id) ?: snapshot?.pool
-                        cachedTracks?.let {
-                            val available = filterHomeCandidates(it, bucket)
-                                .filterNot { track -> track.url in excluded }
-                            if (available.isEmpty()) null else bucket.id to available
-                        }
+                val (tasteTracks, recentTracks, savedTracks) = withContext(Dispatchers.IO) {
+                    Triple(
+                        (libraryStore.recentTracks().take(60) + libraryStore.savedTracks().take(60)).distinctBy { it.url },
+                        libraryStore.recentTracks(),
+                        libraryStore.savedTracks()
+                    )
+                }
+                val cachedById = withContext(Dispatchers.IO) {
+                    page.mapNotNull { spec ->
+                        val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
+                        val fallback = recommendationCache.get(spec.id)
+                        val pool = snapshot?.pool ?: fallback
+                        pool?.let { spec.id to it }
                     }.toMap()
-                    val taste = (
-                        libraryStore.recentTracks().take(60) +
-                            libraryStore.savedTracks().take(60)
-                        ).distinctBy { it.url }
-                    Triple(cached, taste, excluded)
+                }
+                cachedById.forEach { (id, tracks) ->
+                    val spec = page.firstOrNull { it.id == id } ?: return@forEach
+                    val previous = runCatching { homeCache.read(id) }.getOrNull()
+                    if (previous != null) homeSnapshots[id] = previous
+                    else homeSnapshots[id] = HomeShelfSnapshot(
+                        fetchedAtEpochMs = 0L,
+                        pool = tracks,
+                        displayedTracks = tracks.take(HOME_SHELF_VISIBLE_LIMIT),
+                        history = emptyList()
+                    )
                 }
 
-                if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
-                    return@launch
-                }
-
-                val accumulated = LinkedHashMap(cachedByBucket)
-                var warmForYou = withContext(Dispatchers.Default) {
-                    RecommendationMixer.mix(
+                fun renderLoadedFeed() {
+                    if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
+                    val loadedSpecs = homeShelfSpecs.take(nextHomeShelfIndex)
+                    val bucketResults = loadedSpecs.associate { spec ->
+                        val snapshot = homeSnapshots[spec.id]
+                        spec.id to (snapshot?.pool ?: cachedById[spec.id] ?: emptyList())
+                    }
+                    val shelves = loadedSpecs.map { spec ->
+                        DiscoveryShelf(
+                            spec.id,
+                            spec.title,
+                            listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
+                        )
+                    }
+                    val forYou = RecommendationMixer.mix(
                         tasteTracks = tasteTracks,
-                        genreTracks = accumulated,
+                        genreTracks = bucketResults,
                         seed = Random.nextLong(),
                         excludedIds = excludedIds,
                         limit = 20
                     )
-                }
-                var hasRenderedFeed = cachedByBucket.isNotEmpty() || warmForYou.isNotEmpty()
-                if (hasRenderedFeed) {
-                    // Cached shelves paint immediately; network refresh never gates the existing feed.
-                    renderDiscoveryResults(shelves, accumulated, generation, warmForYou, excludedIds)
+                    val scrollY = mainScroll.scrollY
+                    renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
+                    mainScroll.post { mainScroll.scrollTo(0, scrollY) }
+                    hasRenderedFeed = forYou.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
                 }
 
-                val missingBuckets = buckets.filter { accumulated[it.id].isNullOrEmpty() }
-                val semaphore = Semaphore(3)
-                var discoveryTimedOut = false
-                if (missingBuckets.isNotEmpty()) {
-                    val byId = missingBuckets.associateBy { it.id }
+                if (cachedById.isNotEmpty()) renderLoadedFeed()
+                val now = System.currentTimeMillis()
+                val stale = page.filter { spec ->
+                    val cached = homeSnapshots[spec.id]
+                    cached == null || cached.pool.isEmpty() ||
+                        now - cached.fetchedAtEpochMs >= HOME_CACHE_TTL_MS
+                }
+                if (stale.isNotEmpty()) {
+                    val semaphore = Semaphore(3)
+                    val byId = stale.associateBy { it.id }
                     HomeShelfRefreshRunner(HOME_SHELF_TIMEOUT_MS).run(
-                        shelves = missingBuckets.map { HomeShelfSpec(it.id, it.label, it.query) },
+                        shelves = stale,
                         fetch = { spec, timeoutMs ->
-                            val bucket = byId.getValue(spec.id)
-                            val fetched = catalog.searchWithPriority(spec.query, bucket.scope,
-                                ExtractorWorkPriority.BACKGROUND, operationTimeoutMs = timeoutMs)
-                            filterHomeCandidates(fetched, bucket).distinctBy { it.url }.take(HOME_POOL_LIMIT)
+                            semaphore.withPermit {
+                                val fetched = catalog.searchWithPriority(
+                                    spec.query,
+                                    spec.scope,
+                                    ExtractorWorkPriority.BACKGROUND,
+                                    operationTimeoutMs = timeoutMs
+                                )
+                                HomeDiscoveryEngine.rankTracks(
+                                    tracks = filterHomeCandidates(
+                                        fetched,
+                                        DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope)
+                                    ),
+                                    memory = homeDiscoveryMemory.snapshot(),
+                                    recentTracks = recentTracks,
+                                    savedTracks = savedTracks,
+                                    seed = System.nanoTime()
+                                ).distinctBy { it.url }.take(HOME_POOL_LIMIT)
+                            }
                         },
                         onResult = { spec, tracks ->
                             if (generation == recommendationsGeneration && !isFinishing && !isDestroyed) {
-                                val bucket = byId.getValue(spec.id)
-                                val snapshot = refreshedHomeShelfSnapshot(storedSnapshots[bucket.id] ?: homeSnapshots[bucket.id],
-                                    System.currentTimeMillis(), tracks, HOME_POOL_LIMIT, HOME_SHELF_VISIBLE_LIMIT, HOME_HISTORY_LIMIT)
-                                withContext(Dispatchers.IO) { recommendationCache.put(bucket.id, snapshot.pool); homeCache.write(bucket.id, snapshot) }
-                                storedSnapshots[bucket.id] = snapshot
-                                homeSnapshots[bucket.id] = snapshot
-                                val excludedNow = excludedIds + displayedRecommendationIds.toSet()
-                                val fresh = (if (tracks.isEmpty()) snapshot.pool else tracks).distinctBy { it.url }
-                                    .filterNot { it.url in excludedNow }.take(24)
-                                accumulated[bucket.id] = fresh
-                                if (fresh.isNotEmpty()) {
-                                    if (!hasRenderedFeed) {
-                                        warmForYou = withContext(Dispatchers.Default) { RecommendationMixer.mix(tasteTracks, accumulated, Random.nextLong(), excludedNow, 20) }
-                                        renderDiscoveryResults(shelves, accumulated, generation, warmForYou, excludedNow)
-                                        hasRenderedFeed = true
-                                        NexusPerformance.event(homeTrace, "first_usable_home", "shelf=" + bucket.id)
-                                    } else {
-                                        val visible = fresh.shuffled().take(HOME_SHELF_VISIBLE_LIMIT)
-                                        addRecommendationShelf(bucket.label, visible)
-                                        rememberDisplayedRecommendations(visible)
-                                    }
+                                val snapshot = refreshedHomeShelfSnapshot(
+                                    previous = homeSnapshots[spec.id],
+                                    fetchedAtEpochMs = System.currentTimeMillis(),
+                                    tracks = tracks,
+                                    poolLimit = HOME_POOL_LIMIT,
+                                    visibleLimit = HOME_SHELF_VISIBLE_LIMIT,
+                                    historyLimit = HOME_HISTORY_LIMIT
+                                )
+                                homeSnapshots[spec.id] = snapshot
+                                homeDiscoveryMemory.recordRecommended(snapshot.displayedTracks)
+                                withContext(Dispatchers.IO) {
+                                    recommendationCache.put(spec.id, snapshot.pool)
+                                    homeCache.write(spec.id, snapshot)
                                 }
+                                renderLoadedFeed()
                             }
                         },
-                        onFailure = { _, _ -> discoveryTimedOut = true }
+                        onFailure = { spec, _ ->
+                            if (generation == recommendationsGeneration) discoveryTimedOut = true
+                        }
                     )
                 }
-                if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
-                    return@launch
-                }
+                if (generation != recommendationsGeneration || isFinishing || isDestroyed) return@launch
                 if (!hasRenderedFeed) {
-                    // Do not erase a working feed just because every refresh provider failed.
+                    renderLoadedFeed()
                     recommendationStatusText?.apply {
-                        text = if (discoveryTimedOut) "Showing previous results" else "No new results"
+                        text = if (discoveryTimedOut) "No response · scroll to retry" else "No results in this page"
                         visibility = View.VISIBLE
                     }
-                    if (homeShelvesContainer.childCount <= 2) {
-                        homeShelvesContainer.addView(
-                            text("Recommendations unavailable · Tap to retry", 13f, secondaryText).apply {
-                                setOnClickListener { loadHomeShelves(reroll = true) }
-                            },
-                            verticalParams(8)
-                        )
-                    }
                 } else {
-                    val currentExcludedIds = excludedIds + displayedRecommendationIds.toSet()
-                    val refreshedForYou = withContext(Dispatchers.Default) {
-                        RecommendationMixer.mix(
-                            tasteTracks = tasteTracks,
-                            genreTracks = accumulated,
-                            seed = Random.nextLong(),
-                            excludedIds = currentExcludedIds,
-                            limit = 20
-                        )
-                    }
-                    if (refreshedForYou.isNotEmpty()) {
-                        warmForYou = refreshedForYou
-                        replacePickedForYouShelf(refreshedForYou, generation)
-                    }
                     recommendationStatusText?.apply {
-                        text = if (discoveryTimedOut) "Showing available results" else ""
-                        visibility = if (discoveryTimedOut) View.VISIBLE else View.GONE
+                        text = if (discoveryTimedOut) "Showing available results" else
+                            if (nextHomeShelfIndex < homeShelfSpecs.size) "Scroll for more discoveries" else "Discovery pool refreshed"
+                        visibility = View.VISIBLE
                     }
                 }
-
+                appendDynamicArtistShelves(page, recentTracks, savedTracks)
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d(
                         "NexusPerformance",
-                        "home_discovery_complete_ms=${SystemClock.elapsedRealtime() - discoveryStartedAtMs} cached_buckets=${cachedByBucket.size} selected_buckets=${buckets.size} timed_out=$discoveryTimedOut"
+                        "home_discovery_page_ms=${SystemClock.elapsedRealtime() - startedAt} fetched=${page.size} timed_out=$discoveryTimedOut"
                     )
                 }
-
-                // Similar-artist requests enrich personal picks only after category shelves are visible.
-                val recentArtists = withContext(Dispatchers.IO) {
-                    TasteProfileComputer.compute(
-                        events = libraryStore.playHistory(),
-                        nowMs = System.currentTimeMillis()
-                    ).artists.take(2).map { it.artist }
-                }
-                if (recentArtists.isNotEmpty()) {
-                    val tasteSearches = coroutineScope {
-                        recentArtists.map { artist ->
-                            async {
-                                semaphore.withPermit {
-                                    searchCatalogSafely(
-                                        catalog,
-                                        "$artist similar artists music",
-                                        YoutubeSearchScope.MUSIC_SONGS
-                                    )
-                                }
-                            }
-                        }.awaitAll().flatten()
-                    }
-                    if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
-                        return@launch
-                    }
-                    val expandedTaste = withContext(Dispatchers.IO) {
-                        (
-                            libraryStore.recentTracks().take(60) +
-                                libraryStore.savedTracks().take(60)
-                            ).distinctBy { it.url }
-                    } + tasteSearches
-                    val currentExcludedIds = excludedIds + displayedRecommendationIds.toSet()
-                    val forYou = withContext(Dispatchers.Default) {
-                        RecommendationMixer.mix(
-                            tasteTracks = expandedTaste.distinctBy { it.url },
-                            genreTracks = accumulated,
-                            seed = Random.nextLong(),
-                            excludedIds = currentExcludedIds,
-                            limit = 20
-                        )
-                    }
-                    if (forYou.isNotEmpty()) {
-                        warmForYou = forYou
-                        // Enrichment changes only the personal rail; category shelves remain stable.
-                        replacePickedForYouShelf(forYou, generation)
-                    }
-                }
-
-                // Warm only after discovery's search work is finished; explicit user taps always win.
-                prefetchRecommendationAudio(
-                    (warmForYou.take(1) + accumulated.values.mapNotNull { it.firstOrNull() })
-                        .distinctBy { it.url }
-                )
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 if (generation == recommendationsGeneration && !isFinishing && !isDestroyed) {
                     recommendationStatusText?.apply {
-                        text = "Could not refresh"
+                        text = "Could not refresh · Tap Reroll"
                         visibility = View.VISIBLE
-                    }
-                    if (homeShelvesContainer.childCount <= 2) {
-                        homeShelvesContainer.addView(
-                            text("Recommendations unavailable · Tap to retry", 13f, secondaryText).apply {
-                                setOnClickListener { loadHomeShelves(reroll = true) }
-                            },
-                            verticalParams(8)
-                        )
                     }
                 }
             } finally {
-                NexusPerformance.finish(homeTrace)
+                NexusPerformance.finish(trace)
+                if (generation == recommendationsGeneration && !isDestroyed) {
+                    homePageLoading = false
+                    recommendationsJob = null
+                    if (isHomeVisible() && searchJob?.isActive != true && !isResolving) {
+                        scheduleAudioPrefetch()
+                    }
+                }
             }
         }
+    }
+
+    private fun appendDynamicArtistShelves(
+        sourcePage: List<HomeShelfSpec>,
+        recentTracks: List<CatalogTrack>,
+        savedTracks: List<CatalogTrack>
+    ) {
+        val sourceIds = sourcePage.mapTo(hashSetOf()) { it.id }
+        val sourceTracks = sourcePage.flatMap { homeSnapshots[it.id]?.pool.orEmpty() }
+        val knownTracks = recentTracks + savedTracks +
+            homeSnapshots.filterKeys { it !in sourceIds }.values.flatMap { it.pool }
+        val added = HomeDiscoveryEngine.expandFromResults(
+            results = sourceTracks,
+            knownArtists = knownTracks.mapNotNull { it.artist }.toSet(),
+            existingShelfIds = homeShelfSpecs.mapTo(hashSetOf()) { it.id },
+            memory = homeDiscoveryMemory.snapshot(),
+            currentShelfCount = homeShelfSpecs.size,
+            seed = System.nanoTime()
+        )
+        if (added.isNotEmpty()) homeShelfSpecs = homeShelfSpecs + added
     }
 
     private fun renderRecommendationLoading() {
@@ -1367,7 +1378,6 @@ class MainActivity : Activity() {
             val tracks = shelf.buckets.flatMap { bucketResults[it.id].orEmpty() }
                 .filterNot { it.url in excludedIds }
                 .distinctBy { it.url }
-                .shuffled()
                 .take(8)
             if (tracks.isEmpty()) null else shelf.title to tracks
         }
@@ -1399,7 +1409,7 @@ class MainActivity : Activity() {
         tracks: List<CatalogTrack>,
         bucket: DiscoveryBucket
     ): List<CatalogTrack> {
-        val longForm = bucket.id in setOf("study", "ambient", "nature")
+        val longForm = bucket.id in setOf("study", "ambient", "nature") ||\n            (bucket.id.startsWith("explore-") && (bucket.query.contains("long mix", ignoreCase = true) ||\n                bucket.query.contains("long duration", ignoreCase = true)))
         // Category queries already constrain the search. Do not require a second "official"
         // marker here: that discarded ordinary catalogue results and left only Nature ambience.
         // Keep real single-track results, including lyrics, covers and remixes.
@@ -1432,6 +1442,7 @@ class MainActivity : Activity() {
         val distinct = tracks.distinctBy { it.url }.filter { it.url.isNotBlank() }
         if (distinct.isEmpty()) return
         distinct.forEach { displayedRecommendationIds.add(it.url) }
+        homeDiscoveryMemory.recordRecommended(distinct)
         while (displayedRecommendationIds.size > 300) {
             val iterator = displayedRecommendationIds.iterator()
             if (iterator.hasNext()) {
@@ -1614,6 +1625,12 @@ class MainActivity : Activity() {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(dp(158), -2).apply { marginEnd = dp(14) }
+        }
+        tile.setOnLongClickListener {
+            homeDiscoveryMemory.recordNotInterested(track)
+            Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
+            loadHomeShelves(reroll = true)
+            true
         }
         val artFrame = FrameLayout(this)
         val art = ImageView(this).apply {
@@ -1892,16 +1909,16 @@ class MainActivity : Activity() {
             return
         }
         playerSubtitle.text = "Starting playback…"
-        libraryStore.recordPlayed(
-            CatalogTrack(
-                url = audio.sourceUrl,
-                title = audio.title,
-                artist = audio.artist,
-                thumbnailUrl = audio.thumbnailUrl,
-                durationSeconds = audio.durationSeconds,
-                viewCount = null
-            )
+        val playedTrack = CatalogTrack(
+            url = audio.sourceUrl,
+            title = audio.title,
+            artist = audio.artist,
+            thumbnailUrl = audio.thumbnailUrl,
+            durationSeconds = audio.durationSeconds,
+            viewCount = null
         )
+        libraryStore.recordPlayed(playedTrack)
+        homeDiscoveryMemory.recordPlayed(playedTrack)
         Toast.makeText(this, "Starting playback", Toast.LENGTH_SHORT).show()
     }
 
