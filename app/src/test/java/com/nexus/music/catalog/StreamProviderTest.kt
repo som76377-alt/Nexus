@@ -26,8 +26,7 @@ class StreamProviderTest {
         assertEquals(StreamProvider.DEFAULT_ORDER, StreamProvider.parseOrder("newpipe,unknown"))
         assertEquals(StreamProvider.DEFAULT_ORDER, StreamProvider.parseOrder("piped,piped"))
         assertEquals(StreamProvider.DEFAULT_ORDER, StreamProvider.parseOrder(" , "))
-        assertEquals(StreamProvider.DEFAULT_ORDER, StreamProvider.parseOrder("youtube-data-api"))
-        assertEquals("youtube-data-api", StreamProvider.YOUTUBE_DATA_API.key)
+        assertEquals(StreamProvider.DEFAULT_ORDER, StreamProvider.parseOrder("unknown-provider"))
     }
 
 

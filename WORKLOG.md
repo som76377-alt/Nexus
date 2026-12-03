@@ -182,3 +182,12 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Ported the ranked-pool preservation fix so reroll/shelf refresh does not shuffle away the discovery engine's relevance ordering.
 - Reroll regenerates the plan; long-press on a recommendation marks it not interested and rerolls. Category browse shortcuts remain available, but are no longer the sole recommendation source.
 - PR #135 code head `99bbe9b` passed Android CI (lint, 272 unit tests with 1 skipped, Debug APK assembled/uploaded) and Web Room Test. Official API pages are cached in memory for 10 minutes (128-entry cap) to reduce repeated quota/data use. Live extractor smoke test was skipped; real API-key/quota behavior and physical-device scroll, visual, mobile-data, and data-use validation remain UNVERIFIED.
+
+
+## Federated search engine replacement
+
+- Status: implementation complete; code head `91073768b483214fd3923391a096f0812c8c51f3` passed exact-head Android CI [#1119](https://github.com/som76377-alt/Nexus/actions/runs/47127793479): Android lint, unit tests, debug APK assembly and artifact upload all succeeded. Web Room Test [#548](https://github.com/som76377-alt/Nexus/actions/runs/47127793500) passed.
+- Removed the YouTube Data API search source, API key build configuration, CI/release workflow injection, provider enum branch, diagnostics branch, API source/test files and the old repository-search wrapper/test. Historical work-log records of the prior API experiment are retained intentionally.
+- Search now calls NewPipe, configured/discovered Piped and Invidious independently. NewPipe has provider-owned continuation cursors for scroll pagination; Piped/Invidious currently contribute first pages only. Search uses exact-first, bounded one-step query relaxation on sparse pages, canonical video-ID de-duplication, stable title/channel relevance ranking and a 3-minute/96-page in-memory cache.
+- Search UI and category-opened searches use `EVERYTHING`; the scope toggle is gone and the search glyph is a non-interactive all-results indicator. Existing audio resolution, playback, room behavior and `SPEC.md` are unchanged.
+- Live NewPipe extractor smoke test was skipped by workflow conditions. Public source/instance health, rare-video coverage, playback resolution, real-device Wi-Fi/mobile-data behavior, actual data consumption and visual/device validation remain UNVERIFIED. This is federated metasearch, not a full private index of YouTube.

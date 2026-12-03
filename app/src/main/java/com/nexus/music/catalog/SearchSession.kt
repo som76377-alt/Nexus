@@ -252,7 +252,8 @@ class SearchSession internal constructor(
                 }
             }
 
-            val noNewPages = if (newItems.isEmpty()) {
+            val rankedNewItems = SearchResultRanker.rank(query, newItems)
+            val noNewPages = if (rankedNewItems.isEmpty()) {
                 previous.consecutiveNoNewPages + 1
             } else {
                 0
@@ -261,7 +262,7 @@ class SearchSession internal constructor(
                 page.nextCursor != null &&
                 pageNumber < maxPagesPerSource &&
                 noNewPages < maxConsecutiveNoNewPages &&
-                current.items.size + newItems.size < maxItems
+                current.items.size + rankedNewItems.size < maxItems
 
             sourceProgress[source.provider] = SourceProgress(
                 cursor = page.nextCursor.takeIf { canContinue },
@@ -270,7 +271,7 @@ class SearchSession internal constructor(
                 consecutiveNoNewPages = noNewPages,
             )
             mutableState.value = current.copy(
-                items = current.items + newItems,
+                items = current.items + rankedNewItems,
                 hasMore = sourceProgress.values.any { it.hasMore },
                 completedSources = current.completedSources + source.provider,
                 failedSources = current.failedSources - source.provider

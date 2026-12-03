@@ -18,6 +18,10 @@ object NexusCatalog {
     @Volatile
     private var sharedSearchAdapters: List<StreamProviderAdapter> = emptyList()
 
+    @Volatile
+    private var searchProviderOrder: List<StreamProvider> = StreamProvider.DEFAULT_ORDER
+
+    private val searchPageCache = SearchPageCache()
     private val discoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun repository(context: Context): YoutubeCatalogRepository =
@@ -28,15 +32,26 @@ object NexusCatalog {
         }
 
     fun searchSources(context: Context, scope: YoutubeSearchScope): List<SearchSource> {
-        val repository = repository(context)
-        val sources = mutableListOf<SearchSource>(RepositorySearchSource(repository))
-        val apiKey = BuildConfig.YOUTUBE_DATA_API_KEY.trim()
-        if (apiKey.isNotEmpty()) sources += YoutubeDataApiSearchSource(apiKey)
-        sharedSearchAdapters.filterIsInstance<JsonApiStreamProviderAdapter>()
-            .filter { it.hasConfiguredEndpoints() }
-            .filter { it.provider != StreamProvider.INVIDIOUS || scope != YoutubeSearchScope.MUSIC_SONGS }
-            .forEach { sources += AdapterSearchSource(it) }
-        return sources.distinctBy { it.provider }
+        repository(context) // Ensures the shared adapters and cached instance list are initialized.
+        val adaptersByProvider = sharedSearchAdapters.associateBy(StreamProviderAdapter::provider)
+        val orderedAdapters = searchProviderOrder.mapNotNull(adaptersByProvider::get) +
+            sharedSearchAdapters.filterNot { it.provider in searchProviderOrder }
+        val eligibleAdapters = orderedAdapters.filter { adapter ->
+            (adapter !is JsonApiStreamProviderAdapter || adapter.hasConfiguredEndpoints()) &&
+                (adapter.provider != StreamProvider.INVIDIOUS || scope != YoutubeSearchScope.MUSIC_SONGS)
+        }
+        val selectedAdapters = eligibleAdapters.ifEmpty {
+            listOfNotNull(adaptersByProvider[StreamProvider.NEWPIPE])
+        }
+
+        return selectedAdapters.distinctBy(StreamProviderAdapter::provider).map { adapter ->
+            val baseSource: SearchSource = if (adapter is NewPipeStreamProviderAdapter) {
+                NewPipeSearchSource(adapter)
+            } else {
+                AdapterSearchSource(adapter)
+            }
+            CachedSearchSource(AdaptiveSearchSource(baseSource), searchPageCache)
+        }
     }
 
     private fun createRepository(context: Context): YoutubeCatalogRepository {
@@ -59,6 +74,7 @@ object NexusCatalog {
         val remoteConfig = RemoteProviderConfiguration(context)
         val initialOrder = remoteConfig.current().enabledOrder
         val order = initialOrder.ifEmpty { StreamProvider.parseOrder(BuildConfig.STREAM_PROVIDER_ORDER) }
+        searchProviderOrder = order
         val resolver = ProviderResolverChain(
             adapters = adapters,
             healthStore = SharedPreferencesProviderHealthStore(context),
@@ -67,10 +83,16 @@ object NexusCatalog {
 
         // Directory refresh never blocks activity startup or a playback-service call.
         discoveryScope.launch {
-            remoteConfig.refresh().let { updated -> resolver.updateProviderOrder(updated.enabledOrder) }
+            remoteConfig.refresh().let { updated ->
+                searchProviderOrder = updated.enabledOrder
+                resolver.updateProviderOrder(updated.enabledOrder)
+            }
             while (true) {
                 kotlinx.coroutines.delay(REMOTE_CONFIG_REFRESH_INTERVAL_MS)
-                remoteConfig.refresh().let { updated -> resolver.updateProviderOrder(updated.enabledOrder) }
+                remoteConfig.refresh().let { updated ->
+                    searchProviderOrder = updated.enabledOrder
+                    resolver.updateProviderOrder(updated.enabledOrder)
+                }
             }
         }
 
@@ -80,7 +102,7 @@ object NexusCatalog {
                     StreamProvider.PIPED -> piped.updateEndpoints((configuredPiped + discovered).distinct())
                     StreamProvider.INVIDIOUS ->
                         invidious.updateEndpoints((configuredInvidious + discovered).distinct())
-                    StreamProvider.NEWPIPE, StreamProvider.YOUTUBE_DATA_API -> Unit
+                    StreamProvider.NEWPIPE -> Unit
                 }
             }
         }
