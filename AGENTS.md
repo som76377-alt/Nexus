@@ -7,7 +7,7 @@ These rules describe the current repository. Re-read the relevant source, workfl
 - `main` is the canonical app branch and the default target for completed pull requests. Do not assume `integration/room-v2` or another long-lived branch is current.
 - Before editing, inspect the current `main` SHA, working changes, relevant files, open PRs, and CI workflows. State clearly when a requested design or feature exists only on a non-main branch.
 - Create or reuse one focused task branch from the correct, current base. Reuse an existing branch when it already contains the intended work; do not create duplicate branches or stack work on a failing branch.
-- Prefer pull requests to `main`. Do not push directly to `main), force-push, rewrite shared history, or merge a PR unless the repository owner explicitly authorizes it.
+- Prefer pull requests to `main`. Do not push directly to `main`, force-push, rewrite shared history, or merge a PR unless the repository owner explicitly authorizes it.
 - A stacked PR is allowed only when technically necessary. Its description must name its prerequisite, target branch, and merge order. Keep the stack short and remove obsolete stacks after verifying their work is superseded.
 
 ## Preserve the approved app
