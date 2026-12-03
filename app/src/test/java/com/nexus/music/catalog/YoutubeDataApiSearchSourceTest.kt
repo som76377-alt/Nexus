@@ -52,6 +52,7 @@ class YoutubeDataApiSearchSourceTest {
             val invalid = SearchCursor(StreamProvider.PIPED, "bad")
             runCatching { source.search("x", YoutubeSearchScope.EVERYTHING, invalid) }
                 .onSuccess { throw AssertionError("Expected provider cursor validation.") }
+            Unit
         } finally { server.shutdown() }
     }
 
