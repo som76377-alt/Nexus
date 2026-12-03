@@ -9,8 +9,7 @@ import java.io.IOException
 enum class StreamProvider(val key: String) {
     NEWPIPE("newpipe"),
     PIPED("piped"),
-    INVIDIOUS("invidious"),
-    YOUTUBE_DATA_API("youtube-data-api");
+    INVIDIOUS("invidious");
 
     companion object {
         val DEFAULT_ORDER = listOf(NEWPIPE, PIPED, INVIDIOUS)
