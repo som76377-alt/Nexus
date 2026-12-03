@@ -1660,6 +1660,12 @@ class MainActivity : Activity() {
             }
         }
         artFrame.addView(art, FrameLayout.LayoutParams(-1, -1))
+        artFrame.setOnLongClickListener {
+            homeDiscoveryMemory.recordNotInterested(track)
+            Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
+            loadHomeShelves(reroll = true)
+            true
+        }
         artFrame.setOnClickListener { startResolvingTrack(track) }
         artFrame.contentDescription = "Play " + track.title
         tile.addView(artFrame, LinearLayout.LayoutParams(-1, dp(158)))
