@@ -19,8 +19,6 @@ jobs:
   build-release:
     name: Build and verify signed Nexus APK
     runs-on: ubuntu-latest
-    env:
-      YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
     steps:
       - name: Check out source
         uses: actions/checkout@v6
