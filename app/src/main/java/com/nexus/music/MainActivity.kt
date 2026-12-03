@@ -194,7 +194,6 @@ class MainActivity : Activity() {
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
-    private var lastFailedTrack: CatalogTrack? = null
     private var currentSort = SearchSort.RELEVANCE
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
 
@@ -1849,7 +1848,6 @@ class MainActivity : Activity() {
 
     private fun startResolvingTrack(track: CatalogTrack) {
         playerSubtitle.setOnClickListener(null)
-        lastFailedTrack = null
         searchJob?.cancel()
         searchSessionManager?.cancelActive()
         searchJob = null
@@ -1885,7 +1883,6 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 NexusPerformance.finish(trace, "error=" + error.javaClass.simpleName)
                 if (selection == playbackSelectionGeneration) {
-                    lastFailedTrack = track
                     playerSubtitle.text = "Unavailable here · Open on YouTube"
                     playerSubtitle.setOnClickListener { openSourceVideo(track) }
                     AlertDialog.Builder(this@MainActivity)
