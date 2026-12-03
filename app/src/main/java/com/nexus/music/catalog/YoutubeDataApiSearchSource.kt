@@ -13,6 +13,8 @@ import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -22,7 +24,7 @@ import kotlin.coroutines.resumeWithException
  */
 class YoutubeDataApiSearchSource(
     apiKey: String,
-    private val client: OkHttpClient = defaultClient(),
+    private val client: OkHttpClient = DEFAULT_CLIENT,
     private val endpoint: String = SEARCH_ENDPOINT
 ) : SearchSource {
     override val provider: StreamProvider = StreamProvider.YOUTUBE_DATA_API
@@ -45,6 +47,18 @@ class YoutubeDataApiSearchSource(
             require(it.provider == provider) { "YouTube Data API cursor belongs to another source." }
             (it.token as? String)?.takeIf { token -> token.length <= 512 && token.isNotBlank() }
                 ?: throw IllegalArgumentException("Invalid YouTube Data API page token.")
+        }
+        val cacheKey = listOf(
+            endpoint,
+            apiKey.hashCode().toString(),
+            query.trim().lowercase(Locale.ROOT),
+            scope.name,
+            pageToken.orEmpty()
+        ).joinToString("|")
+        val now = System.currentTimeMillis()
+        pageCache[cacheKey]?.let { cached ->
+            if (now - cached.fetchedAtEpochMs < CACHE_TTL_MS) return@withContext cached.page
+            pageCache.remove(cacheKey, cached)
         }
         val url = endpoint.toHttpUrl().newBuilder()
             .addQueryParameter("part", "snippet")
@@ -93,11 +107,16 @@ class YoutubeDataApiSearchSource(
             }
         }
         val next = root.optString("nextPageToken").takeIf { it.isNotBlank() && it.length <= 512 }
-        SearchPage(
+        val page = SearchPage(
             items = tracks,
             nextCursor = next?.let { SearchCursor(provider, it) },
             hasMore = next != null
         )
+        pageCache[cacheKey] = CachedPage(now, page)
+        if (pageCache.size > MAX_CACHED_PAGES) {
+            pageCache.keys.firstOrNull()?.let(pageCache::remove)
+        }
+        page
     }
 
     private suspend fun execute(request: Request): String =
@@ -131,13 +150,17 @@ class YoutubeDataApiSearchSource(
             })
         }
 
+    private data class CachedPage(val fetchedAtEpochMs: Long, val page: SearchPage)
+
     private companion object {
         const val SEARCH_ENDPOINT = "https://www.googleapis.com/youtube/v3/search"
         const val PAGE_SIZE = 25
         const val MUSIC_CATEGORY_ID = "10"
         const val MAX_RESPONSE_BYTES = 2_097_152L
-
-        fun defaultClient() = OkHttpClient.Builder()
+        const val CACHE_TTL_MS = 10 * 60 * 1000L
+        const val MAX_CACHED_PAGES = 128
+        val pageCache = ConcurrentHashMap<String, CachedPage>()
+        val DEFAULT_CLIENT = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(12, TimeUnit.SECONDS)

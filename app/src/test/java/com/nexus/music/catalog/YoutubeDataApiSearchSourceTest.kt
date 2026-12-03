@@ -57,6 +57,20 @@ class YoutubeDataApiSearchSourceTest {
     }
 
     @Test
+    fun cachesSameQueryAndPageForTenMinutes() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("""{"items":[]}"""))
+        server.start()
+        try {
+            val source = YoutubeDataApiSearchSource("cache-key", endpoint=server.url("/search").toString())
+            source.search("cache query", YoutubeSearchScope.EVERYTHING, null)
+            source.search("cache query", YoutubeSearchScope.EVERYTHING, null)
+            assertEquals(1, server.requestCount)
+        } finally { server.shutdown() }
+        Unit
+    }
+
+    @Test
     fun rejectsBlankKeyAndValidatesCanonicalVideoIds() {
         runCatching { YoutubeDataApiSearchSource("  ") }
             .onSuccess { throw AssertionError("Blank API key should be rejected.") }

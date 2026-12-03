@@ -17,7 +17,7 @@ SearchSession deduplicates across source results by parsed YouTube video ID and 
 3. Local build: `./gradlew :app:assembleDebug -PnexusYoutubeDataApiKey=YOUR_KEY`, or set `YOUTUBE_DATA_API_KEY` in the build environment.
 4. GitHub Actions: add repository secret `YOUTUBE_DATA_API_KEY`; Android CI and signed validation workflows pass it to Gradle if configured. Without the secret, builds still succeed and use the available extractor/instance sources.
 
-The YouTube Data API quota is project-wide. `search.list` costs 100 quota units per request; the standard default quota is commonly 10,000 units/day, so a configured project has roughly 100 search-page requests/day absent quota changes or other API usage. The source requests 25 results/page and only asks for subsequent pages when the user scrolls. Monitor the Cloud Console quota and restrict the key.
+The YouTube Data API quota is project-wide. `search.list` costs 100 quota units per request; the standard default quota is commonly 10,000 units/day, so a configured project has roughly 100 search-page requests/day absent quota changes or other API usage. The source requests 25 results/page, caches each successful query/page in memory for 10 minutes (up to 128 page entries), and only asks for subsequent pages when the user scrolls. SearchSession caps each source at three pages (up to 75 items) for one query. Monitor the Cloud Console quota and restrict the key.
 
 ## What “missing videos” means
 
