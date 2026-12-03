@@ -40,7 +40,7 @@ internal object ProviderConfigurationParser {
                 require(idValue is String && enabledValue is Boolean) {
                     "Each provider needs a string id and boolean enabled value."
                 }
-                val id = StreamProvider.entries.firstOrNull { it.key == idValue }
+                val id = StreamProvider.DEFAULT_ORDER.firstOrNull { it.key == idValue }
                     ?: throw IllegalArgumentException("Unknown provider id.")
                 add(ProviderSetting(id, enabledValue))
             }

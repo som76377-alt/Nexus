@@ -164,3 +164,12 @@ Base: `integration/room-v2` at `ea2c51e5fe5bc995063d752d9bf400ce0442ad3e`. The c
 | F7 — signed URL expiry is the prefetch freshness limit | DONE — Android CI #1078 and Web Room Test #520 passed on consolidated head; owner confirmed all five device checks | `5b73d04d6e4e15e3c988743b3e609a926f911b8d`, `da043a78a169dd957c49da0c76f1b66cb386cda5`, `f54f75f17a581750ee9b42017a2d1fc184ea066a` | `completedPrefetchRemainsUsablePastFormerSixtySecondCutoffWhileSignedUrlIsFresh`; `persistentCacheLookupsCompleteBeforeProviderNetworkResolution`; `fullyCachedPersistentAudioBypassesProviderNetwork` | S1–S8 unchanged | Removed arbitrary 60-second residence cutoff; entries expire only when AudioCachePolicy says the signed URL is no longer fresh. Queue/LRU bounds remain 12. Both speculative and explicit-play fallback use CachedAudioResolver, which checks persistent cache before provider network. |
 
 Consolidated implementation preserves debug-only NexusPerformance traces through the NewPipe coordinator and provider fallback. No Task 1 timing capture exists, so no lower background timeout was guessed. `StreamAddressFamily`, the 250 ms load control, StreamProbe, S1–S8, room/playback ownership, SQL, signing, release publishing and `main` remain unchanged.
+
+
+## Search coverage and missing-video resilience — in progress
+
+- Added an optional official YouTube Data API v3 search source that returns canonical video IDs, validates IDs, carries API page tokens, and requests the next 25-item page only when the user scrolls. Music scope maps to category 10 (Music), not a promise of complete song classification.
+- Search sessions now fan out over the existing resolver search plus configured/discovered Piped and Invidious metadata search sources; results are de-duplicated by video ID. API key is optional; extractor/instance sources continue to work without it.
+- Exact canonical watch URLs remain the selection identity and pass unchanged to the existing resolver. If background-audio resolution is unavailable, UI offers opening the original video in YouTube/browser; no hidden WebView JS stream extraction was added.
+- API key can be passed as Gradle property `nexusYoutubeDataApiKey` or environment variable/GitHub secret `YOUTUBE_DATA_API_KEY`. Key/quota limitations and platform-terms caveat documented in `docs/YOUTUBE_SEARCH.md`.
+- CI, unit tests and APK assembly pending on the feature branch; live API quota/network and device behavior remain UNVERIFIED.

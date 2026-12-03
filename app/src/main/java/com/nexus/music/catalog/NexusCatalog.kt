@@ -15,6 +15,9 @@ object NexusCatalog {
     @Volatile
     private var sharedRepository: YoutubeCatalogRepository? = null
 
+    @Volatile
+    private var sharedSearchAdapters: List<StreamProviderAdapter> = emptyList()
+
     private val discoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun repository(context: Context): YoutubeCatalogRepository =
@@ -23,6 +26,18 @@ object NexusCatalog {
                 sharedRepository = it
             }
         }
+
+    fun searchSources(context: Context, scope: YoutubeSearchScope): List<SearchSource> {
+        val repository = repository(context)
+        val sources = mutableListOf<SearchSource>(RepositorySearchSource(repository))
+        val apiKey = BuildConfig.YOUTUBE_DATA_API_KEY.trim()
+        if (apiKey.isNotEmpty()) sources += YoutubeDataApiSearchSource(apiKey)
+        sharedSearchAdapters.filterIsInstance<JsonApiStreamProviderAdapter>()
+            .filter { it.hasConfiguredEndpoints() }
+            .filter { it.provider != StreamProvider.INVIDIOUS || scope != YoutubeSearchScope.MUSIC_SONGS }
+            .forEach { sources += AdapterSearchSource(it) }
+        return sources.distinctBy { it.provider }
+    }
 
     private fun createRepository(context: Context): YoutubeCatalogRepository {
         val discovery = ProviderInstanceDiscovery(context)
@@ -35,11 +50,12 @@ object NexusCatalog {
         val invidious = InvidiousStreamProviderAdapter(
             (configuredInvidious + discovery.cachedEndpoints(StreamProvider.INVIDIOUS)).distinct()
         )
-        val adapters = listOf(
+        val adapters = listOf<StreamProviderAdapter>(
             NewPipeStreamProviderAdapter(),
             piped,
             invidious
         )
+        sharedSearchAdapters = adapters
         val remoteConfig = RemoteProviderConfiguration(context)
         val initialOrder = remoteConfig.current().enabledOrder
         val order = initialOrder.ifEmpty { StreamProvider.parseOrder(BuildConfig.STREAM_PROVIDER_ORDER) }

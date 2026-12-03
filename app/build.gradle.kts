@@ -15,6 +15,8 @@ val updateRepositoryName = providers.gradleProperty("nexusUpdateRepository").orE
 val pipedApiEndpoints = providers.gradleProperty("nexusPipedApiEndpoints").orElse("").get()
 val invidiousApiEndpoints = providers.gradleProperty("nexusInvidiousApiEndpoints").orElse("").get()
 val streamProviderOrder = providers.gradleProperty("nexusStreamProviderOrder").orElse("newpipe,piped,invidious").get()
+val youtubeDataApiKey = providers.gradleProperty("nexusYoutubeDataApiKey")
+    .orElse(providers.environmentVariable("YOUTUBE_DATA_API_KEY")).orElse("").get()
 
 val nexusKeystorePath = providers.environmentVariable("NEXUS_KEYSTORE_PATH").orNull
 val nexusKeystorePassword = providers.environmentVariable("NEXUS_KEYSTORE_PASSWORD").orNull
@@ -68,6 +70,7 @@ android {
         buildConfigField("String", "PIPED_API_ENDPOINTS", "\"${pipedApiEndpoints.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "INVIDIOUS_API_ENDPOINTS", "\"${invidiousApiEndpoints.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "STREAM_PROVIDER_ORDER", "\"${streamProviderOrder.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "YOUTUBE_DATA_API_KEY", "\"${youtubeDataApiKey.replace('\\', '\\\\').replace('"', '\\\"')}\"")
     }
     buildFeatures { buildConfig = true }
     signingConfigs {

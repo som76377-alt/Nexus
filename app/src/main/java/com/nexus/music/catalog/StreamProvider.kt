@@ -9,7 +9,8 @@ import java.io.IOException
 enum class StreamProvider(val key: String) {
     NEWPIPE("newpipe"),
     PIPED("piped"),
-    INVIDIOUS("invidious");
+    INVIDIOUS("invidious"),
+    YOUTUBE_DATA_API("youtube-data-api");
 
     companion object {
         val DEFAULT_ORDER = listOf(NEWPIPE, PIPED, INVIDIOUS)
@@ -19,7 +20,7 @@ enum class StreamProvider(val key: String) {
                 .map(String::trim)
                 .filter(String::isNotEmpty)
                 .map { key ->
-                    entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+                    DEFAULT_ORDER.firstOrNull { it.key.equals(key, ignoreCase = true) }
                         ?: throw IllegalArgumentException("Unknown stream provider: $key")
                 }
             require(parsed.isNotEmpty()) { "At least one stream provider must be configured." }

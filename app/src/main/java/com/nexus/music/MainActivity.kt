@@ -113,10 +113,10 @@ class MainActivity : Activity() {
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { NexusCatalog.repository(this) }
     private var searchSessionManager: SearchSessionManager? = null
-    private fun searchSessions(): SearchSessionManager = searchSessionManager
-        ?: SearchSessionManager(activityScope, listOf(RepositorySearchSource(repository))).also {
-            searchSessionManager = it
-        }
+    private var activeSearchSession: com.nexus.music.catalog.SearchSession? = null
+    private var searchLoadMoreJob: Job? = null
+    private fun searchSessions(scope: YoutubeSearchScope): SearchSessionManager =
+        SearchSessionManager(activityScope, NexusCatalog.searchSources(this, scope))
     private val libraryStore by lazy { LocalLibraryStore(this) }
     private val updateChecker by lazy { GitHubReleaseUpdater() }
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -187,6 +187,7 @@ class MainActivity : Activity() {
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
+    private var lastFailedTrack: CatalogTrack? = null
     private var currentSort = SearchSort.RELEVANCE
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
 
@@ -231,6 +232,18 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         mainScroll = scroll
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (activeContentKey == "search" && scroll.childCount > 0 &&
+                scrollY + scroll.height >= scroll.getChildAt(0).height - dp(420)
+            ) {
+                val session = activeSearchSession
+                if (session != null && session.state.value.hasMore &&
+                    !session.state.value.isLoadingMore && searchLoadMoreJob?.isActive != true
+                ) {
+                    searchLoadMoreJob = activityScope.launch { session.loadMore() }
+                }
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(28), dp(22), dp(32))
@@ -935,6 +948,9 @@ class MainActivity : Activity() {
             searchJob?.cancel()
             searchJob = null
             searchSessionManager?.cancelActive()
+            activeSearchSession = null
+            searchLoadMoreJob?.cancel()
+            searchLoadMoreJob = null
             searchPanel.queryInput.error = null
             searchPanel.statusText.text = ""
             searchPanel.statusText.visibility = View.GONE
@@ -947,6 +963,9 @@ class MainActivity : Activity() {
         // Cancel the previous session before starting a new query or scope.
         searchJob?.cancel()
         searchSessionManager?.cancelActive()
+        searchLoadMoreJob?.cancel()
+        searchLoadMoreJob = null
+        activeSearchSession = null
         audioPrefetch.cancelSpeculation()
         searchPanel.queryInput.error = null
         val requestGeneration = ++searchGeneration
@@ -971,7 +990,9 @@ class MainActivity : Activity() {
             detail = "generation=" + requestGeneration + " scope=" + requestScope +
                 " query_length=" + query.length
         )
-        val session = searchSessions().start(query, requestScope)
+        searchSessionManager = searchSessions(requestScope)
+        val session = searchSessionManager!!.start(query, requestScope)
+        activeSearchSession = session
         searchJob = activityScope.launch {
             var traceFinished = false
             var prefetched = false
@@ -1016,6 +1037,11 @@ class MainActivity : Activity() {
                         }
                         snapshot.items.isEmpty() -> {
                             searchPanel.statusText.text = "No results"
+                            searchPanel.statusText.visibility = View.VISIBLE
+                            searchPanel.statusText.setOnClickListener(null)
+                        }
+                        snapshot.isLoadingMore -> {
+                            searchPanel.statusText.text = "Finding more results…"
                             searchPanel.statusText.visibility = View.VISIBLE
                             searchPanel.statusText.setOnClickListener(null)
                         }
@@ -1788,7 +1814,16 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun openSourceVideo(track: CatalogTrack) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(track.url))
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(this, "No app can open this YouTube video.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun startResolvingTrack(track: CatalogTrack) {
+        playerSubtitle.setOnClickListener(null)
+        lastFailedTrack = null
         searchJob?.cancel()
         searchSessionManager?.cancelActive()
         searchJob = null
@@ -1824,9 +1859,15 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 NexusPerformance.finish(trace, "error=" + error.javaClass.simpleName)
                 if (selection == playbackSelectionGeneration) {
-                    playerSubtitle.text = "Couldn't prepare audio"
-                    Toast.makeText(this@MainActivity,
-                        "Could not prepare audio. Try another result or retry.", Toast.LENGTH_LONG).show()
+                    lastFailedTrack = track
+                    playerSubtitle.text = "Unavailable here · Open on YouTube"
+                    playerSubtitle.setOnClickListener { openSourceVideo(track) }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Couldn't prepare audio")
+                        .setMessage("This video may be unavailable for background audio in Nexus. You can try opening the original video in YouTube or your browser.")
+                        .setPositiveButton("Open video") { _, _ -> openSourceVideo(track) }
+                        .setNegativeButton("Cancel", null)
+                        .show()
                 }
             } finally {
                 if (selection == playbackSelectionGeneration) {
