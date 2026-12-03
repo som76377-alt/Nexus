@@ -89,7 +89,10 @@ object NexusCatalog {
             }
             while (true) {
                 kotlinx.coroutines.delay(REMOTE_CONFIG_REFRESH_INTERVAL_MS)
-                remoteConfig.refresh().let { updated -> resolver.updateProviderOrder(updated.enabledOrder) }
+                remoteConfig.refresh().let { updated ->
+                    searchProviderOrder = updated.enabledOrder
+                    resolver.updateProviderOrder(updated.enabledOrder)
+                }
             }
         }
 
