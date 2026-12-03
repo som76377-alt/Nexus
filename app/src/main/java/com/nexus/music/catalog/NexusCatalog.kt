@@ -80,7 +80,7 @@ object NexusCatalog {
                     StreamProvider.PIPED -> piped.updateEndpoints((configuredPiped + discovered).distinct())
                     StreamProvider.INVIDIOUS ->
                         invidious.updateEndpoints((configuredInvidious + discovered).distinct())
-                    StreamProvider.NEWPIPE -> Unit
+                    StreamProvider.NEWPIPE, StreamProvider.YOUTUBE_DATA_API -> Unit
                 }
             }
         }
