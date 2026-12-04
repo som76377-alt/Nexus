@@ -89,25 +89,25 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     init {
         minimumHeight = host.resources.displayMetrics.heightPixels - dp(220)
-        val content = LinearLayout(this).apply {
+        val content = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = MaterialSurface.background(
-                this@ListeningRoomScreen,
+                host,
                 MaterialSurface.Role.CANVAS
             )
             setPadding(0, dp(24), 0, 0)
         }
-        introPanel = LinearLayout(this).apply {
+        introPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
         }
-        val header = LinearLayout(this).apply {
+        val header = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(label("Rooms", 28f, foreground, true), LinearLayout.LayoutParams(0, -2, 1f))
         introPanel.addView(header)
         introPanel.addView(label("Create or join a room", 22f, foreground, true).apply {
-            typeface = NexusDesignSystem.Type.display(this@ListeningRoomScreen)
+            typeface = NexusDesignSystem.Type.display(host)
         }, params(14))
         content.addView(introPanel, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = dp(22)
@@ -131,7 +131,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginEnd = dp(22)
         })
 
-        roomActions = LinearLayout(this).apply {
+        roomActions = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(surface, 14)
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -140,7 +140,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             setOnClickListener { createRoom() }
         }
         roomActions.addView(createButton, params(0))
-        codeInput = EditText(this).apply {
+        codeInput = EditText(host).apply {
             hint = "Room code"
             setHintTextColor(muted)
             setTextColor(this@ListeningRoomScreen.foreground)
@@ -167,11 +167,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginEnd = dp(22)
         })
 
-        roomPanel = LinearLayout(this).apply {
+        roomPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        val roomHeader = LinearLayout(this).apply {
+        val roomHeader = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -190,7 +190,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         })
         roomPanel.addView(roomHeader, params(0))
 
-        playbackFailureRow = LinearLayout(this).apply {
+        playbackFailureRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(raised, 9)
@@ -212,12 +212,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomPanel.addView(playbackFailureRow, params(8))
 
         roomPanel.addView(label("Chat", 17f, foreground, true), params(12))
-        val chatScroll = ScrollView(this).apply {
+        val chatScroll = ScrollView(host).apply {
             background = rounded(surface, 12)
             isFillViewport = false
             clipToPadding = false
         }
-        messagesBox = LinearLayout(this).apply {
+        messagesBox = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
         }
@@ -227,11 +227,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             bottomMargin = dp(8)
         })
 
-        val sendRow = LinearLayout(this).apply {
+        val sendRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        messageInput = EditText(this).apply {
+        messageInput = EditText(host).apply {
             hint = "Write a message…"
             setHintTextColor(muted)
             setTextColor(this@ListeningRoomScreen.foreground)
@@ -253,7 +253,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
-        content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, dp(92))
+        content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, 0)
         addView(content, FrameLayout.LayoutParams(-1, -1))
         playback = PlaybackConnection(
             context = this,
@@ -319,7 +319,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 enterRoom(created.roomId)
                 status.text = "Room created. Share the invite code with the other person."
                 inviteText.text = "Room code: ${created.inviteCode}"
-                android.app.AlertDialog.Builder(this@ListeningRoomScreen)
+                android.app.AlertDialog.Builder(host)
                     .setTitle("Room created")
                     .setMessage("Share this invite code:\n\n${created.inviteCode}\n\nThe other person can enter it in Nexus.")
                     .setPositiveButton("Copy code") { _, _ -> copyCode(created.inviteCode) }
@@ -390,7 +390,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 controller.attach(id)
             }
             if (roomId != id || roomSessionGeneration != sessionGeneration) return
-            ActiveRoomSessionStore.save(this@ListeningRoomScreen, id)
+            ActiveRoomSessionStore.save(host, id)
 
             lastChatSignalVersion = controller.state.value.chatSignalVersion
             roomStateJob?.cancel()
@@ -444,7 +444,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun showDiagnostics() {
         val diagnostics = roomController?.diagnostics?.value ?: return
-        android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(host)
             .setTitle("Room diagnostics")
             .setMessage(diagnostics.summary)
             .setPositiveButton("Copy log") { _, _ -> copyDiagnostics() }
@@ -458,7 +458,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         clipboard.setPrimaryClip(
             ClipData.newPlainText("Nexus room diagnostics", diagnostics.exportText())
         )
-        Toast.makeText(this, "Synchronization log copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(host, "Synchronization log copied", Toast.LENGTH_SHORT).show()
     }
 
     private fun startChatFallbackSync() {
@@ -519,18 +519,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         messagesBox.removeAllViews()
         messages.forEach { message ->
                 val mine = message.senderId == userId
-                val bubble = LinearLayout(this).apply {
+                val bubble = LinearLayout(host).apply {
                     orientation = LinearLayout.VERTICAL
                     background = rounded(if (mine) Color.rgb(221, 231, 218) else raised, 12)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                 }
                 bubble.addView(label(if (mine) "YOU" else "ROOM MEMBER", 9f, if (mine) accent else muted, true).apply {
                     letterSpacing = .08f
-                    typeface = NexusDesignSystem.Type.technical(this@ListeningRoomScreen)
+                    typeface = NexusDesignSystem.Type.technical(host)
                 })
                 bubble.addView(label(message.body, 13f, foreground))
                 bubble.addView(label(formatTime(message.createdAt), 9f, muted))
-                val row = LinearLayout(this).apply {
+                val row = LinearLayout(host).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = if (mine) Gravity.END else Gravity.START
                 }
@@ -610,7 +610,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         playbackFailureRow.visibility = View.GONE
         inviteCode = null
         userId = null
-        if (clearPersistedRoom) ActiveRoomSessionStore.clear(this)
+        if (clearPersistedRoom) ActiveRoomSessionStore.clear(host)
         lastChatSignalVersion = 0L
         introPanel.visibility = View.VISIBLE
         roomPanel.visibility = View.GONE
@@ -643,12 +643,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     }.getOrDefault("")
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
-        TextView(this).apply {
+        TextView(host).apply {
             text = value
             textSize = size
             setTextColor(color)
-            typeface = if (bold) NexusDesignSystem.Type.experimental(this@ListeningRoomScreen)
-                else NexusDesignSystem.Type.interfaceText(this@ListeningRoomScreen)
+            typeface = if (bold) NexusDesignSystem.Type.experimental(host)
+                else NexusDesignSystem.Type.interfaceText(host)
         }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
@@ -661,7 +661,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         cornerRadius = dp(token).toFloat()
     }
 
-    private fun actionButton(value: String, primary: Boolean) = Button(this).apply {
+    private fun actionButton(value: String, primary: Boolean) = Button(host).apply {
         text = value
         textSize = 12f
         isAllCaps = false
