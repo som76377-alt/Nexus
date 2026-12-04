@@ -260,7 +260,7 @@ class MainActivity : Activity() {
                 }
             }
             if (scroll.childCount > 0 && activeContentKey == "home" &&
-                scrollY + scroll.height >= scroll.getChildAt(0).height - dp(650)
+                scrollY + scroll.height >= scroll.getChildAt(0).height - dp(950)
             ) {
                 val lastTriggerY = homeLastPaginationTriggerY
                 if (lastTriggerY == Int.MIN_VALUE || scrollY >= lastTriggerY + dp(160)) {
@@ -1240,54 +1240,44 @@ class MainActivity : Activity() {
                     )
                 }
 
-                fun renderPageSnapshot(): Boolean {
-                    val bucketResults = page.associate { spec ->
-                        val pool = homeSnapshots[spec.id]?.pool.orEmpty()
-                        spec.id to HomeDiscoveryEngine.rankTracks(
+                // Paint each cached shelf independently, in feed order. The first available
+                // row is enough to create the For You mix; never wait for the entire page.
+                var hasVisibleResults = false
+                page.forEach { spec ->
+                    val pool = homeSnapshots[spec.id]?.pool.orEmpty()
+                    if (pool.isNotEmpty()) {
+                        val ranked = HomeDiscoveryEngine.rankTracks(
                             tracks = pool,
                             memory = homeDiscoveryMemory.snapshot(),
                             recentTracks = recentTracks,
                             savedTracks = savedTracks,
                             seed = homeFeedSeed xor spec.id.hashCode().toLong()
                         ).take(HOME_POOL_LIMIT)
+                        if (ranked.isNotEmpty()) {
+                            val bucketResults = mapOf(spec.id to ranked)
+                            val shelf = DiscoveryShelf(
+                                spec.id,
+                                spec.title,
+                                listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
+                            )
+                            val showForYou = initialPage && homeForYouRenderedGeneration != generation
+                            val forYou = if (showForYou) RecommendationMixer.mix(
+                                tasteTracks = tasteTracks,
+                                genreTracks = bucketResults,
+                                seed = homeFeedSeed,
+                                excludedIds = excludedIds,
+                                limit = 20
+                            ) else emptyList()
+                            hasVisibleResults = renderDiscoveryResults(
+                                shelves = listOf(shelf),
+                                bucketResults = bucketResults,
+                                generation = generation,
+                                forYou = forYou,
+                                excludedIds = excludedIds,
+                                initialPage = showForYou
+                            ) || hasVisibleResults
+                        }
                     }
-                    val shelves = page.map { spec ->
-                        DiscoveryShelf(
-                            spec.id,
-                            spec.title,
-                            listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
-                        )
-                    }
-                    val forYou = if (initialPage) {
-                        RecommendationMixer.mix(
-                            tasteTracks = tasteTracks,
-                            genreTracks = bucketResults,
-                            seed = homeFeedSeed,
-                            excludedIds = excludedIds,
-                            limit = 20
-                        )
-                    } else {
-                        emptyList()
-                    }
-                    return renderDiscoveryResults(
-                        shelves = shelves,
-                        bucketResults = bucketResults,
-                        generation = generation,
-                        forYou = forYou,
-                        excludedIds = excludedIds,
-                        initialPage = initialPage
-                    )
-                }
-
-                // Cache-first: if every shelf for this page has data, attach it once now.
-                // Refresh stale cache entries below, but never replace visible views in this
-                // generation. The new data becomes available on the next app start/Reroll.
-                var renderedFromCache = page.all { spec ->
-                    homeSnapshots[spec.id]?.pool?.isNotEmpty() == true
-                }
-                var hasVisibleResults = false
-                if (renderedFromCache) {
-                    hasVisibleResults = renderPageSnapshot()
                 }
 
                 val now = System.currentTimeMillis()
@@ -1336,8 +1326,37 @@ class MainActivity : Activity() {
                                     recommendationCache.put(spec.id, snapshot.pool)
                                     homeCache.write(spec.id, snapshot)
                                 }
-                                // Do not render per shelf. The runner reports one result at a
-                                // time; rendering here previously replaced Home up to five times.
+                                // A cache miss paints its shelf as soon as that individual
+                                // query finishes. Cached rows already on screen are intentionally
+                                // retained; refresh data is for the next start/reroll.
+                                if (homeSnapshots[spec.id]?.pool?.isNotEmpty() == true) {
+                                    val ranked = snapshot.pool
+                                    if (ranked.isNotEmpty()) {
+                                        val bucketResults = mapOf(spec.id to ranked)
+                                        val shelf = DiscoveryShelf(
+                                            spec.id,
+                                            spec.title,
+                                            listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
+                                        )
+                                        val showForYou = initialPage &&
+                                            homeForYouRenderedGeneration != generation
+                                        val forYou = if (showForYou) RecommendationMixer.mix(
+                                            tasteTracks = tasteTracks,
+                                            genreTracks = bucketResults,
+                                            seed = homeFeedSeed,
+                                            excludedIds = excludedIds,
+                                            limit = 20
+                                        ) else emptyList()
+                                        hasVisibleResults = renderDiscoveryResults(
+                                            shelves = listOf(shelf),
+                                            bucketResults = bucketResults,
+                                            generation = generation,
+                                            forYou = forYou,
+                                            excludedIds = excludedIds,
+                                            initialPage = showForYou
+                                        ) || hasVisibleResults
+                                    }
+                                }
                             }
                         },
                         onFailure = { _, _ ->
@@ -1347,10 +1366,6 @@ class MainActivity : Activity() {
                 }
                 if (generation != recommendationsGeneration || isFinishing || isDestroyed) return@launch
 
-                if (!renderedFromCache) {
-                    hasVisibleResults = renderPageSnapshot()
-                    renderedFromCache = true
-                }
                 if (!hasVisibleResults) {
                     recommendationStatusText?.apply {
                         text = if (discoveryTimedOut) "No response · scroll for more" else "No new results yet"
