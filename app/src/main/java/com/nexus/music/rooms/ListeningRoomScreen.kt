@@ -630,7 +630,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     }
 
     private fun copyCode(code: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipboard = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Nexus room code", code))
         Toast.makeText(host, "Invite code copied", Toast.LENGTH_SHORT).show()
     }
