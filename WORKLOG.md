@@ -182,3 +182,9 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Ported the ranked-pool preservation fix so reroll/shelf refresh does not shuffle away the discovery engine's relevance ordering.
 - Reroll regenerates the plan; long-press on a recommendation marks it not interested and rerolls. Category browse shortcuts remain available, but are no longer the sole recommendation source.
 - PR #135 code head `99bbe9b` passed Android CI (lint, 272 unit tests with 1 skipped, Debug APK assembled/uploaded) and Web Room Test. Official API pages are cached in memory for 10 minutes (128-entry cap) to reduce repeated quota/data use. Live extractor smoke test was skipped; real API-key/quota behavior and physical-device scroll, visual, mobile-data, and data-use validation remain UNVERIFIED.
+
+## Floating bottom navigation — UI polish
+
+- Replaced the text-button row with one shared black capsule used by Home, Search, Rooms and You. It has inset spacing, a subtle grey outline, four fine-line destination icons, and a soft white-grey selection capsule that slides between destinations.
+- The main Activity now retains the same navigation view while switching content; the Rooms Activity uses the identical shared component. Navigation destinations and room-session behavior are unchanged.
+- Source baseline: `d84ff2a0ab29ee0962bec9b2ee2e40f89dd44170`; implementation branch: `ui/floating-navigation-capsule`. Exact-head Android CI and visual device inspection: pending.
