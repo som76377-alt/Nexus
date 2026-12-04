@@ -619,6 +619,7 @@ class MainActivity : Activity() {
     private fun openRoomPage() {
         youRenderGeneration++
         val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
+        if (isActivityStarted) screen.onHostStart()
         displayContent(screen, "rooms")
         renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
     }
