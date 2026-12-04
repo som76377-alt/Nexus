@@ -150,18 +150,18 @@ object NexusUi {
         init {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, Spacing.navigationHeight / 2).toFloat()
+                cornerRadius = NexusUi.dp(context, NexusUi.Spacing.navigationHeight / 2).toFloat()
                 setColor(Color.rgb(6, 7, 8))
-                setStroke(dp(context, 1), Color.rgb(77, 81, 86))
+                setStroke(NexusUi.dp(context, 1), Color.rgb(77, 81, 86))
             }
-            setPadding(dp(context, 5), dp(context, 5), dp(context, 5), dp(context, 5))
+            setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5))
             clipChildren = true
             clipToPadding = true
             contentDescription = "Main navigation"
 
             selectedSurface.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, 26).toFloat()
+                cornerRadius = NexusUi.dp(context, 26).toFloat()
                 setColor(Color.rgb(224, 227, 230))
             }
             addView(
@@ -180,8 +180,8 @@ object NexusUi {
                     setPadding(0, 0, 0, 0)
                     minWidth = 0
                     minimumWidth = 0
-                    minHeight = dp(context, 48)
-                    minimumHeight = dp(context, 48)
+                    minHeight = NexusUi.dp(context, 48)
+                    minimumHeight = NexusUi.dp(context, 48)
                     isFocusable = true
                     isClickable = true
                     background = RippleDrawable(
@@ -189,7 +189,7 @@ object NexusUi {
                         null,
                         GradientDrawable().apply {
                             setColor(Color.WHITE)
-                            cornerRadius = dp(context, 26).toFloat()
+                            cornerRadius = NexusUi.dp(context, 26).toFloat()
                         }
                     )
                     setOnClickListener {
