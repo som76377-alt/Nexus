@@ -153,17 +153,18 @@ object NexusUi {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = NexusUi.dp(context, NexusUi.Spacing.navigationHeight / 2).toFloat()
                 setColor(Color.rgb(6, 7, 8))
-                setStroke(NexusUi.dp(context, 1), Color.rgb(77, 81, 86))
+                setStroke(NexusUi.dp(context, 1), Color.argb(150, 218, 222, 226))
             }
-            setPadding(NexusUi.dp(context, 3), NexusUi.dp(context, 3), NexusUi.dp(context, 3), NexusUi.dp(context, 3))
+            setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5))
             clipChildren = true
             clipToPadding = true
             contentDescription = "Main navigation"
 
             selectedSurface.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = NexusUi.dp(context, 20).toFloat()
-                setColor(Color.rgb(224, 227, 230))
+                cornerRadius = NexusUi.dp(context, (NexusUi.Spacing.navigationHeight - 10) / 2).toFloat()
+                setColor(Color.rgb(232, 235, 238))
+                setStroke(NexusUi.dp(context, 1), Color.WHITE)
             }
             addView(
                 selectedSurface,
@@ -285,7 +286,7 @@ object NexusUi {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.STROKE
-            strokeWidth = 1.1f * density
+            strokeWidth = 1.8f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
