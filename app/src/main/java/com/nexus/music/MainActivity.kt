@@ -143,6 +143,7 @@ class MainActivity : Activity() {
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomNavigationHost: LinearLayout
+    private lateinit var bottomNavigation: NexusUi.BottomNavigation
     private var jankMonitor: DebugJankMonitor? = null
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
@@ -345,9 +346,18 @@ class MainActivity : Activity() {
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
         base.addView(miniPlayerContainer, LinearLayout.LayoutParams(-1, -2))
-        bottomNavigationHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottomNavigationHost.addView(buildBottomNavigation(), LinearLayout.LayoutParams(-1, dp(62)))
-        base.addView(bottomNavigationHost, LinearLayout.LayoutParams(-1, dp(62)))
+        bottomNavigationHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(2), dp(18), dp(8))
+            clipChildren = false
+            clipToPadding = false
+        }
+        bottomNavigation = buildBottomNavigation()
+        bottomNavigationHost.addView(
+            bottomNavigation,
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
+        )
+        base.addView(bottomNavigationHost, LinearLayout.LayoutParams(-1, dp(70)))
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         when {
@@ -395,7 +405,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): LinearLayout =
+    private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
         NexusUi.bottomNavigation(
             context = this,
             selected = selected,
@@ -473,8 +483,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderBottomNavigation(selected: NexusUi.NavigationTab) {
-        bottomNavigationHost.removeAllViews()
-        bottomNavigationHost.addView(buildBottomNavigation(selected), LinearLayout.LayoutParams(-1, dp(62)))
+        bottomNavigation.setSelected(selected)
     }
 
     private fun showHome() {
