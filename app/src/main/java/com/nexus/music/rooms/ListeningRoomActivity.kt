@@ -56,7 +56,7 @@ class ListeningRoomActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var introPanel: LinearLayout
-    private lateinit var bottomNavigation: LinearLayout
+    private lateinit var bottomNavigation: NexusUi.BottomNavigation
     private lateinit var introSpacer: View
     private lateinit var status: TextView
     private lateinit var codeInput: EditText
@@ -272,7 +272,12 @@ class ListeningRoomActivity : Activity() {
             marginEnd = dp(22)
         })
         bottomNavigation = buildBottomNavigation()
-        root.addView(bottomNavigation, LinearLayout.LayoutParams(-1, dp(62)))
+        root.addView(
+            bottomNavigation,
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight)).apply {
+                setMargins(dp(18), dp(4), dp(18), 0)
+            }
+        )
 
         // On Android 11+, keep the navigation bar at its original screen bounds.
         // Only the chat composer follows the IME; the chat remains scrollable behind it.
@@ -675,7 +680,7 @@ class ListeningRoomActivity : Activity() {
         }
     }
 
-    private fun buildBottomNavigation(): LinearLayout =
+    private fun buildBottomNavigation(): NexusUi.BottomNavigation =
         NexusUi.bottomNavigation(
             context = this,
             selected = NexusUi.NavigationTab.ROOMS,
