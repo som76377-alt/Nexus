@@ -45,7 +45,7 @@ object NexusUi {
         const val screenHorizontal = 20
         const val screenVertical = 24
         const val controlHeight = 48
-        const val navigationHeight = 60
+        const val navigationHeight = 46
         const val miniPlayerArtwork = 48
     }
 
@@ -154,14 +154,14 @@ object NexusUi {
                 setColor(Color.rgb(6, 7, 8))
                 setStroke(NexusUi.dp(context, 1), Color.rgb(77, 81, 86))
             }
-            setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5))
+            setPadding(NexusUi.dp(context, 3), NexusUi.dp(context, 3), NexusUi.dp(context, 3), NexusUi.dp(context, 3))
             clipChildren = true
             clipToPadding = true
             contentDescription = "Main navigation"
 
             selectedSurface.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = NexusUi.dp(context, 26).toFloat()
+                cornerRadius = NexusUi.dp(context, 20).toFloat()
                 setColor(Color.rgb(224, 227, 230))
             }
             addView(
@@ -179,7 +179,7 @@ object NexusUi {
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     setPadding(0, 0, 0, 0)
                     minimumWidth = 0
-                    minimumHeight = NexusUi.dp(context, 48)
+                    minimumHeight = NexusUi.dp(context, 40)
                     isFocusable = true
                     isClickable = true
                     background = RippleDrawable(
@@ -187,16 +187,24 @@ object NexusUi {
                         null,
                         GradientDrawable().apply {
                             setColor(Color.WHITE)
-                            cornerRadius = NexusUi.dp(context, 26).toFloat()
+                            cornerRadius = NexusUi.dp(context, 20).toFloat()
                         }
                     )
                     setOnClickListener {
+                        val changed = selectedDestination != destination
                         setSelected(destination)
-                        when (destination) {
-                            NavigationTab.HOME -> onHome()
-                            NavigationTab.SEARCH -> onSearch()
-                            NavigationTab.ROOMS -> onRoom()
-                            NavigationTab.YOU -> onYou()
+                        val navigate = {
+                            when (destination) {
+                                NavigationTab.HOME -> onHome()
+                                NavigationTab.SEARCH -> onSearch()
+                                NavigationTab.ROOMS -> onRoom()
+                                NavigationTab.YOU -> onYou()
+                            }
+                        }
+                        if (changed && selectedSurface.isLaidOut) {
+                            selectedSurface.animate().withEndAction { navigate() }.start()
+                        } else {
+                            navigate()
                         }
                     }
                 }
@@ -250,8 +258,8 @@ object NexusUi {
             if (animate && selectedSurface.isLaidOut) {
                 selectedSurface.animate()
                     .translationX(targetX)
-                    .setDuration(260L)
-                    .setInterpolator(DecelerateInterpolator())
+                    .setDuration(420L)
+                    .setInterpolator(DecelerateInterpolator(1.6f))
                     .start()
             } else {
                 selectedSurface.translationX = targetX
@@ -268,14 +276,14 @@ object NexusUi {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.STROKE
-            strokeWidth = 1.75f * density
+            strokeWidth = 1.1f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
 
         override fun draw(canvas: Canvas) {
             val bounds = bounds
-            val size = minOf(bounds.width(), bounds.height()).toFloat() * 0.92f
+            val size = minOf(bounds.width(), bounds.height()).toFloat() * 0.78f
             val left = bounds.left + (bounds.width() - size) / 2f
             val top = bounds.top + (bounds.height() - size) / 2f
             canvas.save()

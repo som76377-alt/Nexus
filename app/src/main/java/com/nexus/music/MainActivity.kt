@@ -348,17 +348,23 @@ class MainActivity : Activity() {
         base.addView(miniPlayerContainer, LinearLayout.LayoutParams(-1, -2))
         bottomNavigationHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(2), dp(18), dp(8))
+            gravity = Gravity.CENTER
             clipChildren = false
             clipToPadding = false
+            background = null
         }
         bottomNavigation = buildBottomNavigation()
         bottomNavigationHost.addView(
             bottomNavigation,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
+            LinearLayout.LayoutParams(dp(244), dp(NexusUi.Spacing.navigationHeight))
         )
-        base.addView(bottomNavigationHost, LinearLayout.LayoutParams(-1, dp(70)))
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
+        root.addView(
+            bottomNavigationHost,
+            FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM).apply {
+                bottomMargin = dp(8)
+            }
+        )
         setContentView(root)
         when {
             intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
@@ -383,6 +389,18 @@ class MainActivity : Activity() {
                 }
                 reportFullyDrawn()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        when {
+            intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
+            intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false) -> showSearch()
+            intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) ->
+                showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true)
+            else -> showHome()
         }
     }
 
@@ -632,6 +650,11 @@ class MainActivity : Activity() {
                     safeInsets.right,
                     safeInsets.bottom
                 )
+                val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
+                if (dockParams != null) {
+                    dockParams.bottomMargin = safeInsets.bottom + dp(10)
+                    bottomNavigationHost.layoutParams = dockParams
+                }
             } else {
                 view.setPadding(
                     insets.systemWindowInsetLeft,
@@ -639,6 +662,11 @@ class MainActivity : Activity() {
                     insets.systemWindowInsetRight,
                     insets.systemWindowInsetBottom
                 )
+                val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
+                if (dockParams != null) {
+                    dockParams.bottomMargin = insets.systemWindowInsetBottom + dp(10)
+                    bottomNavigationHost.layoutParams = dockParams
+                }
             }
             insets
         }

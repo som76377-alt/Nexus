@@ -18,6 +18,7 @@ import androidx.core.view.WindowInsetsCompat
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -103,13 +104,13 @@ class ListeningRoomActivity : Activity() {
         window.navigationBarColor = background
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
 
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = MaterialSurface.background(
                 this@ListeningRoomActivity,
                 MaterialSurface.Role.CANVAS
             )
-            setPadding(0, dp(24), 0, dp(16))
+            setPadding(0, dp(24), 0, 0)
         }
         introPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -123,7 +124,7 @@ class ListeningRoomActivity : Activity() {
         introPanel.addView(label("Create or join a room", 22f, foreground, true).apply {
             typeface = NexusDesignSystem.Type.display(this@ListeningRoomActivity)
         }, params(14))
-        root.addView(introPanel, LinearLayout.LayoutParams(-1, -2).apply {
+        content.addView(introPanel, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
@@ -140,7 +141,7 @@ class ListeningRoomActivity : Activity() {
                 true
             }
         }
-        root.addView(status, params(16).apply {
+        content.addView(status, params(16).apply {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
@@ -176,14 +177,14 @@ class ListeningRoomActivity : Activity() {
             setOnClickListener { joinRoom() }
         }
         roomActions.addView(joinButton, params(10))
-        root.addView(roomActions, params(16).apply {
+        content.addView(roomActions, params(16).apply {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
 
         // Keep the shared navigation dock pinned to the bottom even before a room is joined.
         introSpacer = View(this)
-        root.addView(introSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(introSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
 
         roomPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -266,22 +267,39 @@ class ListeningRoomActivity : Activity() {
             marginStart = dp(8)
         })
         roomPanel.addView(sendRow, params(0))
-        root.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+        content.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(12)
             marginStart = dp(22)
             marginEnd = dp(22)
         })
         bottomNavigation = buildBottomNavigation()
-        root.addView(
+        val dockHost = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        dockHost.addView(
             bottomNavigation,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight)).apply {
-                setMargins(dp(18), dp(4), dp(18), 0)
-            }
+            FrameLayout.LayoutParams(dp(244), dp(NexusUi.Spacing.navigationHeight), Gravity.CENTER)
         )
+        val screenRoot = FrameLayout(this).apply {
+            addView(content, FrameLayout.LayoutParams(-1, -1))
+            addView(
+                dockHost,
+                FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
 
-        // On Android 11+, keep the navigation bar at its original screen bounds.
-        // Only the chat composer follows the IME; the chat remains scrollable behind it.
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+        // The Rooms dock overlays the page; content continues behind its transparent host.
+        // Insets position the island consistently with the main Activity. Only the composer
+        // follows the IME; the chat remains scrollable behind it.
+        ViewCompat.setOnApplyWindowInsetsListener(screenRoot) { _, insets ->
+            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            content.setPadding(systemInsets.left, systemInsets.top + dp(24), systemInsets.right, 0)
+            val dockParams = dockHost.layoutParams as FrameLayout.LayoutParams
+            dockParams.bottomMargin = systemInsets.bottom + dp(10)
+            dockHost.layoutParams = dockParams
             val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             sendRow.translationY = -imeBottom.toFloat()
             chatScroll.setPadding(
@@ -292,8 +310,8 @@ class ListeningRoomActivity : Activity() {
             )
             insets
         }
-        setContentView(root, ViewGroup.LayoutParams(-1, -1))
-        ViewCompat.requestApplyInsets(root)
+        setContentView(screenRoot, ViewGroup.LayoutParams(-1, -1))
+        ViewCompat.requestApplyInsets(screenRoot)
         jankMonitor = DebugJankMonitor(window)
         jankMonitor?.setEnabled(false)
         registerBackNavigation()
