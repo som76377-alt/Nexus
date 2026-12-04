@@ -358,13 +358,16 @@ class MainActivity : Activity() {
         bottomNavigation = buildBottomNavigation()
         bottomNavigationHost.addView(
             bottomNavigation,
-            LinearLayout.LayoutParams(dp(292), dp(NexusUi.Spacing.navigationHeight))
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight)).apply {
+                leftMargin = dp(20)
+                rightMargin = dp(20)
+            }
         )
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
         root.addView(
             bottomNavigationHost,
-            FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM).apply {
-                bottomMargin = dp(8)
+            FrameLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight), Gravity.BOTTOM).apply {
+                bottomMargin = dp(10)
             }
         )
         setContentView(root)
