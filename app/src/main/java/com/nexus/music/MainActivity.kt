@@ -367,7 +367,7 @@ class MainActivity : Activity() {
         root.addView(
             bottomNavigationHost,
             FrameLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight), Gravity.BOTTOM).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(6)
             }
         )
         setContentView(root)
@@ -651,7 +651,7 @@ class MainActivity : Activity() {
                 )
                 val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
                 if (dockParams != null) {
-                    dockParams.bottomMargin = safeInsets.bottom + dp(10)
+                    dockParams.bottomMargin = safeInsets.bottom + dp(6)
                     bottomNavigationHost.layoutParams = dockParams
                 }
             } else {
@@ -669,7 +669,7 @@ class MainActivity : Activity() {
                 )
                 val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
                 if (dockParams != null) {
-                    dockParams.bottomMargin = insets.systemWindowInsetBottom + dp(10)
+                    dockParams.bottomMargin = insets.systemWindowInsetBottom + dp(6)
                     bottomNavigationHost.layoutParams = dockParams
                 }
             }
