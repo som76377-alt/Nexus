@@ -292,7 +292,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         scope.launch {
             try {
                 val api = PlaybackService.awaitRoomsApi()
-                if (roomId != null || isFinishing || isDestroyed) return@launch
+                if (roomId != null || host.isFinishing || host.isDestroyed) return@launch
                 userId = api.identity().userId
                 enterRoom(activeRoomId)
             } catch (cancelled: CancellationException) {
@@ -452,7 +452,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun copyDiagnostics() {
         val diagnostics = roomController?.diagnostics?.value ?: return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipboard = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(
             ClipData.newPlainText("Nexus room diagnostics", diagnostics.exportText())
         )
