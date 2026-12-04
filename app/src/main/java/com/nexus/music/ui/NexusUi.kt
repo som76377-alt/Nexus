@@ -1,6 +1,7 @@
 package com.nexus.music.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,8 +9,13 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -40,7 +46,7 @@ object NexusUi {
         const val screenHorizontal = 20
         const val screenVertical = 24
         const val controlHeight = 48
-        const val navigationHeight = 68
+        const val navigationHeight = 56
         const val miniPlayerArtwork = 48
     }
 
@@ -109,47 +115,258 @@ object NexusUi {
         onSearch: () -> Unit,
         onRoom: () -> Unit,
         onYou: () -> Unit
-    ): LinearLayout {
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = MaterialSurface.background(context, MaterialSurface.Role.LARGE_SURFACE)
-            setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7))
-        }
+    ): BottomNavigation = BottomNavigation(
+        context = context,
+        selected = selected,
+        onHome = onHome,
+        onSearch = onSearch,
+        onRoom = onRoom,
+        onYou = onYou
+    )
 
-        fun tab(title: String, tab: NavigationTab, onClick: () -> Unit) =
-            Button(context).apply {
-                text = title
-                textSize = 12f
-                isAllCaps = false
-                minWidth = 0
-                minimumWidth = 0
-                    minimumHeight = dp(context, Spacing.controlHeight)
-                val isSelected = selected == tab
-                typeface = Typeface.create(
-                    NexusDesignSystem.Type.interfaceText(context),
-                    if (isSelected) Typeface.BOLD else Typeface.NORMAL
-                )
-                setTextColor(Colors.foreground)
-                background = rounded(context, if (isSelected) Colors.raised else Colors.surface, NexusDesignSystem.Shape.control)
-                setOnClickListener { onClick() }
+    /**
+     * Shared floating navigation capsule. The selection surface stays in place behind the
+     * icon row and translates between equal-width destinations; Activities keep this view
+     * alive when switching their content so the movement remains continuous.
+     */
+    class BottomNavigation internal constructor(
+        context: Context,
+        selected: NavigationTab,
+        private val onHome: () -> Unit,
+        private val onSearch: () -> Unit,
+        private val onRoom: () -> Unit,
+        private val onYou: () -> Unit
+    ) : FrameLayout(context) {
+        private val destinations = listOf(
+            NavigationTab.HOME,
+            NavigationTab.SEARCH,
+            NavigationTab.ROOMS,
+            NavigationTab.YOU
+        )
+        private val selectedSurface = View(context)
+        private val iconButtons = LinkedHashMap<NavigationTab, ImageButton>()
+        private val iconRow = LinearLayout(context)
+        private var selectedDestination = selected
+
+        init {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = NexusUi.dp(context, NexusUi.Spacing.navigationHeight / 2).toFloat()
+                setColor(Color.rgb(6, 7, 8))
+                setStroke(NexusUi.dp(context, 1), Color.argb(150, 218, 222, 226))
+            }
+            setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5))
+            clipChildren = true
+            clipToPadding = true
+            contentDescription = "Main navigation"
+
+            selectedSurface.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = NexusUi.dp(context, (NexusUi.Spacing.navigationHeight - 10) / 2).toFloat()
+                setColor(Color.rgb(232, 235, 238))
+                setStroke(NexusUi.dp(context, 1), Color.WHITE)
+            }
+            addView(
+                selectedSurface,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.START)
+            )
+
+            iconRow.orientation = LinearLayout.HORIZONTAL
+            iconRow.gravity = Gravity.CENTER
+            addView(iconRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+            destinations.forEach { destination ->
+                val button = ImageButton(context).apply {
+                    setImageDrawable(NavigationGlyphDrawable(context, destination))
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(0, 0, 0, 0)
+                    minimumWidth = 0
+                    minimumHeight = NexusUi.dp(context, 40)
+                    isFocusable = true
+                    isClickable = true
+                    background = RippleDrawable(
+                        ColorStateList.valueOf(Color.argb(24, 255, 255, 255)),
+                        null,
+                        GradientDrawable().apply {
+                            setColor(Color.WHITE)
+                            cornerRadius = NexusUi.dp(context, 20).toFloat()
+                        }
+                    )
+                    setOnClickListener {
+                        val navigate: () -> Unit = {
+                            when (destination) {
+                                NavigationTab.HOME -> onHome()
+                                NavigationTab.SEARCH -> onSearch()
+                                NavigationTab.ROOMS -> onRoom()
+                                NavigationTab.YOU -> onYou()
+                            }
+                        }
+                        if (selectedDestination == destination) {
+                            navigate()
+                        } else {
+                            selectedDestination = destination
+                            syncIconStates()
+                            positionSelectedSurface(animate = true)
+                            navigate()
+                        }
+                    }
+                }
+                iconButtons[destination] = button
+                iconRow.addView(button, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
             }
 
-        val tabs = listOf(
-            Triple("Home", NavigationTab.HOME, onHome),
-            Triple("Search", NavigationTab.SEARCH, onSearch),
-            Triple("Rooms", NavigationTab.ROOMS, onRoom),
-            Triple("You", NavigationTab.YOU, onYou)
-        )
-        tabs.forEachIndexed { index, (title, destination, callback) ->
-            bar.addView(
-                tab(title, destination, callback),
-                LinearLayout.LayoutParams(0, dp(context, Spacing.controlHeight), 1f).apply {
-                    if (index != tabs.lastIndex) marginEnd = dp(context, 4)
-                }
-            )
+            syncIconStates()
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                positionSelectedSurface(animate = false)
+            }
         }
-        return bar
+
+        fun setSelected(destination: NavigationTab) {
+            if (selectedDestination == destination) return
+            selectedDestination = destination
+            syncIconStates()
+            positionSelectedSurface(animate = true)
+        }
+
+        private fun syncIconStates() {
+            iconButtons.forEach { (destination, button) ->
+                val selected = destination == selectedDestination
+                button.setColorFilter(
+                    if (selected) Color.rgb(8, 9, 10) else Color.rgb(238, 240, 242)
+                )
+                button.isSelected = selected
+                button.contentDescription = when (destination) {
+                    NavigationTab.HOME -> "Home"
+                    NavigationTab.SEARCH -> "Search"
+                    NavigationTab.ROOMS -> "Rooms"
+                    NavigationTab.YOU -> "You"
+                } + if (selected) ", selected" else ""
+            }
+        }
+
+        private fun positionSelectedSurface(
+            animate: Boolean,
+            onAnimationEnd: (() -> Unit)? = null
+        ) {
+            val availableWidth = width - paddingLeft - paddingRight
+            val availableHeight = height - paddingTop - paddingBottom
+            if (availableWidth <= 0 || availableHeight <= 0) return
+
+            val slotWidth = availableWidth / destinations.size
+            val params = selectedSurface.layoutParams as LayoutParams
+            if (params.width != slotWidth || params.height != availableHeight) {
+                params.width = slotWidth
+                params.height = availableHeight
+                selectedSurface.layoutParams = params
+            }
+            val targetX = destinations.indexOf(selectedDestination) * slotWidth.toFloat()
+            selectedSurface.animate().cancel()
+            if (animate && selectedSurface.isLaidOut) {
+                val animator = selectedSurface.animate()
+                    .translationX(targetX)
+                    .setDuration(340L)
+                    .setInterpolator(PathInterpolator(0.16f, 1f, 0.3f, 1f))
+                if (onAnimationEnd != null) {
+                    animator.withEndAction { onAnimationEnd() }
+                }
+                animator.start()
+            } else {
+                selectedSurface.translationX = targetX
+                onAnimationEnd?.invoke()
+            }
+        }
+    }
+
+    /** Fine-line, purpose-drawn navigation glyphs with a consistent optical weight. */
+    private class NavigationGlyphDrawable(
+        context: Context,
+        private val destination: NavigationTab
+    ) : Drawable() {
+        private val density = context.resources.displayMetrics.density
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 0.9f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun draw(canvas: Canvas) {
+            val bounds = bounds
+            val size = minOf(bounds.width(), bounds.height()).toFloat() * 0.78f
+            val left = bounds.left + (bounds.width() - size) / 2f
+            val top = bounds.top + (bounds.height() - size) / 2f
+            canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(size / 24f, size / 24f)
+            when (destination) {
+                NavigationTab.HOME -> drawHome(canvas)
+                NavigationTab.SEARCH -> drawSearch(canvas)
+                NavigationTab.ROOMS -> drawRooms(canvas)
+                NavigationTab.YOU -> drawYou(canvas)
+            }
+            canvas.restore()
+        }
+
+        private fun drawHome(canvas: Canvas) {
+            val path = Path().apply {
+                moveTo(3.5f, 10.5f)
+                lineTo(12f, 3.8f)
+                lineTo(20.5f, 10.5f)
+                moveTo(5.8f, 9.4f)
+                lineTo(5.8f, 20.2f)
+                lineTo(18.2f, 20.2f)
+                lineTo(18.2f, 9.4f)
+                moveTo(10f, 20.2f)
+                lineTo(10f, 14.2f)
+                lineTo(14f, 14.2f)
+                lineTo(14f, 20.2f)
+            }
+            canvas.drawPath(path, stroke)
+        }
+
+        private fun drawSearch(canvas: Canvas) {
+            canvas.drawCircle(10.5f, 10.5f, 6.4f, stroke)
+            canvas.drawLine(15.3f, 15.3f, 20.8f, 20.8f, stroke)
+        }
+
+        private fun drawRooms(canvas: Canvas) {
+            canvas.drawRoundRect(4.2f, 4.2f, 19.8f, 18f, 4f, 4f, stroke)
+            val tail = Path().apply {
+                moveTo(8f, 18f)
+                lineTo(7f, 21f)
+                lineTo(12f, 18f)
+                moveTo(8f, 9.5f)
+                lineTo(16f, 9.5f)
+                moveTo(8f, 13f)
+                lineTo(14f, 13f)
+            }
+            canvas.drawPath(tail, stroke)
+        }
+
+        private fun drawYou(canvas: Canvas) {
+            canvas.drawCircle(12f, 8f, 3.2f, stroke)
+            val shoulders = Path().apply {
+                moveTo(4.2f, 20.5f)
+                cubicTo(4.8f, 16.4f, 7.7f, 14.4f, 12f, 14.4f)
+                cubicTo(16.3f, 14.4f, 19.2f, 16.4f, 19.8f, 20.5f)
+            }
+            canvas.drawPath(shoulders, stroke)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            stroke.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            stroke.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Android graphics API")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+        override fun getIntrinsicWidth(): Int = (24 * density).toInt()
+        override fun getIntrinsicHeight(): Int = (24 * density).toInt()
     }
 
     fun miniPlayer(

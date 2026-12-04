@@ -1,32 +1,24 @@
 package com.nexus.music.rooms
 
 import android.app.Activity
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.nexus.music.MainActivity
-import com.nexus.music.ui.NexusUi
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.MaterialSurface
-import com.nexus.music.ui.DebugJankMonitor
 import com.nexus.music.playback.PlaybackConnection
 import com.nexus.music.playback.PlaybackService
 import com.nexus.music.rooms.domain.RoomConnectionState
@@ -48,16 +40,14 @@ import java.util.Locale
 /**
  * In-app prototype for private two-person listening rooms.
  *
- * Chat presentation stays in this Activity. Playback synchronization is owned by PlaybackService,
+ * Chat presentation is embedded in MainActivity as a regular page. Playback synchronization is owned by PlaybackService,
  * which observes the MediaSession's one ExoPlayer and reconciles the authoritative room snapshot.
- * This Activity only observes room state and refreshes the room's chat history.
+ * This view observes room state and refreshes the room's chat history.
  */
-class ListeningRoomActivity : Activity() {
+class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var introPanel: LinearLayout
-    private lateinit var bottomNavigation: LinearLayout
-    private lateinit var introSpacer: View
     private lateinit var status: TextView
     private lateinit var codeInput: EditText
     private lateinit var joinButton: Button
@@ -87,8 +77,8 @@ class ListeningRoomActivity : Activity() {
     private var roomStateJob: Job? = null
     private var lastChatSignalVersion = 0L
     private var isActivityStarted = false
-    private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
-    private var jankMonitor: DebugJankMonitor? = null
+    private var hostStarted = false
+    private var pageVisible = false
 
     private val background = NexusDesignSystem.Palette.archiveIvory
     private val surface = NexusDesignSystem.Palette.sleeveWhite
@@ -97,33 +87,29 @@ class ListeningRoomActivity : Activity() {
     private val foreground = NexusDesignSystem.Palette.carbonInk
     private val muted = NexusDesignSystem.Palette.muted
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.statusBarColor = background
-        window.navigationBarColor = background
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-
-        val root = LinearLayout(this).apply {
+    init {
+        minimumHeight = host.resources.displayMetrics.heightPixels - dp(220)
+        val content = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = MaterialSurface.background(
-                this@ListeningRoomActivity,
+                host,
                 MaterialSurface.Role.CANVAS
             )
-            setPadding(0, dp(24), 0, dp(16))
+            setPadding(0, dp(24), 0, 0)
         }
-        introPanel = LinearLayout(this).apply {
+        introPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
         }
-        val header = LinearLayout(this).apply {
+        val header = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(label("Rooms", 28f, foreground, true), LinearLayout.LayoutParams(0, -2, 1f))
         introPanel.addView(header)
         introPanel.addView(label("Create or join a room", 22f, foreground, true).apply {
-            typeface = NexusDesignSystem.Type.display(this@ListeningRoomActivity)
+            typeface = NexusDesignSystem.Type.display(host)
         }, params(14))
-        root.addView(introPanel, LinearLayout.LayoutParams(-1, -2).apply {
+        content.addView(introPanel, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
@@ -140,12 +126,12 @@ class ListeningRoomActivity : Activity() {
                 true
             }
         }
-        root.addView(status, params(16).apply {
+        content.addView(status, params(16).apply {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
 
-        roomActions = LinearLayout(this).apply {
+        roomActions = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(surface, 14)
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -154,10 +140,10 @@ class ListeningRoomActivity : Activity() {
             setOnClickListener { createRoom() }
         }
         roomActions.addView(createButton, params(0))
-        codeInput = EditText(this).apply {
+        codeInput = EditText(host).apply {
             hint = "Room code"
             setHintTextColor(muted)
-            setTextColor(this@ListeningRoomActivity.foreground)
+            setTextColor(this@ListeningRoomScreen.foreground)
             textSize = 14f
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -176,20 +162,16 @@ class ListeningRoomActivity : Activity() {
             setOnClickListener { joinRoom() }
         }
         roomActions.addView(joinButton, params(10))
-        root.addView(roomActions, params(16).apply {
+        content.addView(roomActions, params(16).apply {
             marginStart = dp(22)
             marginEnd = dp(22)
         })
 
-        // Keep the shared navigation dock pinned to the bottom even before a room is joined.
-        introSpacer = View(this)
-        root.addView(introSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        roomPanel = LinearLayout(this).apply {
+        roomPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        val roomHeader = LinearLayout(this).apply {
+        val roomHeader = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -208,7 +190,7 @@ class ListeningRoomActivity : Activity() {
         })
         roomPanel.addView(roomHeader, params(0))
 
-        playbackFailureRow = LinearLayout(this).apply {
+        playbackFailureRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(raised, 9)
@@ -230,12 +212,12 @@ class ListeningRoomActivity : Activity() {
         roomPanel.addView(playbackFailureRow, params(8))
 
         roomPanel.addView(label("Chat", 17f, foreground, true), params(12))
-        val chatScroll = ScrollView(this).apply {
+        val chatScroll = ScrollView(host).apply {
             background = rounded(surface, 12)
             isFillViewport = false
             clipToPadding = false
         }
-        messagesBox = LinearLayout(this).apply {
+        messagesBox = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
         }
@@ -245,14 +227,14 @@ class ListeningRoomActivity : Activity() {
             bottomMargin = dp(8)
         })
 
-        val sendRow = LinearLayout(this).apply {
+        val sendRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        messageInput = EditText(this).apply {
+        messageInput = EditText(host).apply {
             hint = "Write a message…"
             setHintTextColor(muted)
-            setTextColor(this@ListeningRoomActivity.foreground)
+            setTextColor(this@ListeningRoomScreen.foreground)
             textSize = 14f
             maxLines = 3
             setBackground(rounded(surface, 10))
@@ -266,34 +248,15 @@ class ListeningRoomActivity : Activity() {
             marginStart = dp(8)
         })
         roomPanel.addView(sendRow, params(0))
-        root.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+        content.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(12)
             marginStart = dp(22)
             marginEnd = dp(22)
         })
-        bottomNavigation = buildBottomNavigation()
-        root.addView(bottomNavigation, LinearLayout.LayoutParams(-1, dp(62)))
-
-        // On Android 11+, keep the navigation bar at its original screen bounds.
-        // Only the chat composer follows the IME; the chat remains scrollable behind it.
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            sendRow.translationY = -imeBottom.toFloat()
-            chatScroll.setPadding(
-                chatScroll.paddingLeft,
-                chatScroll.paddingTop,
-                chatScroll.paddingRight,
-                imeBottom
-            )
-            insets
-        }
-        setContentView(root, ViewGroup.LayoutParams(-1, -1))
-        ViewCompat.requestApplyInsets(root)
-        jankMonitor = DebugJankMonitor(window)
-        jankMonitor?.setEnabled(false)
-        registerBackNavigation()
+        content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, 0)
+        addView(content, FrameLayout.LayoutParams(-1, -1))
         playback = PlaybackConnection(
-            context = this,
+            context = host,
             onReady = { restoreActiveRoomIfPresent() },
             onStateChanged = { },
             onError = { message ->
@@ -325,13 +288,13 @@ class ListeningRoomActivity : Activity() {
         // Prefer the live service session, but fall back to the stored room UUID when
         // Android stopped the paused service or process while the Activity was absent.
         val activeRoomId = PlaybackService.currentRoomController()?.state?.value?.roomId
-            ?: ActiveRoomSessionStore.read(this)
+            ?: ActiveRoomSessionStore.read(host)
             ?: return
         restoreRoomAttempted = true
         scope.launch {
             try {
                 val api = PlaybackService.awaitRoomsApi()
-                if (roomId != null || isFinishing || isDestroyed) return@launch
+                if (roomId != null || host.isFinishing || host.isDestroyed) return@launch
                 userId = api.identity().userId
                 enterRoom(activeRoomId)
             } catch (cancelled: CancellationException) {
@@ -356,7 +319,7 @@ class ListeningRoomActivity : Activity() {
                 enterRoom(created.roomId)
                 status.text = "Room created. Share the invite code with the other person."
                 inviteText.text = "Room code: ${created.inviteCode}"
-                android.app.AlertDialog.Builder(this@ListeningRoomActivity)
+                android.app.AlertDialog.Builder(host)
                     .setTitle("Room created")
                     .setMessage("Share this invite code:\n\n${created.inviteCode}\n\nThe other person can enter it in Nexus.")
                     .setPositiveButton("Copy code") { _, _ -> copyCode(created.inviteCode) }
@@ -406,8 +369,6 @@ class ListeningRoomActivity : Activity() {
         val sessionGeneration = roomSessionGeneration
         roomId = id
         introPanel.visibility = View.GONE
-        introSpacer.visibility = View.GONE
-        bottomNavigation.visibility = View.VISIBLE
         roomPanel.visibility = View.VISIBLE
         roomActions.visibility = View.GONE
         createButton.visibility = View.GONE
@@ -429,7 +390,7 @@ class ListeningRoomActivity : Activity() {
                 controller.attach(id)
             }
             if (roomId != id || roomSessionGeneration != sessionGeneration) return
-            ActiveRoomSessionStore.save(this@ListeningRoomActivity, id)
+            ActiveRoomSessionStore.save(host, id)
 
             lastChatSignalVersion = controller.state.value.chatSignalVersion
             roomStateJob?.cancel()
@@ -483,7 +444,7 @@ class ListeningRoomActivity : Activity() {
 
     private fun showDiagnostics() {
         val diagnostics = roomController?.diagnostics?.value ?: return
-        android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(host)
             .setTitle("Room diagnostics")
             .setMessage(diagnostics.summary)
             .setPositiveButton("Copy log") { _, _ -> copyDiagnostics() }
@@ -493,11 +454,11 @@ class ListeningRoomActivity : Activity() {
 
     private fun copyDiagnostics() {
         val diagnostics = roomController?.diagnostics?.value ?: return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipboard = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(
             ClipData.newPlainText("Nexus room diagnostics", diagnostics.exportText())
         )
-        Toast.makeText(this, "Synchronization log copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(host, "Synchronization log copied", Toast.LENGTH_SHORT).show()
     }
 
     private fun startChatFallbackSync() {
@@ -558,18 +519,18 @@ class ListeningRoomActivity : Activity() {
         messagesBox.removeAllViews()
         messages.forEach { message ->
                 val mine = message.senderId == userId
-                val bubble = LinearLayout(this).apply {
+                val bubble = LinearLayout(host).apply {
                     orientation = LinearLayout.VERTICAL
                     background = rounded(if (mine) Color.rgb(221, 231, 218) else raised, 12)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                 }
                 bubble.addView(label(if (mine) "YOU" else "ROOM MEMBER", 9f, if (mine) accent else muted, true).apply {
                     letterSpacing = .08f
-                    typeface = NexusDesignSystem.Type.technical(this@ListeningRoomActivity)
+                    typeface = NexusDesignSystem.Type.technical(host)
                 })
                 bubble.addView(label(message.body, 13f, foreground))
                 bubble.addView(label(formatTime(message.createdAt), 9f, muted))
-                val row = LinearLayout(this).apply {
+                val row = LinearLayout(host).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = if (mine) Gravity.END else Gravity.START
                 }
@@ -649,11 +610,9 @@ class ListeningRoomActivity : Activity() {
         playbackFailureRow.visibility = View.GONE
         inviteCode = null
         userId = null
-        if (clearPersistedRoom) ActiveRoomSessionStore.clear(this)
+        if (clearPersistedRoom) ActiveRoomSessionStore.clear(host)
         lastChatSignalVersion = 0L
         introPanel.visibility = View.VISIBLE
-        introSpacer.visibility = View.VISIBLE
-        bottomNavigation.visibility = View.VISIBLE
         roomPanel.visibility = View.GONE
         roomActions.visibility = View.VISIBLE
         createButton.visibility = View.VISIBLE
@@ -664,56 +623,6 @@ class ListeningRoomActivity : Activity() {
         status.text = "Exited this room. Its history remains until one hour of inactivity."
     }
 
-    private fun registerBackNavigation() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            val callback = android.window.OnBackInvokedCallback { navigateHome() }
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                callback
-            )
-            backInvokedCallback = callback
-        }
-    }
-
-    private fun buildBottomNavigation(): LinearLayout =
-        NexusUi.bottomNavigation(
-            context = this,
-            selected = NexusUi.NavigationTab.ROOMS,
-            onHome = ::navigateHome,
-            onSearch = ::navigateSearch,
-            onRoom = {},
-            onYou = ::navigateYou
-        )
-
-    private fun navigateYou() {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_OPEN_YOU, true)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        )
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
-    }
-
-    private fun navigateSearch() {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_OPEN_SEARCH, true)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        )
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
-    }
-
-    private fun navigateHome() {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        )
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
-    }
-
     private fun setBusy(busy: Boolean, message: String? = null) {
         createButton.isEnabled = !busy
         joinButton.isEnabled = !busy
@@ -721,9 +630,9 @@ class ListeningRoomActivity : Activity() {
     }
 
     private fun copyCode(code: String) {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipboard = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Nexus room code", code))
-        Toast.makeText(this, "Invite code copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(host, "Invite code copied", Toast.LENGTH_SHORT).show()
     }
 
     private fun parseTimestamp(value: String): Long? = RoomTimestampParser.parse(value)
@@ -734,12 +643,12 @@ class ListeningRoomActivity : Activity() {
     }.getOrDefault("")
 
     private fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
-        TextView(this).apply {
+        TextView(host).apply {
             text = value
             textSize = size
             setTextColor(color)
-            typeface = if (bold) NexusDesignSystem.Type.experimental(this@ListeningRoomActivity)
-                else NexusDesignSystem.Type.interfaceText(this@ListeningRoomActivity)
+            typeface = if (bold) NexusDesignSystem.Type.experimental(host)
+                else NexusDesignSystem.Type.interfaceText(host)
         }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
@@ -752,17 +661,17 @@ class ListeningRoomActivity : Activity() {
         cornerRadius = dp(token).toFloat()
     }
 
-    private fun actionButton(value: String, primary: Boolean) = Button(this).apply {
+    private fun actionButton(value: String, primary: Boolean) = Button(host).apply {
         text = value
         textSize = 12f
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0
         setPadding(dp(12), 0, dp(12), 0)
-        setTextColor(this@ListeningRoomActivity.foreground)
+        setTextColor(this@ListeningRoomScreen.foreground)
         typeface = Typeface.DEFAULT_BOLD
         background = rounded(raised, NexusDesignSystem.Shape.control)
-        typeface = NexusDesignSystem.Type.experimental(this@ListeningRoomActivity)
+        typeface = NexusDesignSystem.Type.experimental(host)
         minHeight = dp(48)
     }
 
@@ -772,18 +681,10 @@ class ListeningRoomActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    @SuppressLint("GestureBackNavigation")
-    @Deprecated("Use the platform back callback on Android 13 and newer.")
-    override fun onBackPressed() {
-        // Back navigates to Home; it must not destroy the active room session.
-        navigateHome()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        isActivityStarted = true
-        jankMonitor?.setEnabled(true)
-        startChatFallbackSync()
+    fun onHostStart() {
+        hostStarted = true
+        isActivityStarted = pageVisible
+        if (isActivityStarted) startChatFallbackSync()
         if (roomId != null) {
             scope.launch {
                 try {
@@ -797,19 +698,31 @@ class ListeningRoomActivity : Activity() {
         }
     }
 
-    override fun onStop() {
+    fun onHostStop() {
+        hostStarted = false
         isActivityStarted = false
-        jankMonitor?.setEnabled(false)
         stopChatFallbackSync()
-        super.onStop()
     }
 
-    override fun onDestroy() {
-        isActivityStarted = false
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            backInvokedCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
-            backInvokedCallback = null
+    fun onPageShown() {
+        pageVisible = true
+        isActivityStarted = hostStarted
+        if (isActivityStarted) {
+            startChatFallbackSync()
+            if (roomId != null) scope.launch { runCatching { refreshMessages() } }
         }
+    }
+
+    fun onPageHidden() {
+        pageVisible = false
+        isActivityStarted = false
+        stopChatFallbackSync()
+    }
+
+    fun onHostDestroy() {
+        isActivityStarted = false
+        hostStarted = false
+        pageVisible = false
         // Do not detach the service-owned room controller here. The room must survive
         // Activity navigation/recreation while PlaybackService remains alive.
         stopChatFallbackSync()
@@ -819,6 +732,5 @@ class ListeningRoomActivity : Activity() {
         playback?.close()
         playback = null
         scope.cancel()
-        super.onDestroy()
     }
 }
