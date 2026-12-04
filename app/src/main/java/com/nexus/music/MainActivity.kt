@@ -67,6 +67,7 @@ import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
+import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
 import com.nexus.music.playback.PlaybackSnapshot
 import com.nexus.music.playback.CachedAudioResolver
@@ -144,6 +145,7 @@ class MainActivity : Activity() {
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomNavigationHost: LinearLayout
     private lateinit var bottomNavigation: NexusUi.BottomNavigation
+    private var roomScreen: ListeningRoomScreen? = null
     private var jankMonitor: DebugJankMonitor? = null
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
@@ -469,6 +471,7 @@ class MainActivity : Activity() {
     }
 
     private fun displayContent(view: View, key: String) {
+        if (activeContentKey == "rooms" && key != "rooms") roomScreen?.onPageHidden()
         if (mainScroll.childCount > 0) {
             when (activeContentKey) {
                 "home" -> homeScrollPosition = mainScroll.scrollY
@@ -478,6 +481,7 @@ class MainActivity : Activity() {
         activeContentKey = key
         mainScroll.removeAllViews()
         mainScroll.addView(view)
+        if (key == "rooms") roomScreen?.onPageShown()
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
             "search" -> searchScrollPosition
@@ -614,12 +618,9 @@ class MainActivity : Activity() {
 
     private fun openRoomPage() {
         youRenderGeneration++
-        startActivity(
-            Intent(this, com.nexus.music.rooms.ListeningRoomActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        )
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
+        displayContent(screen, "rooms")
+        renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
     }
 
     /**
@@ -2036,6 +2037,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         isActivityStarted = true
+        roomScreen?.onHostStart()
         NexusPerformance.setForeground(true)
         jankMonitor?.setEnabled(true)
         if (::updateStatusText.isInitialized) checkForUpdates()
@@ -2043,6 +2045,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        roomScreen?.onHostStop()
         isActivityStarted = false
         NexusPerformance.setForeground(false)
         jankMonitor?.setEnabled(false)
@@ -2051,6 +2054,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        roomScreen?.onHostDestroy()
+        roomScreen = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backInvokedCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
             backInvokedCallback = null
