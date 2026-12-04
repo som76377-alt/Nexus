@@ -296,7 +296,7 @@ class ListeningRoomActivity : Activity() {
         // follows the IME; the chat remains scrollable behind it.
         ViewCompat.setOnApplyWindowInsetsListener(screenRoot) { _, insets ->
             val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            content.setPadding(systemInsets.left, systemInsets.top + dp(24), systemInsets.right, 0)
+            content.setPadding(systemInsets.left, systemInsets.top + dp(24), systemInsets.right, systemInsets.bottom + dp(64))
             val dockParams = dockHost.layoutParams as FrameLayout.LayoutParams
             dockParams.bottomMargin = systemInsets.bottom + dp(10)
             dockHost.layoutParams = dockParams
