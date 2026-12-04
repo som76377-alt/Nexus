@@ -256,7 +256,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, 0)
         addView(content, FrameLayout.LayoutParams(-1, -1))
         playback = PlaybackConnection(
-            context = this,
+            context = host,
             onReady = { restoreActiveRoomIfPresent() },
             onStateChanged = { },
             onError = { message ->
@@ -288,7 +288,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         // Prefer the live service session, but fall back to the stored room UUID when
         // Android stopped the paused service or process while the Activity was absent.
         val activeRoomId = PlaybackService.currentRoomController()?.state?.value?.roomId
-            ?: ActiveRoomSessionStore.read(this)
+            ?: ActiveRoomSessionStore.read(host)
             ?: return
         restoreRoomAttempted = true
         scope.launch {
@@ -632,7 +632,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun copyCode(code: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Nexus room code", code))
-        Toast.makeText(this, "Invite code copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(host, "Invite code copied", Toast.LENGTH_SHORT).show()
     }
 
     private fun parseTimestamp(value: String): Long? = RoomTimestampParser.parse(value)
@@ -671,7 +671,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         setTextColor(this@ListeningRoomScreen.foreground)
         typeface = Typeface.DEFAULT_BOLD
         background = rounded(raised, NexusDesignSystem.Shape.control)
-        typeface = NexusDesignSystem.Type.experimental(this@ListeningRoomScreen)
+        typeface = NexusDesignSystem.Type.experimental(host)
         minHeight = dp(48)
     }
 
