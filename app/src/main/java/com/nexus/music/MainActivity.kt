@@ -358,11 +358,9 @@ class MainActivity : Activity() {
         bottomNavigation = buildBottomNavigation()
         bottomNavigationHost.addView(
             bottomNavigation,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight)).apply {
-                leftMargin = dp(20)
-                rightMargin = dp(20)
-            }
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
         )
+        bottomNavigationHost.post { updateAdaptiveNavigationBounds() }
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
         root.addView(
             bottomNavigationHost,
@@ -414,6 +412,43 @@ class MainActivity : Activity() {
             )
             backInvokedCallback = callback
         }
+    }
+
+    /**
+     * Keep the dock's design-token height and icon/touch geometry stable in dp.
+     * Adapt only its available width: centered, capped on large windows, and inset-aware.
+     */
+    private fun updateAdaptiveNavigationBounds(
+        safeLeft: Int = 0,
+        safeRight: Int = 0
+    ) {
+        if (!::bottomNavigationHost.isInitialized || !::bottomNavigation.isInitialized) return
+        val usableWidth = (rootContainer.width - safeLeft - safeRight).coerceAtLeast(0)
+        if (usableWidth == 0) {
+            bottomNavigationHost.post { updateAdaptiveNavigationBounds(safeLeft, safeRight) }
+            return
+        }
+        val sideInset = dp(16)
+        val maxDockWidth = dp(320)
+        val dockWidth = (usableWidth - sideInset * 2).coerceAtLeast(dp(240))
+            .coerceAtMost(maxDockWidth)
+            .coerceAtMost(usableWidth)
+        val hostParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
+            ?: return
+        hostParams.width = usableWidth
+        hostParams.height = dp(NexusUi.Spacing.navigationHeight)
+        hostParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        hostParams.leftMargin = safeLeft
+        hostParams.rightMargin = safeRight
+        bottomNavigationHost.layoutParams = hostParams
+        val dockParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
+            ?: return
+        dockParams.width = dockWidth
+        dockParams.height = dp(NexusUi.Spacing.navigationHeight)
+        dockParams.gravity = Gravity.CENTER
+        dockParams.leftMargin = 0
+        dockParams.rightMargin = 0
+        bottomNavigation.layoutParams = dockParams
     }
 
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
@@ -654,6 +689,7 @@ class MainActivity : Activity() {
                     dockParams.bottomMargin = safeInsets.bottom + dp(6)
                     bottomNavigationHost.layoutParams = dockParams
                 }
+                updateAdaptiveNavigationBounds(safeInsets.left, safeInsets.right)
             } else {
                 view.setPadding(
                     insets.systemWindowInsetLeft,
@@ -672,6 +708,7 @@ class MainActivity : Activity() {
                     dockParams.bottomMargin = insets.systemWindowInsetBottom + dp(6)
                     bottomNavigationHost.layoutParams = dockParams
                 }
+                updateAdaptiveNavigationBounds(insets.systemWindowInsetLeft, insets.systemWindowInsetRight)
             }
             insets
         }
