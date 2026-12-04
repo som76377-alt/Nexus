@@ -13,6 +13,7 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -45,7 +46,7 @@ object NexusUi {
         const val screenHorizontal = 20
         const val screenVertical = 24
         const val controlHeight = 48
-        const val navigationHeight = 46
+        const val navigationHeight = 56
         const val miniPlayerArtwork = 48
     }
 
@@ -204,7 +205,8 @@ object NexusUi {
                         } else {
                             selectedDestination = destination
                             syncIconStates()
-                            positionSelectedSurface(animate = true, onAnimationEnd = navigate)
+                            positionSelectedSurface(animate = true)
+                            navigate()
                         }
                     }
                 }
@@ -261,8 +263,8 @@ object NexusUi {
             if (animate && selectedSurface.isLaidOut) {
                 val animator = selectedSurface.animate()
                     .translationX(targetX)
-                    .setDuration(420L)
-                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .setDuration(340L)
+                    .setInterpolator(PathInterpolator(0.16f, 1f, 0.3f, 1f))
                 if (onAnimationEnd != null) {
                     animator.withEndAction { onAnimationEnd() }
                 }
