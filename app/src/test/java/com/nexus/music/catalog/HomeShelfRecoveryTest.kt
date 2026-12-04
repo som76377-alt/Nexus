@@ -20,6 +20,17 @@ import org.junit.Test
 import kotlin.random.Random
 
 class HomeShelfRecoveryTest {
+    @Test
+    fun progressiveHomeRowsAreAcceptedIndividuallyAndOnlyOnce() {
+        val state = HomeDiscoveryRenderState()
+        state.beginGeneration(11L)
+
+        assertEquals(listOf("row-1"), state.acceptPage(11L, listOf("row-1")))
+        assertEquals(listOf("row-2"), state.acceptPage(11L, listOf("row-2", "row-2")))
+        assertTrue(state.acceptPage(11L, listOf("row-1")).isEmpty())
+        assertTrue(state.acceptPage(10L, listOf("late-row")).isEmpty())
+    }
+
     @Test fun rerollPrefersUnseenTracksBeforeRepeatingHistory() {
         val pool = (1..18).map(::track)
         val history = pool.take(10).map { it.url }
