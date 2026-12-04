@@ -40,9 +40,9 @@ import java.util.Locale
 /**
  * In-app prototype for private two-person listening rooms.
  *
- * Chat presentation stays in this Activity. Playback synchronization is owned by PlaybackService,
+ * Chat presentation is embedded in MainActivity as a regular page. Playback synchronization is owned by PlaybackService,
  * which observes the MediaSession's one ExoPlayer and reconciles the authoritative room snapshot.
- * This Activity only observes room state and refreshes the room's chat history.
+ * This view observes room state and refreshes the room's chat history.
  */
 class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -78,6 +78,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var lastChatSignalVersion = 0L
     private var isActivityStarted = false
     private var hostStarted = false
+    private var pageVisible = false
 
     private val background = NexusDesignSystem.Palette.archiveIvory
     private val surface = NexusDesignSystem.Palette.sleeveWhite
@@ -87,6 +88,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val muted = NexusDesignSystem.Palette.muted
 
     init {
+        minimumHeight = host.resources.displayMetrics.heightPixels - dp(220)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = MaterialSurface.background(
@@ -681,8 +683,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     fun onHostStart() {
         hostStarted = true
-        isActivityStarted = true
-        startChatFallbackSync()
+        isActivityStarted = pageVisible
+        if (isActivityStarted) startChatFallbackSync()
         if (roomId != null) {
             scope.launch {
                 try {
@@ -703,6 +705,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     }
 
     fun onPageShown() {
+        pageVisible = true
         isActivityStarted = hostStarted
         if (isActivityStarted) {
             startChatFallbackSync()
@@ -711,6 +714,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     }
 
     fun onPageHidden() {
+        pageVisible = false
         isActivityStarted = false
         stopChatFallbackSync()
     }
@@ -718,6 +722,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     fun onHostDestroy() {
         isActivityStarted = false
         hostStarted = false
+        pageVisible = false
         // Do not detach the service-owned room controller here. The room must survive
         // Activity navigation/recreation while PlaybackService remains alive.
         stopChatFallbackSync()
