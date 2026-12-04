@@ -1209,7 +1209,7 @@ class MainActivity : Activity() {
         val trace = NexusPerformance.begin(
             "home_discovery_page",
             isActivityStarted,
-            "generation=$generation page_size=\${page.size} initial=$initialPage"
+            "generation=$generation page_size=${page.size} initial=$initialPage"
         )
         recommendationsJob = activityScope.launch {
             var discoveryTimedOut = false
@@ -1349,7 +1349,7 @@ class MainActivity : Activity() {
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d(
                         "NexusPerformance",
-                        "home_discovery_page_ms=\${SystemClock.elapsedRealtime() - startedAt} fetched=\${page.size} timed_out=$discoveryTimedOut"
+                        "home_discovery_page_ms=${SystemClock.elapsedRealtime() - startedAt} fetched=${page.size} timed_out=$discoveryTimedOut"
                     )
                 }
             } catch (error: CancellationException) {
@@ -1404,10 +1404,11 @@ class MainActivity : Activity() {
         homeRerollButton = null
         homeLoadingView = null
         addRecommendationHeader()
-        homeLoadingView = text("Finding music…", 12f, secondaryText).apply {
+        val loadingView = text("Finding music…", 12f, secondaryText).apply {
             setPadding(0, dp(8), 0, dp(12))
         }
-        homeShelvesContainer.addView(homeLoadingView, verticalParams(8))
+        homeLoadingView = loadingView
+        homeShelvesContainer.addView(loadingView, verticalParams(8))
     }
 
     private fun renderDiscoveryResults(
