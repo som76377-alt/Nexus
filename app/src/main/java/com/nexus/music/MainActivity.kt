@@ -648,7 +648,13 @@ class MainActivity : Activity() {
                     safeInsets.left,
                     safeInsets.top,
                     safeInsets.right,
-                    safeInsets.bottom
+                    0
+                )
+                mainScroll.setPadding(
+                    mainScroll.paddingLeft,
+                    mainScroll.paddingTop,
+                    mainScroll.paddingRight,
+                    safeInsets.bottom + dp(70)
                 )
                 val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
                 if (dockParams != null) {
@@ -660,7 +666,13 @@ class MainActivity : Activity() {
                     insets.systemWindowInsetLeft,
                     insets.systemWindowInsetTop,
                     insets.systemWindowInsetRight,
-                    insets.systemWindowInsetBottom
+                    0
+                )
+                mainScroll.setPadding(
+                    mainScroll.paddingLeft,
+                    mainScroll.paddingTop,
+                    mainScroll.paddingRight,
+                    insets.systemWindowInsetBottom + dp(70)
                 )
                 val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
                 if (dockParams != null) {

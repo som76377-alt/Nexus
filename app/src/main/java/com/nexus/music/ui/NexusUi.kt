@@ -191,9 +191,7 @@ object NexusUi {
                         }
                     )
                     setOnClickListener {
-                        val changed = selectedDestination != destination
-                        setSelected(destination)
-                        val navigate = {
+                        val navigate: () -> Unit = {
                             when (destination) {
                                 NavigationTab.HOME -> onHome()
                                 NavigationTab.SEARCH -> onSearch()
@@ -201,10 +199,12 @@ object NexusUi {
                                 NavigationTab.YOU -> onYou()
                             }
                         }
-                        if (changed && selectedSurface.isLaidOut) {
-                            selectedSurface.animate().withEndAction { navigate() }.start()
-                        } else {
+                        if (selectedDestination == destination) {
                             navigate()
+                        } else {
+                            selectedDestination = destination
+                            syncIconStates()
+                            positionSelectedSurface(animate = true, onAnimationEnd = navigate)
                         }
                     }
                 }
@@ -241,7 +241,10 @@ object NexusUi {
             }
         }
 
-        private fun positionSelectedSurface(animate: Boolean) {
+        private fun positionSelectedSurface(
+            animate: Boolean,
+            onAnimationEnd: (() -> Unit)? = null
+        ) {
             val availableWidth = width - paddingLeft - paddingRight
             val availableHeight = height - paddingTop - paddingBottom
             if (availableWidth <= 0 || availableHeight <= 0) return
@@ -256,13 +259,17 @@ object NexusUi {
             val targetX = destinations.indexOf(selectedDestination) * slotWidth.toFloat()
             selectedSurface.animate().cancel()
             if (animate && selectedSurface.isLaidOut) {
-                selectedSurface.animate()
+                val animator = selectedSurface.animate()
                     .translationX(targetX)
                     .setDuration(420L)
                     .setInterpolator(DecelerateInterpolator(1.6f))
-                    .start()
+                if (onAnimationEnd != null) {
+                    animator.withEndAction { onAnimationEnd() }
+                }
+                animator.start()
             } else {
                 selectedSurface.translationX = targetX
+                onAnimationEnd?.invoke()
             }
         }
     }
