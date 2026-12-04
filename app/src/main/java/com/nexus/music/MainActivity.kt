@@ -392,18 +392,6 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        when {
-            intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
-            intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false) -> showSearch()
-            intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) ->
-                showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true)
-            else -> showHome()
-        }
-    }
-
     private fun registerBackNavigation() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val callback = android.window.OnBackInvokedCallback {
