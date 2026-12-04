@@ -178,9 +178,7 @@ object NexusUi {
                     setImageDrawable(NavigationGlyphDrawable(context, destination))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     setPadding(0, 0, 0, 0)
-                    minWidth = 0
                     minimumWidth = 0
-                    minHeight = NexusUi.dp(context, 48)
                     minimumHeight = NexusUi.dp(context, 48)
                     isFocusable = true
                     isClickable = true
