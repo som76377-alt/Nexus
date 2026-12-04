@@ -356,7 +356,7 @@ class MainActivity : Activity() {
         bottomNavigation = buildBottomNavigation()
         bottomNavigationHost.addView(
             bottomNavigation,
-            LinearLayout.LayoutParams(dp(244), dp(NexusUi.Spacing.navigationHeight))
+            LinearLayout.LayoutParams(dp(292), dp(NexusUi.Spacing.navigationHeight))
         )
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
         root.addView(
