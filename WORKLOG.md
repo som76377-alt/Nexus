@@ -188,3 +188,7 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Replaced the text-button row with one shared black capsule used by Home, Search, Rooms and You. It has inset spacing, a subtle grey outline, four fine-line destination icons, and a soft white-grey selection capsule that slides between destinations.
 - The main Activity now retains the same navigation view while switching content; the Rooms Activity uses the identical shared component. Navigation destinations and room-session behavior are unchanged.
 - Source baseline: `d84ff2a0ab29ee0962bec9b2ee2e40f89dd44170`; implementation branch: `ui/floating-navigation-capsule`. Exact-head Android CI and visual device inspection: pending.
+
+- Navigation follow-up: reduced the floating island to a centered 244dp × 46dp capsule with finer 1.1dp icon strokes and smaller optical glyphs; the selected surface now eases out over 420ms.
+- The dock is a transparent overlay rather than a reserved opaque bottom row, so Home content can scroll beneath it. Main and Rooms now share the same bottom/system-inset positioning; Rooms reserves safe space for its composer.
+- Fixed cross-Activity tab routing: MainActivity now handles reordered-to-front intents, and destination changes finish the indicator slide before launching another Activity.
