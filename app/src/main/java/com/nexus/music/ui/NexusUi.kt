@@ -423,7 +423,6 @@ object NexusUi {
         }
         val progress = SeekBar(context).apply {
             max = 1000
-            minHeight = dp(context, 10)
             minimumHeight = dp(context, 10)
             background = null
             setPadding(0, 0, 0, 0)
