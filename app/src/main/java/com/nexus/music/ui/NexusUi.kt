@@ -382,7 +382,7 @@ object NexusUi {
         
         onToggleSaved: () -> Unit,
         onSeekStarted: () -> Unit,
-        onSeekChanged: () -> Unit,
+        onSeekChanged: (Int) -> Unit,
         onSeekFinished: (Int) -> Unit
     ): MiniPlayerViews {
         val panel = LinearLayout(context).apply {
@@ -401,14 +401,14 @@ object NexusUi {
             progressTintList = ColorStateList.valueOf(Colors.foreground)
             thumbTintList = ColorStateList.valueOf(Colors.foreground)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) onSeekChanged() }
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) onSeekChanged(value) }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) { onSeekStarted() }
                 override fun onStopTrackingTouch(seekBar: SeekBar?) { onSeekFinished(seekBar?.progress ?: 0) }
             })
         }
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 12)
+            background = rounded(context, Colors.surface, 18)
             clipToOutline = true
             contentDescription = "Now playing artwork"
         }
