@@ -587,10 +587,7 @@ object NexusUi {
         }
         panel.addView(View(context).apply {
             setBackgroundColor(Color.argb(34, 255, 255, 255))
-        }, LinearLayout.LayoutParams(-1, dp(context, 1)).apply {
-            marginTop = dp(context, 1)
-            marginBottom = dp(context, 1)
-        })
+        }, LinearLayout.LayoutParams(-1, dp(context, 3)))
         panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 27)))
 
         // Playlist action remains reachable as the returned view for existing callers,
