@@ -743,10 +743,11 @@ class MainActivity : Activity() {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
+                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
                 safeLeft = safeInsets.left
                 safeTop = safeInsets.top
                 safeRight = safeInsets.right
-                safeBottom = safeInsets.bottom
+                safeBottom = BottomLayoutGeometry.bottomInset(safeInsets.bottom, imeBottom)
             } else {
                 safeLeft = insets.systemWindowInsetLeft
                 safeTop = insets.systemWindowInsetTop

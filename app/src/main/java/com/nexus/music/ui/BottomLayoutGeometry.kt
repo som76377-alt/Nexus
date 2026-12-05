@@ -21,6 +21,9 @@ internal object BottomLayoutGeometry {
             .coerceAtMost(maxDockWidthPx.coerceAtLeast(0))
     }
 
+    fun bottomInset(systemBarsBottomPx: Int, imeBottomPx: Int): Int =
+        maxOf(systemBarsBottomPx.coerceAtLeast(0), imeBottomPx.coerceAtLeast(0))
+
     fun contentBottomPadding(
         controlsHeightPx: Int,
         bottomMarginPx: Int,

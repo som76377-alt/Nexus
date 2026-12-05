@@ -18,6 +18,13 @@ class BottomLayoutGeometryTest {
     }
 
     @Test
+    fun bottomInsetMovesControlsAboveTheKeyboardWithoutLosingSystemBarClearance() {
+        assertEquals(24, BottomLayoutGeometry.bottomInset(24, 0))
+        assertEquals(320, BottomLayoutGeometry.bottomInset(24, 320))
+        assertEquals(48, BottomLayoutGeometry.bottomInset(48, 32))
+    }
+
+    @Test
     fun dockWidthUsesSafeWindowAndSideInsets() {
         assertEquals(936, BottomLayoutGeometry.dockWidth(1080, 24, 24, 48, 960))
     }
