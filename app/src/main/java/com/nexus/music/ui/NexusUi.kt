@@ -48,6 +48,9 @@ object NexusUi {
         const val controlHeight = 48
         const val navigationHeight = 56
         const val miniPlayerArtwork = 48
+        const val bottomControlsGap = 10
+        const val bottomControlsEdgeInset = 6
+        const val bottomContentClearance = 16
     }
 
     enum class NavigationTab { HOME, SEARCH, ROOMS, YOU }
@@ -58,7 +61,11 @@ object NexusUi {
         val artwork: ImageView,
         val title: TextView,
         val subtitle: TextView,
-        val playPause: ImageButton
+        val playPause: ImageButton,
+        val rewind: ImageButton,
+        val save: ImageButton,
+        val elapsed: TextView,
+        val duration: TextView
     )
 
     fun dp(context: Context, value: Int): Int =
@@ -372,76 +379,110 @@ object NexusUi {
     fun miniPlayer(
         context: Context,
         onTogglePlayback: () -> Unit,
+        onRewindTen: () -> Unit,
+        onToggleSaved: () -> Unit,
         onSeekStarted: () -> Unit,
         onSeekChanged: () -> Unit,
         onSeekFinished: (Int) -> Unit
     ): MiniPlayerViews {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = MaterialSurface.background(context, MaterialSurface.Role.LARGE_SURFACE)
-            setPadding(dp(context, 14), dp(context, 5), dp(context, 14), dp(context, 12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(context, 26).toFloat()
+                setColor(Color.rgb(6, 7, 8))
+                setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
+            }
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            clipToOutline = true
         }
         val progress = SeekBar(context).apply {
             max = 1000
-            progressTintList = android.content.res.ColorStateList.valueOf(Colors.muted)
-            thumbTintList = android.content.res.ColorStateList.valueOf(Colors.muted)
+            progressTintList = ColorStateList.valueOf(Colors.foreground)
+            thumbTintList = ColorStateList.valueOf(Colors.foreground)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (fromUser) onSeekChanged()
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                    onSeekStarted()
-                }
-
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    onSeekFinished(seekBar?.progress ?: 0)
-                }
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) onSeekChanged() }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) { onSeekStarted() }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { onSeekFinished(seekBar?.progress ?: 0) }
             })
-        }
-        panel.addView(progress, LinearLayout.LayoutParams(-1, dp(context, Spacing.controlHeight)))
-
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
         }
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 10)
+            background = rounded(context, Colors.surface, 12)
+            clipToOutline = true
             contentDescription = "Now playing artwork"
         }
-        row.addView(
-            artwork,
-            LinearLayout.LayoutParams(
-                dp(context, Spacing.miniPlayerArtwork),
-                dp(context, Spacing.miniPlayerArtwork)
-            )
-        )
-
-        val labels = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 12), 0, dp(context, 8), 0)
+        val title = text(context, "Nothing playing", 13f, Colors.foreground, bold = true, maxLines = 2).apply {
+            ellipsize = TextUtils.TruncateAt.END
         }
-        val title = text(context, "Nothing playing", 14f, Colors.foreground, bold = true, maxLines = 1)
-        val subtitle = text(context, "Nothing playing", 12f, Colors.muted, maxLines = 1)
-        labels.addView(title)
-        labels.addView(subtitle.apply { setPadding(0, dp(context, 4), 0, 0) })
-        row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val playPause = ImageButton(context).apply {
-            contentDescription = "Play"
+        val subtitle = text(context, "", 1f, Colors.muted, maxLines = 1).apply { visibility = View.GONE }
+        val elapsed = text(context, "0:00", 10f, Colors.muted, maxLines = 1)
+        val duration = text(context, "0:00", 10f, Colors.muted, maxLines = 1)
+        val seekColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        seekColumn.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 28)))
+        val times = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        times.addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
+        times.addView(duration)
+        seekColumn.addView(times)
+        val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(artwork, LinearLayout.LayoutParams(dp(context, 62), dp(context, 62)))
+        top.addView(seekColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(context, 12) })
+        panel.addView(top)
+        val bottom = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 8), 0, 0)
+        }
+        val titleColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        titleColumn.addView(title)
+        bottom.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(context, 8) })
+        fun controlButton(description: String, drawable: Drawable, click: () -> Unit, size: Int = 42): ImageButton =
+            ImageButton(context).apply {
+                contentDescription = description
+                background = RippleDrawable(ColorStateList.valueOf(Color.argb(35,255,255,255)), rounded(context, Color.TRANSPARENT, 20), null)
+                setImageDrawable(drawable); setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+                setOnClickListener { click() }
+                layoutParams = LinearLayout.LayoutParams(dp(context,size), dp(context,size))
+            }
+        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 40)
+        val playPause = controlButton("Play", PlaybackGlyphDrawable(context, false), onTogglePlayback, 46).apply {
             isEnabled = false
-            background = rounded(context, Colors.raised, NexusDesignSystem.Shape.control)
-            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
-            setImageDrawable(PlaybackGlyphDrawable(context, playing = false))
-            setOnClickListener { onTogglePlayback() }
+            background = rounded(context, Colors.raised, 23)
         }
-        row.addView(
-            playPause,
-            LinearLayout.LayoutParams(dp(context, 52), dp(context, Spacing.controlHeight))
+        val save = controlButton("Save track", SimpleGlyphDrawable(context, "bookmark-outline"), onToggleSaved, 40)
+        bottom.addView(rewind)
+        bottom.addView(playPause, LinearLayout.LayoutParams(dp(context,46),dp(context,46)).apply { leftMargin=dp(context,5); rightMargin=dp(context,5) })
+        bottom.addView(save)
+        panel.addView(bottom)
+        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, rewind, save, elapsed, duration)
+    }
+
+    fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
+        button.contentDescription = if (saved) "Remove from saved tracks" else "Save track"
+        button.setImageDrawable(SimpleGlyphDrawable(context, if (saved) "bookmark-filled" else "bookmark-outline"))
+        button.background = if (saved) rounded(context, Color.WHITE, 20) else RippleDrawable(
+            ColorStateList.valueOf(Color.argb(35,255,255,255)), rounded(context, Color.TRANSPARENT,20), null
         )
-        panel.addView(row)
-        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause)
+    }
+
+    private class SimpleGlyphDrawable(context: Context, private val glyph: String) : Drawable() {
+        private val density = context.resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (glyph=="bookmark-filled") Color.BLACK else Colors.foreground; style=Paint.Style.STROKE; strokeWidth=2f*density; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
+        override fun draw(canvas: Canvas) {
+            val b=bounds; val w=b.width().toFloat(); val h=b.height().toFloat(); val x=b.left+w*.28f; val y=b.top+h*.2f; val r=Path()
+            if(glyph=="rewind") {
+                r.moveTo(b.left+w*.18f,b.top+h*.5f); r.lineTo(b.left+w*.48f,b.top+h*.22f); r.lineTo(b.left+w*.48f,b.top+h*.78f); r.close()
+                canvas.drawPath(r,paint); r.reset(); r.moveTo(b.left+w*.48f,b.top+h*.5f); r.lineTo(b.left+w*.78f,b.top+h*.22f); r.lineTo(b.left+w*.78f,b.top+h*.78f); r.close(); canvas.drawPath(r,paint)
+            } else {
+                r.moveTo(x,y); r.lineTo(b.left+w*.72f,y); r.lineTo(b.left+w*.72f,b.top+h*.82f); r.lineTo(b.left+w*.5f,b.top+h*.67f); r.lineTo(b.left+w*.28f,b.top+h*.82f); r.lineTo(x,y); r.close()
+                if(glyph=="bookmark-filled") { paint.style=Paint.Style.FILL; canvas.drawPath(r,paint); paint.style=Paint.Style.STROKE } else canvas.drawPath(r,paint)
+            }
+        }
+        override fun setAlpha(alpha:Int){paint.alpha=alpha}
+        override fun setColorFilter(colorFilter:android.graphics.ColorFilter?){paint.colorFilter=colorFilter}
+        @Deprecated("Deprecated in Android graphics API") override fun getOpacity():Int=PixelFormat.TRANSLUCENT
+        override fun getIntrinsicWidth():Int=(24*density).toInt()
+        override fun getIntrinsicHeight():Int=(24*density).toInt()
     }
 
     fun setPlaying(context: Context, button: ImageButton, playing: Boolean) {
@@ -461,22 +502,22 @@ object NexusUi {
         }
 
         override fun draw(canvas: Canvas) {
-            val bounds = bounds
             val width = bounds.width().toFloat()
             val height = bounds.height().toFloat()
-            val size = minOf(width, height) * 0.58f
+            val size = minOf(width, height) * 0.52f
             val left = bounds.left + (width - size) / 2f
             val top = bounds.top + (height - size) / 2f
             if (playing) {
-                val barWidth = size * 0.28f
-                val gap = size * 0.18f
-                canvas.drawRect(left, top, left + barWidth, top + size, paint)
-                canvas.drawRect(left + barWidth + gap, top, left + size, top + size, paint)
+                val barWidth = size * 0.24f
+                val gap = size * 0.22f
+                val radius = barWidth * 0.22f
+                canvas.drawRoundRect(left, top, left + barWidth, top + size, radius, radius, paint)
+                canvas.drawRoundRect(left + barWidth + gap, top, left + barWidth * 2 + gap, top + size, radius, radius, paint)
             } else {
                 val path = Path().apply {
-                    moveTo(left, top)
-                    lineTo(left + size, top + size / 2f)
-                    lineTo(left, top + size)
+                    moveTo(left + size * 0.12f, top + size * 0.04f)
+                    lineTo(left + size * 0.92f, top + size * 0.50f)
+                    lineTo(left + size * 0.12f, top + size * 0.96f)
                     close()
                 }
                 canvas.drawPath(path, paint)
@@ -496,5 +537,4 @@ object NexusUi {
 
         override fun getIntrinsicWidth(): Int = (24 * density).toInt()
         override fun getIntrinsicHeight(): Int = (24 * density).toInt()
-    }
-}
+    }}

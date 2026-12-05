@@ -192,3 +192,10 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Navigation follow-up: reduced the floating island to a centered 244dp × 46dp capsule with finer 1.1dp icon strokes and smaller optical glyphs; the selected surface now eases out over 420ms.
 - The dock is a transparent overlay rather than a reserved opaque bottom row, so Home content can scroll beneath it. Main and Rooms now share the same bottom/system-inset positioning; Rooms reserves safe space for its composer.
 - Fixed cross-Activity tab routing: MainActivity now handles reordered-to-front intents, and destination changes finish the indicator slide before launching another Activity.
+
+
+## Responsive bottom-controls positioning
+
+| Task | Status | Code commit | CI run | Learning |
+|---|---|---|---|---|
+| Replace independently bottom-anchored mini-player/navigation with a shared measured vertical host; make edge-to-edge and IME insets explicit; derive shared safe width and scroll clearance from measured geometry | DONE (code/CI) | `9a3dfec07d82ae4c071060a56bff42ec266d8e5d` | [Android CI #47475940554](https://github.com/som76377-alt/Nexus/actions/runs/47475940554) — success: lint, unit tests, debug APK assembly and artifact upload | The player and dock are siblings in one bottom-anchored host with a 10dp design-token gap. System-bar/IME bottom clearance is applied once to that host; both controls share a safe-window-derived width; scroll padding follows the measured host height and margin. Added eight geometry regression tests. No SPEC.md, playback, room, provider, or visual component changes. Physical-device visual validation remains UNVERIFIED. |
