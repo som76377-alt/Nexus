@@ -7,10 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
@@ -392,57 +390,35 @@ object NexusUi {
         onSeekChanged: (Int) -> Unit,
         onSeekFinished: (Int) -> Unit
     ): MiniPlayerViews {
-        // Preserve the established outer capsule styling and let only its contents change.
+        // Compact horizontal capsule: artwork and track details on the left, three
+        // reference-style transport glyphs on the right, and one scrub row below.
+        val white = Color.rgb(255, 255, 255)
+        val timeGrey = Color.rgb(164, 167, 171)
+
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, 28).toFloat()
+                cornerRadius = dp(context, 20).toFloat()
                 setColor(Color.rgb(6, 7, 8))
                 setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
             }
-            setPadding(dp(context, 12), dp(context, 1), dp(context, 12), dp(context, 1))
+            setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
             clipToOutline = true
             clipChildren = true
             clipToPadding = true
         }
 
-        val white = Color.rgb(255, 255, 255)
-        val timeGrey = Color.rgb(142, 142, 147)
-        val iconGrey = Color.rgb(179, 179, 179)
-        val inactiveTrack = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 2).toFloat()
-            setColor(Color.argb(38, 255, 255, 255))
-        }
-        val activeTrack = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 2).toFloat()
-            setColor(white)
-        }
         val progress = SeekBar(context).apply {
             max = 1000
-            minimumHeight = dp(context, 10)
             background = null
             setPadding(0, 0, 0, 0)
+            minimumHeight = dp(context, 20)
             splitTrack = false
-            thumbOffset = dp(context, 5)
-            thumb = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(white)
-                setSize(dp(context, 10), dp(context, 10))
-            }
-            progressDrawable = LayerDrawable(
-                arrayOf(
-                    inactiveTrack,
-                    ClipDrawable(activeTrack, Gravity.START, ClipDrawable.HORIZONTAL)
-                )
-            ).apply {
-                setId(0, android.R.id.background)
-                setId(1, android.R.id.progress)
-                setLayerInset(0, 0, dp(context, 3), 0, dp(context, 3))
-                setLayerInset(1, 0, dp(context, 3), 0, dp(context, 3))
-            }
+            progressTintList = ColorStateList.valueOf(white)
+            thumbTintList = ColorStateList.valueOf(white)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(82, 255, 255, 255))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) onSeekChanged(value)
@@ -456,13 +432,12 @@ object NexusUi {
             })
         }
 
-        // A real rounded square cover: generous inset from the capsule corner, never circular.
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Colors.surface)
-                cornerRadius = dp(context, 14).toFloat()
+                cornerRadius = dp(context, 12).toFloat()
             }
             clipToOutline = true
             contentDescription = "Now playing artwork"
@@ -471,7 +446,7 @@ object NexusUi {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Color.rgb(24, 25, 27))
-                cornerRadius = dp(context, 16).toFloat()
+                cornerRadius = dp(context, 14).toFloat()
                 setStroke(dp(context, 1), Color.argb(58, 255, 255, 255))
             }
             setPadding(dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1))
@@ -479,20 +454,19 @@ object NexusUi {
             addView(artwork, FrameLayout.LayoutParams(-1, -1))
         }
 
-        val title = text(context, "Nothing playing", 13.5f, white, bold = true, maxLines = 1).apply {
+        val title = text(context, "Nothing playing", 14f, white, bold = true, maxLines = 1).apply {
             includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
         }
-        val subtitle = text(context, "", 10f, Colors.muted, maxLines = 1).apply {
+        val subtitle = text(context, "", 11f, Colors.muted, maxLines = 1).apply {
             includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
-            visibility = View.VISIBLE
         }
-        val elapsed = text(context, "0:00", 9f, timeGrey, maxLines = 1).apply {
+        val elapsed = text(context, "0:00", 9.5f, timeGrey, maxLines = 1).apply {
             includeFontPadding = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
-        val duration = text(context, "0:00", 9f, timeGrey, maxLines = 1).apply {
+        val duration = text(context, "0:00", 9.5f, timeGrey, maxLines = 1).apply {
             includeFontPadding = false
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
@@ -500,12 +474,11 @@ object NexusUi {
         fun iconButton(
             description: String,
             iconResource: Int,
-            tint: Int,
             click: () -> Unit
         ): ImageButton = ImageButton(context).apply {
             contentDescription = description
             background = RippleDrawable(
-                ColorStateList.valueOf(Color.argb(42, 255, 255, 255)),
+                ColorStateList.valueOf(Color.argb(38, 255, 255, 255)),
                 GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.TRANSPARENT)
@@ -513,50 +486,52 @@ object NexusUi {
                 null
             )
             setImageResource(iconResource)
-            imageTintList = ColorStateList.valueOf(tint)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(context, 5), dp(context, 5), dp(context, 5), dp(context, 5))
-            minimumWidth = dp(context, 32)
-            minimumHeight = dp(context, 32)
+            imageTintList = ColorStateList.valueOf(white)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(0, 0, 0, 0)
+            minimumWidth = dp(context, 48)
+            minimumHeight = dp(context, 48)
             setOnClickListener { click() }
-            layoutParams = LinearLayout.LayoutParams(dp(context, 32), dp(context, 32))
+            layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
         }
 
         val playlist = iconButton(
             "Add current track to playlist",
             R.drawable.ic_mini_playlist_add_24,
-            iconGrey,
             onAddToPlaylist
         )
 
-        // Compact landscape layout matching the hand sketch: cover at left, metadata,
-        // three large seek/play targets at right, and one full-width scrub row beneath.
         val trackInfo = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             addView(title, LinearLayout.LayoutParams(-1, dp(context, 20)))
             addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 16)))
         }
-        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_replay_10_24, white) { onRewindTen() }
-        val playPause = iconButton("Play", R.drawable.ic_mini_play_arrow_24, Color.rgb(18, 18, 18)) {
+
+        // These are the solid media transport shapes from the Android notification reference.
+        // Their actions remain the requested ±10-second seeks, not track changes.
+        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_skip_previous_24) {
+            onRewindTen()
+        }
+        val playPause = iconButton("Play", R.drawable.ic_mini_play_arrow_24) {
             onTogglePlayback()
         }.apply {
             isEnabled = false
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(white)
-            }
-            setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7))
         }
-        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_forward_10_24, white) { onForwardTen() }
+        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_skip_next_24) {
+            onForwardTen()
+        }
+
         val playbackActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(rewind, LinearLayout.LayoutParams(dp(context, 40), dp(context, 44)))
-            addView(playPause, LinearLayout.LayoutParams(dp(context, 40), dp(context, 44)).apply {
-                marginStart = dp(context, 3); marginEnd = dp(context, 3)
+            addView(rewind, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
+                marginEnd = dp(context, 6)
             })
-            addView(forward, LinearLayout.LayoutParams(dp(context, 40), dp(context, 44)))
+            addView(playPause, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
+                marginEnd = dp(context, 6)
+            })
+            addView(forward, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)))
         }
 
         val topRow = LinearLayout(context).apply {
@@ -565,39 +540,37 @@ object NexusUi {
             clipChildren = false
             clipToPadding = false
             addView(artworkFrame, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)))
-            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 46), 1f).apply {
-                marginStart = dp(context, 9)
-                marginEnd = dp(context, 5)
+            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 44), 1f).apply {
+                marginStart = dp(context, 8)
+                marginEnd = dp(context, 4)
             })
-            addView(playbackActions, LinearLayout.LayoutParams(-2, dp(context, 46)))
+            addView(playbackActions, LinearLayout.LayoutParams(-2, dp(context, 48)))
         }
-        panel.addView(topRow, LinearLayout.LayoutParams(-1, dp(context, 49)))
+        panel.addView(topRow, LinearLayout.LayoutParams(-1, dp(context, 56)))
 
-        val timeRow = LinearLayout(context).apply {
+        // One continuous scrub line with elapsed and total time at its ends, as in the sketch.
+        val seekRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(elapsed, LinearLayout.LayoutParams(0, dp(context, 13), 1f))
-            addView(duration, LinearLayout.LayoutParams(-2, dp(context, 13)))
+            addView(elapsed, LinearLayout.LayoutParams(dp(context, 38), dp(context, 28)))
+            addView(progress, LinearLayout.LayoutParams(0, dp(context, 28), 1f).apply {
+                marginStart = dp(context, 4)
+                marginEnd = dp(context, 4)
+            })
+            addView(duration, LinearLayout.LayoutParams(dp(context, 42), dp(context, 28)))
         }
-        val seekRow = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(progress, LinearLayout.LayoutParams(-1, dp(context, 13)))
-            addView(timeRow, LinearLayout.LayoutParams(-1, dp(context, 13)))
-        }
-        panel.addView(View(context).apply {
-            setBackgroundColor(Color.argb(34, 255, 255, 255))
-        }, LinearLayout.LayoutParams(-1, dp(context, 3)))
-        panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 27)))
+        panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 28)).apply {
+            topMargin = dp(context, 4)
+        })
 
-        // Playlist action remains reachable as the returned view for existing callers,
-        // but is not squeezed into the hand-drawn compact control strip.
-
+        // The playlist view remains available to existing Activity state, but intentionally
+        // stays out of this three-control sketch-matched capsule.
         return MiniPlayerViews(
             panel, progress, artwork, title, subtitle, playPause,
             rewind, forward, playlist, elapsed, duration
         )
     }
+
     fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
         button.contentDescription = if (saved) "Remove from saved tracks" else "Save track"
         button.setImageDrawable(SimpleGlyphDrawable(context, if (saved) "bookmark-filled" else "bookmark-outline"))
