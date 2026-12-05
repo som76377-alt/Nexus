@@ -62,7 +62,8 @@ object NexusUi {
         val title: TextView,
         val subtitle: TextView,
         val playPause: ImageButton,
-        
+        val rewind: ImageButton,
+        val forward: ImageButton,
         val save: ImageButton,
         val elapsed: TextView,
         val duration: TextView
@@ -379,7 +380,8 @@ object NexusUi {
     fun miniPlayer(
         context: Context,
         onTogglePlayback: () -> Unit,
-        
+        onRewindTen: () -> Unit,
+        onForwardTen: () -> Unit,
         onToggleSaved: () -> Unit,
         onSeekStarted: () -> Unit,
         onSeekChanged: (Int) -> Unit,
@@ -448,11 +450,17 @@ object NexusUi {
             isEnabled = false
             background = rounded(context, Colors.raised, 23)
         }
+        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 34)
+        val forward = controlButton("Forward 10 seconds", SimpleGlyphDrawable(context, "forward"), onForwardTen, 34)
+        val transport = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        transport.addView(rewind, LinearLayout.LayoutParams(dp(context,34),dp(context,38)))
+        transport.addView(playPause, LinearLayout.LayoutParams(dp(context,42),dp(context,42)).apply { leftMargin=dp(context,4); rightMargin=dp(context,4) })
+        transport.addView(forward, LinearLayout.LayoutParams(dp(context,34),dp(context,38)))
+        bottom.addView(transport)
         val save = controlButton("Save track", SimpleGlyphDrawable(context, "bookmark-outline"), onToggleSaved, 38)
-        bottom.addView(playPause, LinearLayout.LayoutParams(dp(context,42),dp(context,42)).apply { leftMargin=dp(context,5); rightMargin=dp(context,5) })
-        bottom.addView(save)
+        bottom.addView(save, LinearLayout.LayoutParams(dp(context,38),dp(context,38)).apply { leftMargin=dp(context,6) })
         panel.addView(bottom)
-        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, save, elapsed, duration)
+        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, rewind, forward, save, elapsed, duration)
     }
 
     fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
@@ -468,7 +476,7 @@ object NexusUi {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (glyph=="bookmark-filled") Color.BLACK else Colors.foreground; style=Paint.Style.STROKE; strokeWidth=2f*density; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
         override fun draw(canvas: Canvas) {
             val b=bounds; val w=b.width().toFloat(); val h=b.height().toFloat(); val x=b.left+w*.28f; val y=b.top+h*.2f; val r=Path()
-            if(glyph=="rewind") {
+            if(glyph=="rewind" || glyph=="forward") {
                 r.moveTo(b.left+w*.18f,b.top+h*.5f); r.lineTo(b.left+w*.48f,b.top+h*.22f); r.lineTo(b.left+w*.48f,b.top+h*.78f); r.close()
                 canvas.drawPath(r,paint); r.reset(); r.moveTo(b.left+w*.48f,b.top+h*.5f); r.lineTo(b.left+w*.78f,b.top+h*.22f); r.lineTo(b.left+w*.78f,b.top+h*.78f); r.close(); canvas.drawPath(r,paint)
             } else {
