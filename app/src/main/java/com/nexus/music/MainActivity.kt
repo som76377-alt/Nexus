@@ -347,7 +347,6 @@ class MainActivity : Activity() {
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
-        base.addView(miniPlayerContainer, LinearLayout.LayoutParams(-1, -2))
         bottomNavigationHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -366,6 +365,12 @@ class MainActivity : Activity() {
             bottomNavigationHost,
             FrameLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight), Gravity.BOTTOM).apply {
                 bottomMargin = dp(6)
+            }
+        )
+        root.addView(
+            miniPlayerContainer,
+            FrameLayout.LayoutParams(dp(320), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(6 + NexusUi.Spacing.navigationHeight + 10)
             }
         )
         setContentView(root)
@@ -449,6 +454,16 @@ class MainActivity : Activity() {
         dockParams.leftMargin = 0
         dockParams.rightMargin = 0
         bottomNavigation.layoutParams = dockParams
+        if (::miniPlayerContainer.isInitialized) {
+            (miniPlayerContainer.layoutParams as? FrameLayout.LayoutParams)?.let { playerParams ->
+                playerParams.width = dockWidth
+                playerParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                playerParams.leftMargin = safeLeft
+                playerParams.rightMargin = safeRight
+                playerParams.bottomMargin = dp(6 + NexusUi.Spacing.navigationHeight + 10)
+                miniPlayerContainer.layoutParams = playerParams
+            }
+        }
     }
 
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
