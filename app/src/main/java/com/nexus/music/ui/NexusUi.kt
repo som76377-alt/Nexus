@@ -382,6 +382,8 @@ object NexusUi {
         onTogglePlayback: () -> Unit,
         onRewindTen: () -> Unit,
         onForwardTen: () -> Unit,
+        onPreviousTrack: () -> Unit,
+        onNextTrack: () -> Unit,
         onAddToPlaylist: () -> Unit,
         onSeekStarted: () -> Unit,
         onSeekChanged: (Int) -> Unit,
@@ -406,7 +408,7 @@ object NexusUi {
             progressTintList = ColorStateList.valueOf(Colors.foreground)
             thumbTintList = ColorStateList.valueOf(Colors.foreground)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(75, 255, 255, 255))
-            setPadding(0, 0, 0, 0)
+            setPadding(dp(context, 8), 0, dp(context, 8), 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) onSeekChanged(value)
@@ -417,7 +419,7 @@ object NexusUi {
         }
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 12)
+            background = rounded(context, Colors.surface, 16)
             clipToOutline = true
             contentDescription = "Now playing artwork"
         }
@@ -463,26 +465,31 @@ object NexusUi {
                     null
                 )
                 setImageDrawable(drawable)
-                setPadding(dp(context, 5), dp(context, 5), dp(context, 5), dp(context, 5))
+                setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setOnClickListener { click() }
                 layoutParams = LinearLayout.LayoutParams(dp(context, size), dp(context, size))
             }
-        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 28)
-        val playPause = controlButton("Play", PlaybackGlyphDrawable(context, false), onTogglePlayback, 34).apply {
+        // Lucide-inspired standard transport vectors (ISC license): consistent geometry and stroke.
+        val previous = controlButton("Previous track", LucideTransportDrawable(context, "previous"), onPreviousTrack, 28)
+        val rewind = controlButton("Rewind 10 seconds", LucideTransportDrawable(context, "rewind"), onRewindTen, 28)
+        val playPause = controlButton("Play", LucideTransportDrawable(context, "play"), onTogglePlayback, 34).apply {
             isEnabled = false
             background = rounded(context, Colors.raised, 18)
         }
-        val forward = controlButton("Forward 10 seconds", SimpleGlyphDrawable(context, "forward"), onForwardTen, 28)
+        val forward = controlButton("Forward 10 seconds", LucideTransportDrawable(context, "forward"), onForwardTen, 28)
+        val next = controlButton("Next track", LucideTransportDrawable(context, "next"), onNextTrack, 28)
         val transport = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(rewind, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)))
+            addView(previous, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)))
+            addView(rewind, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)).apply { leftMargin = dp(context, 2) })
             addView(playPause, LinearLayout.LayoutParams(dp(context, 34), dp(context, 30)).apply {
-                leftMargin = dp(context, 5)
-                rightMargin = dp(context, 5)
+                leftMargin = dp(context, 4)
+                rightMargin = dp(context, 4)
             })
-            addView(forward, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)))
+            addView(forward, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)).apply { rightMargin = dp(context, 2) })
+            addView(next, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)))
         }
         val bottom = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(context, 30)).apply {
@@ -492,7 +499,7 @@ object NexusUi {
         bottom.addView(transport, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
         val playlist = controlButton(
             "Add current track to playlist",
-            SimpleGlyphDrawable(context, "playlist-add"),
+            LucideTransportDrawable(context, "playlist"),
             onAddToPlaylist,
             28
         )
@@ -511,6 +518,48 @@ object NexusUi {
         )
     }
 
+    /** Clean 24-grid vector transport glyphs, adapted from Lucide-style symbols. */
+    private class LucideTransportDrawable(context: Context, private var glyph: String) : Drawable() {
+        private val density = context.resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Colors.foreground
+            style = Paint.Style.STROKE
+            strokeWidth = 2.0f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val size = minOf(b.width(), b.height()).toFloat() * .76f
+            val l = b.left + (b.width() - size) / 2f
+            val t = b.top + (b.height() - size) / 2f
+            canvas.save()
+            canvas.translate(l, t)
+            canvas.scale(size / 24f, size / 24f)
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float) = canvas.drawLine(x1,y1,x2,y2,paint)
+            fun triangle(points: Array<Pair<Float,Float>>) {
+                val p=Path().apply { moveTo(points[0].first,points[0].second); lineTo(points[1].first,points[1].second); lineTo(points[2].first,points[2].second); close() }
+                val fill=Paint(paint).apply { style=Paint.Style.FILL }
+                canvas.drawPath(p,fill)
+            }
+            when(glyph) {
+                "play" -> triangle(arrayOf(7f to 4f, 20f to 12f, 7f to 20f))
+                "pause" -> { val p=Paint(paint).apply{style=Paint.Style.FILL}; canvas.drawRoundRect(6f,4f,10f,20f,1f,1f,p); canvas.drawRoundRect(14f,4f,18f,20f,1f,1f,p) }
+                "previous" -> { line(5f,5f,5f,19f); triangle(arrayOf(19f to 5f,9f to 12f,19f to 19f)) }
+                "next" -> { line(19f,5f,19f,19f); triangle(arrayOf(5f to 5f,15f to 12f,5f to 19f)) }
+                "rewind" -> { line(5f,5f,5f,19f); triangle(arrayOf(18f to 5f,8f to 12f,18f to 19f)) }
+                "forward" -> { line(19f,5f,19f,19f); triangle(arrayOf(6f to 5f,16f to 12f,6f to 19f)) }
+                "playlist" -> { line(4f,6f,14f,6f); line(4f,11f,14f,11f); line(4f,16f,10f,16f); line(18f,12f,18f,20f); line(14f,16f,22f,16f) }
+            }
+            canvas.restore()
+        }
+        override fun setAlpha(alpha:Int){paint.alpha=alpha}
+        override fun setColorFilter(colorFilter:android.graphics.ColorFilter?){paint.colorFilter=colorFilter}
+        @Deprecated("Deprecated in Android graphics API") override fun getOpacity():Int=PixelFormat.TRANSLUCENT
+        override fun getIntrinsicWidth():Int=(24*density).toInt()
+        override fun getIntrinsicHeight():Int=(24*density).toInt()
+    }
+
     private class SimpleGlyphDrawable(context: Context, private val glyph: String) : Drawable() {
         private val density = context.resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -526,39 +575,40 @@ object NexusUi {
             val w = b.width().toFloat()
             val h = b.height().toFloat()
             if (glyph == "rewind" || glyph == "forward") {
-                val right = glyph == "forward"
-                val first = Path().apply {
-                    if (right) {
-                        moveTo(b.left + w * .16f, b.top + h * .18f)
-                        lineTo(b.left + w * .49f, b.top + h * .5f)
-                        lineTo(b.left + w * .16f, b.top + h * .82f)
-                    } else {
-                        moveTo(b.left + w * .49f, b.top + h * .18f)
-                        lineTo(b.left + w * .16f, b.top + h * .5f)
-                        lineTo(b.left + w * .49f, b.top + h * .82f)
-                    }
-                    close()
-                }
-                val second = Path().apply {
-                    if (right) {
-                        moveTo(b.left + w * .49f, b.top + h * .18f)
-                        lineTo(b.left + w * .82f, b.top + h * .5f)
-                        lineTo(b.left + w * .49f, b.top + h * .82f)
-                    } else {
-                        moveTo(b.left + w * .82f, b.top + h * .18f)
-                        lineTo(b.left + w * .49f, b.top + h * .5f)
-                        lineTo(b.left + w * .82f, b.top + h * .82f)
-                    }
-                    close()
-                }
-                canvas.drawPath(first, paint)
-                canvas.drawPath(second, paint)
-                val barX = if (right) b.left + w * .9f else b.left + w * .1f
-                canvas.drawLine(barX, b.top + h * .2f, barX, b.top + h * .8f, paint.apply {
+                val forward = glyph == "forward"
+                val cx = b.left + w * .5f
+                val cy = b.top + h * .5f
+                val radius = minOf(w, h) * .39f
+                val arcPaint = Paint(paint).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 2f * density
-                })
-                paint.style = Paint.Style.FILL
+                    strokeWidth = 2.4f * density
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                val arcRect = android.graphics.RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+                canvas.drawArc(arcRect, if (forward) 42f else 138f, if (forward) 278f else -278f, false, arcPaint)
+                val tipX = cx + radius * (if (forward) .72f else -.72f)
+                val tipY = cy - radius * .69f
+                val arrow = Path().apply {
+                    if (forward) {
+                        moveTo(tipX - 1f * density, tipY - 5f * density)
+                        lineTo(tipX + 5f * density, tipY - 1f * density)
+                        lineTo(tipX + 1f * density, tipY + 5f * density)
+                    } else {
+                        moveTo(tipX + 1f * density, tipY - 5f * density)
+                        lineTo(tipX - 5f * density, tipY - 1f * density)
+                        lineTo(tipX - 1f * density, tipY + 5f * density)
+                    }
+                }
+                canvas.drawPath(arrow, arcPaint)
+                val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = paint.color
+                    style = Paint.Style.FILL
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                    textSize = minOf(w, h) * .29f
+                }
+                canvas.drawText("10", cx, cy + numberPaint.textSize * .34f, numberPaint)
             } else if (glyph == "playlist-add") {
                 // Three clean queue lines plus a distinct add mark.
                 val linePaint = Paint(paint).apply {
@@ -588,7 +638,7 @@ object NexusUi {
 
     fun setPlaying(context: Context, button: ImageButton, playing: Boolean) {
         button.contentDescription = if (playing) "Pause" else "Play"
-        button.setImageDrawable(PlaybackGlyphDrawable(context, playing))
+        button.setImageDrawable(LucideTransportDrawable(context, if (playing) "pause" else "play"))
     }
 
     /** Small path-based vector glyph; avoids font-dependent play/pause characters. */
@@ -605,7 +655,7 @@ object NexusUi {
         override fun draw(canvas: Canvas) {
             val width = bounds.width().toFloat()
             val height = bounds.height().toFloat()
-            val size = minOf(width, height) * 0.52f
+            val size = minOf(width, height) * 0.68f
             val left = bounds.left + (width - size) / 2f
             val top = bounds.top + (height - size) / 2f
             if (playing) {

@@ -990,6 +990,8 @@ class MainActivity : Activity() {
             },
             onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
             onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
+            onPreviousTrack = { playbackConnection?.skipToPrevious() },
+            onNextTrack = { playbackConnection?.skipToNext() },
             onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
             onSeekStarted = { isSeeking = true },
             onSeekChanged = { progress ->
