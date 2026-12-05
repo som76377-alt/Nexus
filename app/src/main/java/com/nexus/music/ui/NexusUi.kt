@@ -48,6 +48,9 @@ object NexusUi {
         const val controlHeight = 48
         const val navigationHeight = 56
         const val miniPlayerArtwork = 48
+        const val bottomControlsGap = 10
+        const val bottomControlsEdgeInset = 6
+        const val bottomContentClearance = 16
     }
 
     enum class NavigationTab { HOME, SEARCH, ROOMS, YOU }

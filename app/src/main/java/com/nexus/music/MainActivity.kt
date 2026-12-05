@@ -38,6 +38,7 @@ import com.nexus.music.blend.TasteProfileComputer
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
 import com.nexus.music.ui.NexusUi
+import com.nexus.music.ui.BottomLayoutGeometry
 import com.nexus.music.ui.NowPlayingView
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.SearchPanel
@@ -143,6 +144,7 @@ class MainActivity : Activity() {
     private lateinit var mainScroll: ScrollView
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
+    private lateinit var bottomControlsHost: LinearLayout
     private lateinit var bottomNavigationHost: LinearLayout
     private lateinit var bottomNavigation: NexusUi.BottomNavigation
     private var roomScreen: ListeningRoomScreen? = null
@@ -182,6 +184,8 @@ class MainActivity : Activity() {
     private var playbackSelectionGeneration = 0L
     private var activeContentKey = "home"
     private var navigationBottomInsetPx = 0
+    private var navigationLeftInsetPx = 0
+    private var navigationRightInsetPx = 0
     private var homeScrollPosition = 0
     private var searchScrollPosition = 0
 
@@ -262,7 +266,7 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(190))
+            setPadding(dp(22), dp(28), dp(22), dp(24))
         }
         homeContent = content
 
@@ -360,22 +364,37 @@ class MainActivity : Activity() {
             bottomNavigation,
             LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
         )
-        bottomNavigationHost.post { updateAdaptiveNavigationBounds() }
+        bottomControlsHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            background = null
+        }
+        miniPlayerContainer.layoutParams = LinearLayout.LayoutParams(
+            dp(320),
+            -2
+        ).apply {
+            bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
+        }
+        bottomControlsHost.addView(miniPlayerContainer)
+        bottomControlsHost.addView(
+            bottomNavigationHost,
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
+        )
+        bottomControlsHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateMainScrollBottomPadding()
+        }
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
         root.addView(
-            bottomNavigationHost,
-            FrameLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight), Gravity.BOTTOM).apply {
-                bottomMargin = dp(6)
+            bottomControlsHost,
+            FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(NexusUi.Spacing.bottomControlsEdgeInset)
             }
         )
-        root.addView(
-            miniPlayerContainer,
-            FrameLayout.LayoutParams(dp(320), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                // Navigation host is bottom-anchored with a 6dp inset. Keep
-                // player above its full 56dp capsule plus a deliberate 16dp gap.
-                bottomMargin = navigationBottomInsetPx + dp(6 + NexusUi.Spacing.navigationHeight + 24)
-            }
-        )
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
+        }
         setContentView(root)
         when {
             intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
@@ -423,32 +442,40 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Keep the dock's design-token height and icon/touch geometry stable in dp.
-     * Adapt only its available width: centered, capped on large windows, and inset-aware.
+     * Size both floating controls from the same safe window width.
+     * Their vertical relationship is owned by bottomControlsHost, not separate bottom offsets.
      */
     private fun updateAdaptiveNavigationBounds(
-        safeLeft: Int = 0,
-        safeRight: Int = 0
+        safeLeft: Int = navigationLeftInsetPx,
+        safeRight: Int = navigationRightInsetPx
     ) {
-        if (!::bottomNavigationHost.isInitialized || !::bottomNavigation.isInitialized) return
-        val usableWidth = (rootContainer.width - safeLeft - safeRight).coerceAtLeast(0)
-        if (usableWidth == 0) {
-            bottomNavigationHost.post { updateAdaptiveNavigationBounds(safeLeft, safeRight) }
-            return
-        }
-        val sideInset = dp(16)
-        val maxDockWidth = dp(320)
-        val dockWidth = (usableWidth - sideInset * 2).coerceAtLeast(dp(240))
-            .coerceAtMost(maxDockWidth)
-            .coerceAtMost(usableWidth)
-        val hostParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
+        if (!::bottomControlsHost.isInitialized || !::bottomNavigationHost.isInitialized ||
+            !::bottomNavigation.isInitialized || !::miniPlayerContainer.isInitialized
+        ) return
+        val dockWidth = BottomLayoutGeometry.dockWidth(
+            availableWidthPx = rootContainer.width,
+            safeLeftPx = safeLeft,
+            safeRightPx = safeRight,
+            sideInsetPx = dp(16),
+            maxDockWidthPx = dp(320)
+        )
+        if (rootContainer.width <= 0 || dockWidth <= 0) return
+
+        bottomControlsHost.setPadding(safeLeft, 0, safeRight, 0)
+        val playerParams = miniPlayerContainer.layoutParams as? LinearLayout.LayoutParams
             ?: return
-        hostParams.width = usableWidth
-        hostParams.height = dp(NexusUi.Spacing.navigationHeight)
-        hostParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        hostParams.leftMargin = safeLeft
-        hostParams.rightMargin = safeRight
-        bottomNavigationHost.layoutParams = hostParams
+        playerParams.width = dockWidth
+        playerParams.height = -2
+        playerParams.bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
+        miniPlayerContainer.layoutParams = playerParams
+
+        val navigationHostParams = bottomNavigationHost.layoutParams as? LinearLayout.LayoutParams
+            ?: return
+        navigationHostParams.width = -1
+        navigationHostParams.height = dp(NexusUi.Spacing.navigationHeight)
+        navigationHostParams.gravity = Gravity.CENTER_HORIZONTAL
+        bottomNavigationHost.layoutParams = navigationHostParams
+
         val dockParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
             ?: return
         dockParams.width = dockWidth
@@ -457,15 +484,29 @@ class MainActivity : Activity() {
         dockParams.leftMargin = 0
         dockParams.rightMargin = 0
         bottomNavigation.layoutParams = dockParams
-        if (::miniPlayerContainer.isInitialized) {
-            (miniPlayerContainer.layoutParams as? FrameLayout.LayoutParams)?.let { playerParams ->
-                playerParams.width = dockWidth
-                playerParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                playerParams.leftMargin = 0
-                playerParams.rightMargin = 0
-                playerParams.bottomMargin = navigationBottomInsetPx + dp(6 + NexusUi.Spacing.navigationHeight + 24)
-                miniPlayerContainer.layoutParams = playerParams
-            }
+        updateMainScrollBottomPadding()
+    }
+
+    /**
+     * Keep scrollable content clear of the measured bottom stack and its system-bar offset.
+     * Values are recomputed from the measured host; no fixed player/navigation height estimate.
+     */
+    private fun updateMainScrollBottomPadding() {
+        if (!::mainScroll.isInitialized || !::bottomControlsHost.isInitialized) return
+        val hostParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
+        val bottomMargin = hostParams?.bottomMargin ?: 0
+        val desiredPadding = BottomLayoutGeometry.contentBottomPadding(
+            controlsHeightPx = bottomControlsHost.height,
+            bottomMarginPx = bottomMargin,
+            extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
+        )
+        if (mainScroll.paddingBottom != desiredPadding) {
+            mainScroll.setPadding(
+                mainScroll.paddingLeft,
+                mainScroll.paddingTop,
+                mainScroll.paddingRight,
+                desiredPadding
+            )
         }
     }
 
@@ -686,50 +727,38 @@ class MainActivity : Activity() {
      */
     private fun applySystemBarInsets(root: LinearLayout) {
         root.setOnApplyWindowInsetsListener { view, insets ->
+            val safeLeft: Int
+            val safeTop: Int
+            val safeRight: Int
+            val safeBottom: Int
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                view.setPadding(
-                    safeInsets.left,
-                    safeInsets.top,
-                    safeInsets.right,
-                    0
-                )
-                mainScroll.setPadding(
-                    mainScroll.paddingLeft,
-                    mainScroll.paddingTop,
-                    mainScroll.paddingRight,
-                    safeInsets.bottom + dp(70)
-                )
-                navigationBottomInsetPx = safeInsets.bottom
-                val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
-                if (dockParams != null) {
-                    dockParams.bottomMargin = navigationBottomInsetPx + dp(6)
-                    bottomNavigationHost.layoutParams = dockParams
-                }
-                updateAdaptiveNavigationBounds(safeInsets.left, safeInsets.right)
+                safeLeft = safeInsets.left
+                safeTop = safeInsets.top
+                safeRight = safeInsets.right
+                safeBottom = safeInsets.bottom
             } else {
-                view.setPadding(
-                    insets.systemWindowInsetLeft,
-                    insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight,
-                    0
-                )
-                mainScroll.setPadding(
-                    mainScroll.paddingLeft,
-                    mainScroll.paddingTop,
-                    mainScroll.paddingRight,
-                    insets.systemWindowInsetBottom + dp(70)
-                )
-                navigationBottomInsetPx = insets.systemWindowInsetBottom
-                val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
-                if (dockParams != null) {
-                    dockParams.bottomMargin = navigationBottomInsetPx + dp(6)
-                    bottomNavigationHost.layoutParams = dockParams
-                }
-                updateAdaptiveNavigationBounds(insets.systemWindowInsetLeft, insets.systemWindowInsetRight)
+                safeLeft = insets.systemWindowInsetLeft
+                safeTop = insets.systemWindowInsetTop
+                safeRight = insets.systemWindowInsetRight
+                safeBottom = insets.systemWindowInsetBottom
             }
+            // The content root owns only the top/side safe area. The bottom coordinator
+            // owns the one and only bottom system-bar offset.
+            view.setPadding(safeLeft, safeTop, safeRight, 0)
+            navigationBottomInsetPx = safeBottom
+            navigationLeftInsetPx = safeLeft
+            navigationRightInsetPx = safeRight
+            val controlsParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
+            if (controlsParams != null) {
+                controlsParams.bottomMargin =
+                    navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
+                bottomControlsHost.layoutParams = controlsParams
+            }
+            updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
+            updateMainScrollBottomPadding()
             insets
         }
         root.requestApplyInsets()
