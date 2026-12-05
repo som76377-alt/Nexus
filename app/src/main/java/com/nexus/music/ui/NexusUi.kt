@@ -529,64 +529,15 @@ object NexusUi {
             onAddToPlaylist
         )
 
-        // Track details and scrubbing now live beside the cover, not in a detached row below it.
-        val timeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(elapsed, LinearLayout.LayoutParams(0, dp(context, 11), 1f))
-            addView(duration, LinearLayout.LayoutParams(-2, dp(context, 11)))
-        }
+        // Compact landscape layout matching the hand sketch: cover at left, metadata,
+        // three large seek/play targets at right, and one full-width scrub row beneath.
         val trackInfo = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(title, LinearLayout.LayoutParams(-1, dp(context, 16)))
-            addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 12)))
-            addView(progress, LinearLayout.LayoutParams(-1, dp(context, 10)))
-            addView(timeRow, LinearLayout.LayoutParams(-1, dp(context, 11)))
+            addView(title, LinearLayout.LayoutParams(-1, dp(context, 20)))
+            addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 16)))
         }
-        val trackRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            addView(artworkFrame, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)))
-            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 49), 1f).apply {
-                marginStart = dp(context, 10)
-                marginEnd = dp(context, 8)
-            })
-            // Fine partition keeps the queue action visually separate from track metadata.
-            addView(View(context).apply {
-                setBackgroundColor(Color.argb(42, 255, 255, 255))
-            }, LinearLayout.LayoutParams(dp(context, 1), dp(context, 26)).apply {
-                marginEnd = dp(context, 6)
-            })
-            addView(playlist, LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)))
-        }
-        panel.addView(trackRow, LinearLayout.LayoutParams(-1, dp(context, 51)))
-
-        // A restrained hairline separates track information from playback controls.
-        panel.addView(View(context).apply {
-            setBackgroundColor(Color.argb(34, 255, 255, 255))
-        }, LinearLayout.LayoutParams(-1, dp(context, 1)).apply {
-            marginStart = dp(context, 2)
-            marginEnd = dp(context, 2)
-        })
-
-        // Keep the existing playback buttons, resources, touch targets and callbacks unchanged.
-        val controls = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            clipChildren = false
-            clipToPadding = false
-        }
-        fun addControl(button: ImageButton) {
-            controls.addView(button, LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)))
-        }
-        fun addGap() {
-            controls.addView(View(context), LinearLayout.LayoutParams(dp(context, 24), 1))
-        }
-        val previous = iconButton("Previous track", R.drawable.ic_mini_skip_previous_24, iconGrey) { onPreviousTrack() }
-        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_replay_10_24, white) { onRewindTen() }
+        val rewind = iconButton("Back 19 seconds", R.drawable.ic_mini_replay_10_24, white) { onRewindTen() }
         val playPause = iconButton("Play", R.drawable.ic_mini_play_arrow_24, Color.rgb(18, 18, 18)) {
             onTogglePlayback()
         }.apply {
@@ -595,20 +546,55 @@ object NexusUi {
                 shape = GradientDrawable.OVAL
                 setColor(white)
             }
-            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+            setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7))
         }
-        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_forward_10_24, white) { onForwardTen() }
-        val next = iconButton("Next track", R.drawable.ic_mini_skip_next_24, iconGrey) { onNextTrack() }
-        addControl(previous)
-        addGap()
-        addControl(rewind)
-        addGap()
-        addControl(playPause)
-        addGap()
-        addControl(forward)
-        addGap()
-        addControl(next)
-        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(context, 32)))
+        val forward = iconButton("Forward 19 seconds", R.drawable.ic_mini_forward_10_24, white) { onForwardTen() }
+        val playbackActions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(rewind, LinearLayout.LayoutParams(dp(context, 40), dp(context, 44)))
+            addView(playPause, LinearLayout.LayoutParams(dp(context, 40), dp(context, 44)).apply {
+                marginStart = dp(context, 3); marginEnd = dp(context, 3)
+            })
+            addView(forward, LinearLayout.LayoutParams(dp(context, 40), dp(context, 44)))
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            addView(artworkFrame, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)))
+            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 46), 1f).apply {
+                marginStart = dp(context, 9)
+                marginEnd = dp(context, 5)
+            })
+            addView(playbackActions, LinearLayout.LayoutParams(-2, dp(context, 46)))
+        }
+        panel.addView(topRow, LinearLayout.LayoutParams(-1, dp(context, 49)))
+
+        val timeRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(elapsed, LinearLayout.LayoutParams(0, dp(context, 13), 1f))
+            addView(duration, LinearLayout.LayoutParams(-2, dp(context, 13)))
+        }
+        val seekRow = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(progress, LinearLayout.LayoutParams(-1, dp(context, 13)))
+            addView(timeRow, LinearLayout.LayoutParams(-1, dp(context, 13)))
+        }
+        panel.addView(View(context).apply {
+            setBackgroundColor(Color.argb(34, 255, 255, 255))
+        }, LinearLayout.LayoutParams(-1, dp(context, 1)).apply {
+            marginTop = dp(context, 1)
+            marginBottom = dp(context, 1)
+        })
+        panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 27)))
+
+        // Playlist action remains reachable as the returned view for existing callers,
+        // but is not squeezed into the hand-drawn compact control strip.
 
         return MiniPlayerViews(
             panel, progress, artwork, title, subtitle, playPause,
