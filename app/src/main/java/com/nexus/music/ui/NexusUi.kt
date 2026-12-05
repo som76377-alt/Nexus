@@ -537,7 +537,7 @@ object NexusUi {
             addView(title, LinearLayout.LayoutParams(-1, dp(context, 20)))
             addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 16)))
         }
-        val rewind = iconButton("Back 19 seconds", R.drawable.ic_mini_replay_10_24, white) { onRewindTen() }
+        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_replay_10_24, white) { onRewindTen() }
         val playPause = iconButton("Play", R.drawable.ic_mini_play_arrow_24, Color.rgb(18, 18, 18)) {
             onTogglePlayback()
         }.apply {
@@ -548,7 +548,7 @@ object NexusUi {
             }
             setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7))
         }
-        val forward = iconButton("Forward 19 seconds", R.drawable.ic_mini_forward_10_24, white) { onForwardTen() }
+        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_forward_10_24, white) { onForwardTen() }
         val playbackActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
