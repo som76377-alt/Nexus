@@ -371,6 +371,12 @@ class MainActivity : Activity() {
             miniPlayerContainer,
             FrameLayout.LayoutParams(dp(320), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         )
+        miniPlayerContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            positionMiniPlayerCapsule()
+        }
+        bottomNavigation.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            positionMiniPlayerCapsule()
+        }
         miniPlayerContainer.post { positionMiniPlayerCapsule() }
         bottomNavigation.post { positionMiniPlayerCapsule() }
         setContentView(root)
@@ -476,11 +482,20 @@ class MainActivity : Activity() {
             !::bottomNavigationHost.isInitialized || !::miniPlayerContainer.isInitialized
         ) return
         val playerParams = miniPlayerContainer.layoutParams as? FrameLayout.LayoutParams ?: return
-        val navTop = bottomNavigationHost.top +
-            (bottomNavigationHost.height - bottomNavigation.height) / 2
-        val gap = dp(18)
+        if (miniPlayerContainer.height == 0 || bottomNavigation.height == 0) return
+        val navTop = bottomNavigation.top
+        val navLocation = IntArray(2)
+        val playerLocation = IntArray(2)
+        bottomNavigation.getLocationInWindow(navLocation)
+        miniPlayerContainer.getLocationInWindow(playerLocation)
+        val gap = dp(20)
+        val desiredTopInWindow = navLocation[1] - gap - miniPlayerContainer.height
+        val rootLocation = IntArray(2)
+        rootContainer.getLocationInWindow(rootLocation)
+        val desiredTop = desiredTopInWindow - rootLocation[1]
+        if (playerParams.topMargin == desiredTop && playerParams.gravity == (Gravity.TOP or Gravity.CENTER_HORIZONTAL)) return
         playerParams.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        playerParams.topMargin = (navTop - gap - miniPlayerContainer.height).coerceAtLeast(dp(8))
+        playerParams.topMargin = desiredTop.coerceAtLeast(dp(8))
         miniPlayerContainer.layoutParams = playerParams
     }
 
