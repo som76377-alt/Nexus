@@ -562,7 +562,7 @@ object NexusUi {
             })
             addView(playlist, LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)))
         }
-        panel.addView(trackRow, LinearLayout.LayoutParams(-1, dp(context, 52)))
+        panel.addView(trackRow, LinearLayout.LayoutParams(-1, dp(context, 51)))
 
         // A restrained hairline separates track information from playback controls.
         panel.addView(View(context).apply {
@@ -608,7 +608,7 @@ object NexusUi {
         addControl(forward)
         addGap()
         addControl(next)
-        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(context, 31)))
+        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(context, 32)))
 
         return MiniPlayerViews(
             panel, progress, artwork, title, subtitle, playPause,
