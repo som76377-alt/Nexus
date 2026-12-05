@@ -62,7 +62,7 @@ object NexusUi {
         val title: TextView,
         val subtitle: TextView,
         val playPause: ImageButton,
-        val rewind: ImageButton,
+        
         val save: ImageButton,
         val elapsed: TextView,
         val duration: TextView
@@ -379,7 +379,7 @@ object NexusUi {
     fun miniPlayer(
         context: Context,
         onTogglePlayback: () -> Unit,
-        onRewindTen: () -> Unit,
+        
         onToggleSaved: () -> Unit,
         onSeekStarted: () -> Unit,
         onSeekChanged: () -> Unit,
@@ -393,7 +393,7 @@ object NexusUi {
                 setColor(Color.rgb(6, 7, 8))
                 setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
             }
-            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
             clipToOutline = true
         }
         val progress = SeekBar(context).apply {
@@ -419,19 +419,19 @@ object NexusUi {
         val elapsed = text(context, "0:00", 10f, Colors.muted, maxLines = 1)
         val duration = text(context, "0:00", 10f, Colors.muted, maxLines = 1)
         val seekColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        seekColumn.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 28)))
+        seekColumn.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 24)))
         val times = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         times.addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
         times.addView(duration)
         seekColumn.addView(times)
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(artwork, LinearLayout.LayoutParams(dp(context, 62), dp(context, 62)))
-        top.addView(seekColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(context, 12) })
+        top.addView(artwork, LinearLayout.LayoutParams(dp(context, 54), dp(context, 54)))
+        top.addView(seekColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(context, 10) })
         panel.addView(top)
         val bottom = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(context, 8), 0, 0)
+            setPadding(0, dp(context, 4), 0, 0)
         }
         val titleColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
         titleColumn.addView(title)
@@ -444,17 +444,15 @@ object NexusUi {
                 setOnClickListener { click() }
                 layoutParams = LinearLayout.LayoutParams(dp(context,size), dp(context,size))
             }
-        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 40)
-        val playPause = controlButton("Play", PlaybackGlyphDrawable(context, false), onTogglePlayback, 46).apply {
+        val playPause = controlButton("Play", PlaybackGlyphDrawable(context, false), onTogglePlayback, 42).apply {
             isEnabled = false
             background = rounded(context, Colors.raised, 23)
         }
-        val save = controlButton("Save track", SimpleGlyphDrawable(context, "bookmark-outline"), onToggleSaved, 40)
-        bottom.addView(rewind)
-        bottom.addView(playPause, LinearLayout.LayoutParams(dp(context,46),dp(context,46)).apply { leftMargin=dp(context,5); rightMargin=dp(context,5) })
+        val save = controlButton("Save track", SimpleGlyphDrawable(context, "bookmark-outline"), onToggleSaved, 38)
+        bottom.addView(playPause, LinearLayout.LayoutParams(dp(context,42),dp(context,42)).apply { leftMargin=dp(context,5); rightMargin=dp(context,5) })
         bottom.addView(save)
         panel.addView(bottom)
-        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, rewind, save, elapsed, duration)
+        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, save, elapsed, duration)
     }
 
     fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
