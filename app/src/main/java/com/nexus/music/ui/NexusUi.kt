@@ -403,7 +403,6 @@ object NexusUi {
         }
         val progress = SeekBar(context).apply {
             max = 1000
-            minHeight = dp(context, 14)
             progressTintList = ColorStateList.valueOf(Colors.foreground)
             thumbTintList = ColorStateList.valueOf(Colors.foreground)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(75, 255, 255, 255))
