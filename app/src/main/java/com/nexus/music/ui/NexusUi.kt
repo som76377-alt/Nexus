@@ -469,29 +469,26 @@ object NexusUi {
         private val density = context.resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Colors.foreground
-            style = Paint.Style.STROKE
-            strokeWidth = 1.8f * density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+            style = Paint.Style.FILL
         }
 
         override fun draw(canvas: Canvas) {
-            val bounds = bounds
             val width = bounds.width().toFloat()
             val height = bounds.height().toFloat()
-            val size = minOf(width, height) * 0.58f
+            val size = minOf(width, height) * 0.52f
             val left = bounds.left + (width - size) / 2f
             val top = bounds.top + (height - size) / 2f
             if (playing) {
-                val barWidth = size * 0.22f
-                val gap = size * 0.20f
-                canvas.drawRoundRect(left, top, left + barWidth, top + size, barWidth / 2f, barWidth / 2f, paint)
-                canvas.drawRoundRect(left + barWidth + gap, top, left + size, top + size, barWidth / 2f, barWidth / 2f, paint)
+                val barWidth = size * 0.24f
+                val gap = size * 0.22f
+                val radius = barWidth * 0.22f
+                canvas.drawRoundRect(left, top, left + barWidth, top + size, radius, radius, paint)
+                canvas.drawRoundRect(left + barWidth + gap, top, left + barWidth * 2 + gap, top + size, radius, radius, paint)
             } else {
                 val path = Path().apply {
-                    moveTo(left + size * 0.12f, top + size * 0.06f)
-                    lineTo(left + size * 0.88f, top + size * 0.50f)
-                    lineTo(left + size * 0.12f, top + size * 0.94f)
+                    moveTo(left + size * 0.12f, top + size * 0.04f)
+                    lineTo(left + size * 0.92f, top + size * 0.50f)
+                    lineTo(left + size * 0.12f, top + size * 0.96f)
                     close()
                 }
                 canvas.drawPath(path, paint)
@@ -511,5 +508,4 @@ object NexusUi {
 
         override fun getIntrinsicWidth(): Int = (24 * density).toInt()
         override fun getIntrinsicHeight(): Int = (24 * density).toInt()
-    }
-}
+    }}
