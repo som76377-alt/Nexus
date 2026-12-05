@@ -194,6 +194,22 @@ class PlaybackConnection(
         return true
     }
 
+    fun skipToPrevious(): Boolean {
+        val activeController = controller ?: return false
+        if (!activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)) return false
+        activeController.seekToPreviousMediaItem()
+        publishState()
+        return true
+    }
+
+    fun skipToNext(): Boolean {
+        val activeController = controller ?: return false
+        if (!activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)) return false
+        activeController.seekToNextMediaItem()
+        publishState()
+        return true
+    }
+
     fun snapshot(): PlaybackSnapshot {
         val activeController = controller ?: return PlaybackSnapshot(connected = false)
         val item = activeController.currentMediaItem
