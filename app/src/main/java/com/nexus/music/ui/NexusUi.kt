@@ -392,8 +392,7 @@ object NexusUi {
         onSeekChanged: (Int) -> Unit,
         onSeekFinished: (Int) -> Unit
     ): MiniPlayerViews {
-        // Keep the existing outer card's bounds, corner radius, fill and stroke unchanged.
-        // Three compact internal rows fit the already-fixed 86dp mini-player host.
+        // Preserve the established outer capsule styling and let only its contents change.
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -457,44 +456,46 @@ object NexusUi {
             })
         }
 
+        // A real rounded square cover: generous inset from the capsule corner, never circular.
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Colors.surface)
-                cornerRadius = dp(context, 16).toFloat()
+                cornerRadius = dp(context, 14).toFloat()
             }
             clipToOutline = true
             contentDescription = "Now playing artwork"
         }
-        val title = text(context, "Nothing playing", 14f, white, bold = true, maxLines = 1).apply {
+        val artworkFrame = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Color.rgb(24, 25, 27))
+                cornerRadius = dp(context, 16).toFloat()
+                setStroke(dp(context, 1), Color.argb(58, 255, 255, 255))
+            }
+            setPadding(dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1))
+            clipToOutline = true
+            addView(artwork, FrameLayout.LayoutParams(-1, -1))
+        }
+
+        val title = text(context, "Nothing playing", 13.5f, white, bold = true, maxLines = 1).apply {
             includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
         }
-        val subtitle = text(context, "", 1f, Colors.muted, maxLines = 1).apply {
-            visibility = View.GONE
+        val subtitle = text(context, "", 10f, Colors.muted, maxLines = 1).apply {
+            includeFontPadding = false
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.VISIBLE
         }
-        val elapsed = text(context, "0:00", 10f, timeGrey, maxLines = 1).apply {
+        val elapsed = text(context, "0:00", 9f, timeGrey, maxLines = 1).apply {
             includeFontPadding = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
-        val duration = text(context, "0:00", 10f, timeGrey, maxLines = 1).apply {
+        val duration = text(context, "0:00", 9f, timeGrey, maxLines = 1).apply {
             includeFontPadding = false
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-
-        // Row 1: artwork + single-line title + playlist action.
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            clipToPadding = false
-        }
-        header.addView(artwork, LinearLayout.LayoutParams(dp(context, 31), dp(context, 31)))
-        header.addView(title, LinearLayout.LayoutParams(0, -1, 1f).apply {
-            marginStart = dp(context, 12)
-            marginEnd = dp(context, 12)
-        })
 
         fun iconButton(
             description: String,
@@ -527,27 +528,51 @@ object NexusUi {
             iconGrey,
             onAddToPlaylist
         )
-        header.addView(playlist)
-        panel.addView(header, LinearLayout.LayoutParams(-1, dp(context, 31)))
 
-        // Row 2: full-width seek line with elapsed/duration aligned to its ends.
-        val seekRow = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        seekRow.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 10)))
+        // Track details and scrubbing now live beside the cover, not in a detached row below it.
         val timeRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(elapsed, LinearLayout.LayoutParams(0, dp(context, 11), 1f))
             addView(duration, LinearLayout.LayoutParams(-2, dp(context, 11)))
         }
-        seekRow.addView(timeRow, LinearLayout.LayoutParams(-1, dp(context, 11)).apply {
-            topMargin = dp(context, 1)
-        })
-        panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 22)))
+        val trackInfo = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title, LinearLayout.LayoutParams(-1, dp(context, 16)))
+            addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 12)))
+            addView(progress, LinearLayout.LayoutParams(-1, dp(context, 10)))
+            addView(timeRow, LinearLayout.LayoutParams(-1, dp(context, 11)))
+        }
+        val trackRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            addView(artworkFrame, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)))
+            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 49), 1f).apply {
+                marginStart = dp(context, 10)
+                marginEnd = dp(context, 8)
+            })
+            // Fine partition keeps the queue action visually separate from track metadata.
+            addView(View(context).apply {
+                setBackgroundColor(Color.argb(42, 255, 255, 255))
+            }, LinearLayout.LayoutParams(dp(context, 1), dp(context, 26)).apply {
+                marginEnd = dp(context, 6)
+            })
+            addView(playlist, LinearLayout.LayoutParams(dp(context, 32), dp(context, 32)))
+        }
+        panel.addView(trackRow, LinearLayout.LayoutParams(-1, dp(context, 52)))
 
-        // Row 3: five 32dp touch targets, centered with 24dp gaps.
+        // A restrained hairline separates track information from playback controls.
+        panel.addView(View(context).apply {
+            setBackgroundColor(Color.argb(34, 255, 255, 255))
+        }, LinearLayout.LayoutParams(-1, dp(context, 1)).apply {
+            marginStart = dp(context, 2)
+            marginEnd = dp(context, 2)
+        })
+
+        // Keep the existing playback buttons, resources, touch targets and callbacks unchanged.
         val controls = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -590,7 +615,6 @@ object NexusUi {
             rewind, forward, playlist, elapsed, duration
         )
     }
-
     fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
         button.contentDescription = if (saved) "Remove from saved tracks" else "Save track"
         button.setImageDrawable(SimpleGlyphDrawable(context, if (saved) "bookmark-filled" else "bookmark-outline"))
