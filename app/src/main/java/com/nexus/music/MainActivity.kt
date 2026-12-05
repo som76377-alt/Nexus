@@ -988,10 +988,13 @@ class MainActivity : Activity() {
                 if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
                 playbackConnection?.togglePlayback()
             },
-            onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
             onToggleSaved = { toggleCurrentTrackSaved() },
             onSeekStarted = { isSeeking = true },
-            onSeekChanged = { isSeeking = true },
+            onSeekChanged = { progress ->
+                isSeeking = true
+                val duration = lastPlaybackSnapshot.durationMs
+                if (duration > 0L) elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+            },
             onSeekFinished = { progress ->
                 val duration = lastPlaybackSnapshot.durationMs
                 if (duration > 0L) {
@@ -1013,7 +1016,6 @@ class MainActivity : Activity() {
         playerTitle = player.title
         playerSubtitle = player.subtitle
         playPauseButton = player.playPause
-        rewindButton = player.rewind
         saveButton = player.save
         elapsedLabel = player.elapsed
         durationLabel = player.duration
@@ -1021,8 +1023,7 @@ class MainActivity : Activity() {
         return player.container
     }
 
-    private lateinit var rewindButton: ImageButton
-    private lateinit var saveButton: ImageButton
+        private lateinit var saveButton: ImageButton
     private lateinit var elapsedLabel: TextView
     private lateinit var durationLabel: TextView
 
