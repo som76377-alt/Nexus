@@ -988,6 +988,8 @@ class MainActivity : Activity() {
                 if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
                 playbackConnection?.togglePlayback()
             },
+            onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
+            onToggleSaved = { toggleCurrentTrackSaved() },
             onSeekStarted = { isSeeking = true },
             onSeekChanged = { isSeeking = true },
             onSeekFinished = { progress ->
@@ -1011,7 +1013,33 @@ class MainActivity : Activity() {
         playerTitle = player.title
         playerSubtitle = player.subtitle
         playPauseButton = player.playPause
+        rewindButton = player.rewind
+        saveButton = player.save
+        elapsedLabel = player.elapsed
+        durationLabel = player.duration
+        NexusUi.setSaved(this, saveButton, false)
         return player.container
+    }
+
+    private lateinit var rewindButton: ImageButton
+    private lateinit var saveButton: ImageButton
+    private lateinit var elapsedLabel: TextView
+    private lateinit var durationLabel: TextView
+
+    private fun toggleCurrentTrackSaved() {
+        val s = lastPlaybackSnapshot
+        if (s.sourceId.isBlank() || s.title.isBlank()) return
+        val track = CatalogTrack(url=s.sourceId, title=s.title, artist=s.artist.takeIf(String::isNotBlank),
+            thumbnailUrl=s.artworkUrl, durationSeconds=s.durationMs.takeIf { it>0L }?.div(1000L), viewCount=null)
+        if (libraryStore.isSaved(track)) libraryStore.remove(track) else libraryStore.save(track)
+        NexusUi.setSaved(this, saveButton, libraryStore.isSaved(track))
+        NexusHaptics.confirm(saveButton, experienceSettings)
+    }
+
+    private fun formatPlayerTime(ms: Long): String {
+        val total=(ms.coerceAtLeast(0L)/1000L)
+        return if(total>=3600) String.format(java.util.Locale.ROOT,"%d:%02d:%02d",total/3600,(total%3600)/60,total%60)
+        else String.format(java.util.Locale.ROOT,"%d:%02d",total/60,total%60)
     }
 
     private fun connectPlaybackService() {
@@ -1038,6 +1066,13 @@ class MainActivity : Activity() {
             if (nowPlayingView.visibility == View.VISIBLE) nowPlayingView.render(snapshot)
         }
         scheduleProgressTicker(snapshot)
+        if (::elapsedLabel.isInitialized) elapsedLabel.text = formatPlayerTime(snapshot.positionMs)
+        if (::durationLabel.isInitialized) durationLabel.text = formatPlayerTime(snapshot.durationMs)
+        if (::saveButton.isInitialized && snapshot.sourceId.isNotBlank()) {
+            val active = CatalogTrack(url=snapshot.sourceId, title=snapshot.title, artist=snapshot.artist.takeIf(String::isNotBlank),
+                thumbnailUrl=snapshot.artworkUrl, durationSeconds=snapshot.durationMs.takeIf { it>0L }?.div(1000L), viewCount=null)
+            NexusUi.setSaved(this, saveButton, libraryStore.isSaved(active))
+        }
         if (!snapshot.connected) {
             playerSubtitle.text = "Connecting to playback service…"
             playPauseButton.isEnabled = false
