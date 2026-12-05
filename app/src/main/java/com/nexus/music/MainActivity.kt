@@ -380,7 +380,7 @@ class MainActivity : Activity() {
             background = null
         }
         miniPlayerContainer.layoutParams = LinearLayout.LayoutParams(
-            dp(320),
+            dp(350),
             dp(86)
         ).apply {
             bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
@@ -465,7 +465,7 @@ class MainActivity : Activity() {
             safeLeftPx = safeLeft,
             safeRightPx = safeRight,
             sideInsetPx = dp(16),
-            maxDockWidthPx = dp(320)
+            maxDockWidthPx = dp(350)
         )
         if (rootContainer.width <= 0 || dockWidth <= 0) return
 
