@@ -64,7 +64,7 @@ object NexusUi {
         val playPause: ImageButton,
         val rewind: ImageButton,
         val forward: ImageButton,
-        val save: ImageButton,
+        val playlist: ImageButton,
         val elapsed: TextView,
         val duration: TextView
     )
@@ -382,7 +382,7 @@ object NexusUi {
         onTogglePlayback: () -> Unit,
         onRewindTen: () -> Unit,
         onForwardTen: () -> Unit,
-        onToggleSaved: () -> Unit,
+        onAddToPlaylist: () -> Unit,
         onSeekStarted: () -> Unit,
         onSeekChanged: (Int) -> Unit,
         onSeekFinished: (Int) -> Unit
@@ -391,76 +391,106 @@ object NexusUi {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, 26).toFloat()
+                cornerRadius = dp(context, 24).toFloat()
                 setColor(Color.rgb(6, 7, 8))
                 setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
             }
-            setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
+            setPadding(dp(context, 9), dp(context, 6), dp(context, 9), dp(context, 6))
             clipToOutline = true
         }
         val progress = SeekBar(context).apply {
             max = 1000
             progressTintList = ColorStateList.valueOf(Colors.foreground)
             thumbTintList = ColorStateList.valueOf(Colors.foreground)
+            setPadding(0, 0, 0, 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) onSeekChanged(value) }
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) onSeekChanged(value)
+                }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) { onSeekStarted() }
                 override fun onStopTrackingTouch(seekBar: SeekBar?) { onSeekFinished(seekBar?.progress ?: 0) }
             })
         }
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 18)
+            background = rounded(context, Colors.surface, 12)
             clipToOutline = true
             contentDescription = "Now playing artwork"
         }
-        val title = text(context, "Nothing playing", 13f, Colors.foreground, bold = true, maxLines = 2).apply {
+        val title = text(context, "Nothing playing", 12f, Colors.foreground, bold = true, maxLines = 1).apply {
             ellipsize = TextUtils.TruncateAt.END
         }
         val subtitle = text(context, "", 1f, Colors.muted, maxLines = 1).apply { visibility = View.GONE }
-        val elapsed = text(context, "0:00", 10f, Colors.muted, maxLines = 1)
-        val duration = text(context, "0:00", 10f, Colors.muted, maxLines = 1)
-        val seekColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        seekColumn.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 24)))
-        val times = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        times.addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
-        times.addView(duration)
-        seekColumn.addView(times)
-        val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(artwork, LinearLayout.LayoutParams(dp(context, 54), dp(context, 54)))
-        top.addView(seekColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(context, 10) })
-        panel.addView(top)
-        val bottom = LinearLayout(context).apply {
+        val elapsed = text(context, "0:00", 9f, Colors.muted, maxLines = 1)
+        val duration = text(context, "0:00", 9f, Colors.muted, maxLines = 1)
+        val seekColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        seekColumn.addView(title, LinearLayout.LayoutParams(-1, dp(context, 17)))
+        seekColumn.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 16)))
+        val times = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(context, 4), 0, 0)
+            addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(duration)
         }
-        val titleColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        titleColumn.addView(title)
-        bottom.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(context, 8) })
-        fun controlButton(description: String, drawable: Drawable, click: () -> Unit, size: Int = 42): ImageButton =
+        seekColumn.addView(times)
+        val top = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(artwork, LinearLayout.LayoutParams(dp(context, 38), dp(context, 38)))
+        top.addView(seekColumn, LinearLayout.LayoutParams(0, dp(context, 38), 1f).apply {
+            leftMargin = dp(context, 8)
+        })
+        panel.addView(top)
+
+        fun controlButton(description: String, drawable: Drawable, click: () -> Unit, size: Int): ImageButton =
             ImageButton(context).apply {
                 contentDescription = description
-                background = RippleDrawable(ColorStateList.valueOf(Color.argb(35,255,255,255)), rounded(context, Color.TRANSPARENT, 20), null)
-                setImageDrawable(drawable); setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+                background = RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(35, 255, 255, 255)),
+                    rounded(context, Color.TRANSPARENT, 18),
+                    null
+                )
+                setImageDrawable(drawable)
+                setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setOnClickListener { click() }
-                layoutParams = LinearLayout.LayoutParams(dp(context,size), dp(context,size))
+                layoutParams = LinearLayout.LayoutParams(dp(context, size), dp(context, size))
             }
-        val playPause = controlButton("Play", PlaybackGlyphDrawable(context, false), onTogglePlayback, 42).apply {
+        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 30)
+        val playPause = controlButton("Play", PlaybackGlyphDrawable(context, false), onTogglePlayback, 36).apply {
             isEnabled = false
-            background = rounded(context, Colors.raised, 23)
+            background = rounded(context, Colors.raised, 18)
         }
-        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 34)
-        val forward = controlButton("Forward 10 seconds", SimpleGlyphDrawable(context, "forward"), onForwardTen, 34)
-        val transport = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        transport.addView(rewind, LinearLayout.LayoutParams(dp(context,34),dp(context,38)))
-        transport.addView(playPause, LinearLayout.LayoutParams(dp(context,42),dp(context,42)).apply { leftMargin=dp(context,4); rightMargin=dp(context,4) })
-        transport.addView(forward, LinearLayout.LayoutParams(dp(context,34),dp(context,38)))
-        bottom.addView(transport)
-        val save = controlButton("Save track", SimpleGlyphDrawable(context, "bookmark-outline"), onToggleSaved, 38)
-        bottom.addView(save, LinearLayout.LayoutParams(dp(context,38),dp(context,38)).apply { leftMargin=dp(context,6) })
+        val forward = controlButton("Forward 10 seconds", SimpleGlyphDrawable(context, "forward"), onForwardTen, 30)
+        val transport = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(rewind, LinearLayout.LayoutParams(dp(context, 30), dp(context, 32)))
+            addView(playPause, LinearLayout.LayoutParams(dp(context, 36), dp(context, 36)).apply {
+                leftMargin = dp(context, 5)
+                rightMargin = dp(context, 5)
+            })
+            addView(forward, LinearLayout.LayoutParams(dp(context, 30), dp(context, 32)))
+        }
+        val bottom = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(context, 34)).apply {
+                topMargin = dp(context, 2)
+            }
+        }
+        bottom.addView(transport, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
+        val playlist = controlButton(
+            "Add current track to playlist",
+            SimpleGlyphDrawable(context, "playlist"),
+            onAddToPlaylist,
+            30
+        )
+        bottom.addView(playlist, FrameLayout.LayoutParams(dp(context, 30), dp(context, 30), Gravity.END or Gravity.CENTER_VERTICAL))
         panel.addView(bottom)
-        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, rewind, forward, save, elapsed, duration)
+        return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, rewind, forward, playlist, elapsed, duration)
     }
 
     fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
@@ -473,22 +503,71 @@ object NexusUi {
 
     private class SimpleGlyphDrawable(context: Context, private val glyph: String) : Drawable() {
         private val density = context.resources.displayMetrics.density
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (glyph=="bookmark-filled") Color.BLACK else Colors.foreground; style=Paint.Style.STROKE; strokeWidth=2f*density; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Colors.foreground
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
         override fun draw(canvas: Canvas) {
-            val b=bounds; val w=b.width().toFloat(); val h=b.height().toFloat(); val x=b.left+w*.28f; val y=b.top+h*.2f; val r=Path()
-            if(glyph=="rewind" || glyph=="forward") {
-                r.moveTo(b.left+w*.18f,b.top+h*.5f); r.lineTo(b.left+w*.48f,b.top+h*.22f); r.lineTo(b.left+w*.48f,b.top+h*.78f); r.close()
-                canvas.drawPath(r,paint); r.reset(); r.moveTo(b.left+w*.48f,b.top+h*.5f); r.lineTo(b.left+w*.78f,b.top+h*.22f); r.lineTo(b.left+w*.78f,b.top+h*.78f); r.close(); canvas.drawPath(r,paint)
+            val b = bounds
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            if (glyph == "rewind" || glyph == "forward") {
+                val right = glyph == "forward"
+                val first = Path().apply {
+                    if (right) {
+                        moveTo(b.left + w * .18f, b.top + h * .22f)
+                        lineTo(b.left + w * .48f, b.top + h * .5f)
+                        lineTo(b.left + w * .18f, b.top + h * .78f)
+                    } else {
+                        moveTo(b.left + w * .48f, b.top + h * .5f)
+                        lineTo(b.left + w * .18f, b.top + h * .22f)
+                        lineTo(b.left + w * .18f, b.top + h * .78f)
+                    }
+                    close()
+                }
+                val second = Path().apply {
+                    if (right) {
+                        moveTo(b.left + w * .48f, b.top + h * .22f)
+                        lineTo(b.left + w * .78f, b.top + h * .5f)
+                        lineTo(b.left + w * .48f, b.top + h * .78f)
+                    } else {
+                        moveTo(b.left + w * .78f, b.top + h * .5f)
+                        lineTo(b.left + w * .48f, b.top + h * .22f)
+                        lineTo(b.left + w * .48f, b.top + h * .78f)
+                    }
+                    close()
+                }
+                canvas.drawPath(first, paint)
+                canvas.drawPath(second, paint)
+            } else if (glyph == "playlist") {
+                val left = b.left + w * .12f
+                val right = b.left + w * .58f
+                for (fraction in listOf(.28f, .5f, .72f)) {
+                    canvas.drawLine(left, b.top + h * fraction, right, b.top + h * fraction, paint)
+                }
+                canvas.drawLine(b.left + w * .78f, b.top + h * .2f, b.left + w * .78f, b.top + h * .58f, paint)
+                canvas.drawLine(b.left + w * .66f, b.top + h * .39f, b.left + w * .9f, b.top + h * .39f, paint)
             } else {
-                r.moveTo(x,y); r.lineTo(b.left+w*.72f,y); r.lineTo(b.left+w*.72f,b.top+h*.82f); r.lineTo(b.left+w*.5f,b.top+h*.67f); r.lineTo(b.left+w*.28f,b.top+h*.82f); r.lineTo(x,y); r.close()
-                if(glyph=="bookmark-filled") { paint.style=Paint.Style.FILL; canvas.drawPath(r,paint); paint.style=Paint.Style.STROKE } else canvas.drawPath(r,paint)
+                val path = Path().apply {
+                    moveTo(b.left + w * .28f, b.top + h * .2f)
+                    lineTo(b.left + w * .72f, b.top + h * .2f)
+                    lineTo(b.left + w * .72f, b.top + h * .82f)
+                    lineTo(b.left + w * .5f, b.top + h * .67f)
+                    lineTo(b.left + w * .28f, b.top + h * .82f)
+                    close()
+                }
+                canvas.drawPath(path, paint)
             }
         }
-        override fun setAlpha(alpha:Int){paint.alpha=alpha}
-        override fun setColorFilter(colorFilter:android.graphics.ColorFilter?){paint.colorFilter=colorFilter}
-        @Deprecated("Deprecated in Android graphics API") override fun getOpacity():Int=PixelFormat.TRANSLUCENT
-        override fun getIntrinsicWidth():Int=(24*density).toInt()
-        override fun getIntrinsicHeight():Int=(24*density).toInt()
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
+        @Deprecated("Deprecated in Android graphics API")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        override fun getIntrinsicWidth(): Int = (24 * density).toInt()
+        override fun getIntrinsicHeight(): Int = (24 * density).toInt()
     }
 
     fun setPlaying(context: Context, button: ImageButton, playing: Boolean) {
