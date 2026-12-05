@@ -261,7 +261,7 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(32))
+            setPadding(dp(22), dp(28), dp(22), dp(190))
         }
         homeContent = content
 
