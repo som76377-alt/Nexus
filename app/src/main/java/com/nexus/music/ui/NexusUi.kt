@@ -406,7 +406,7 @@ object NexusUi {
             progressTintList = ColorStateList.valueOf(Colors.foreground)
             thumbTintList = ColorStateList.valueOf(Colors.foreground)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(75, 255, 255, 255))
-            setPadding(0, 0, 0, 0)
+            setPadding(dp(context, 8), 0, dp(context, 8), 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) onSeekChanged(value)
@@ -417,7 +417,7 @@ object NexusUi {
         }
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 12)
+            background = rounded(context, Colors.surface, 16)
             clipToOutline = true
             contentDescription = "Now playing artwork"
         }
@@ -526,39 +526,40 @@ object NexusUi {
             val w = b.width().toFloat()
             val h = b.height().toFloat()
             if (glyph == "rewind" || glyph == "forward") {
-                val right = glyph == "forward"
-                val first = Path().apply {
-                    if (right) {
-                        moveTo(b.left + w * .16f, b.top + h * .18f)
-                        lineTo(b.left + w * .49f, b.top + h * .5f)
-                        lineTo(b.left + w * .16f, b.top + h * .82f)
-                    } else {
-                        moveTo(b.left + w * .49f, b.top + h * .18f)
-                        lineTo(b.left + w * .16f, b.top + h * .5f)
-                        lineTo(b.left + w * .49f, b.top + h * .82f)
-                    }
-                    close()
-                }
-                val second = Path().apply {
-                    if (right) {
-                        moveTo(b.left + w * .49f, b.top + h * .18f)
-                        lineTo(b.left + w * .82f, b.top + h * .5f)
-                        lineTo(b.left + w * .49f, b.top + h * .82f)
-                    } else {
-                        moveTo(b.left + w * .82f, b.top + h * .18f)
-                        lineTo(b.left + w * .49f, b.top + h * .5f)
-                        lineTo(b.left + w * .82f, b.top + h * .82f)
-                    }
-                    close()
-                }
-                canvas.drawPath(first, paint)
-                canvas.drawPath(second, paint)
-                val barX = if (right) b.left + w * .9f else b.left + w * .1f
-                canvas.drawLine(barX, b.top + h * .2f, barX, b.top + h * .8f, paint.apply {
+                val forward = glyph == "forward"
+                val cx = b.left + w * .5f
+                val cy = b.top + h * .5f
+                val radius = minOf(w, h) * .39f
+                val arcPaint = Paint(paint).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = 2f * density
-                })
-                paint.style = Paint.Style.FILL
+                    strokeWidth = 2.4f * density
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                val arcRect = android.graphics.RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+                canvas.drawArc(arcRect, if (forward) 42f else 138f, if (forward) 278f else -278f, false, arcPaint)
+                val tipX = cx + radius * (if (forward) .72f else -.72f)
+                val tipY = cy - radius * .69f
+                val arrow = Path().apply {
+                    if (forward) {
+                        moveTo(tipX - 1f * density, tipY - 5f * density)
+                        lineTo(tipX + 5f * density, tipY - 1f * density)
+                        lineTo(tipX + 1f * density, tipY + 5f * density)
+                    } else {
+                        moveTo(tipX + 1f * density, tipY - 5f * density)
+                        lineTo(tipX - 5f * density, tipY - 1f * density)
+                        lineTo(tipX - 1f * density, tipY + 5f * density)
+                    }
+                }
+                canvas.drawPath(arrow, arcPaint)
+                val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = paint.color
+                    style = Paint.Style.FILL
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                    textSize = minOf(w, h) * .29f
+                }
+                canvas.drawText("10", cx, cy + numberPaint.textSize * .34f, numberPaint)
             } else if (glyph == "playlist-add") {
                 // Three clean queue lines plus a distinct add mark.
                 val linePaint = Paint(paint).apply {
@@ -605,7 +606,7 @@ object NexusUi {
         override fun draw(canvas: Canvas) {
             val width = bounds.width().toFloat()
             val height = bounds.height().toFloat()
-            val size = minOf(width, height) * 0.52f
+            val size = minOf(width, height) * 0.68f
             val left = bounds.left + (width - size) / 2f
             val top = bounds.top + (height - size) / 2f
             if (playing) {
