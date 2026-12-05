@@ -442,6 +442,8 @@ object NexusUi {
             ).apply {
                 setId(0, android.R.id.background)
                 setId(1, android.R.id.progress)
+                setLayerInset(0, 0, dp(context, 3), 0, dp(context, 3))
+                setLayerInset(1, 0, dp(context, 3), 0, dp(context, 3))
             }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
@@ -680,7 +682,7 @@ object NexusUi {
             shape = GradientDrawable.OVAL
             setColor(Color.WHITE)
         }
-        button.setPadding(0, 0, 0, 0)
+        button.setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
     }
 
 }
