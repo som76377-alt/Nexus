@@ -181,6 +181,7 @@ class MainActivity : Activity() {
     private var playbackResolutionJob: Job? = null
     private var playbackSelectionGeneration = 0L
     private var activeContentKey = "home"
+    private var navigationBottomInsetPx = 0
     private var homeScrollPosition = 0
     private var searchScrollPosition = 0
 
@@ -372,7 +373,7 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(dp(320), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 // Navigation host is bottom-anchored with a 6dp inset. Keep
                 // player above its full 56dp capsule plus a deliberate 16dp gap.
-                bottomMargin = dp(6 + NexusUi.Spacing.navigationHeight + 16)
+                bottomMargin = navigationBottomInsetPx + dp(6 + NexusUi.Spacing.navigationHeight + 24)
             }
         )
         setContentView(root)
@@ -462,7 +463,7 @@ class MainActivity : Activity() {
                 playerParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 playerParams.leftMargin = 0
                 playerParams.rightMargin = 0
-                playerParams.bottomMargin = dp(6 + NexusUi.Spacing.navigationHeight + 16)
+                playerParams.bottomMargin = navigationBottomInsetPx + dp(6 + NexusUi.Spacing.navigationHeight + 24)
                 miniPlayerContainer.layoutParams = playerParams
             }
         }
@@ -701,9 +702,10 @@ class MainActivity : Activity() {
                     mainScroll.paddingRight,
                     safeInsets.bottom + dp(70)
                 )
+                navigationBottomInsetPx = safeInsets.bottom
                 val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
                 if (dockParams != null) {
-                    dockParams.bottomMargin = safeInsets.bottom + dp(6)
+                    dockParams.bottomMargin = navigationBottomInsetPx + dp(6)
                     bottomNavigationHost.layoutParams = dockParams
                 }
                 updateAdaptiveNavigationBounds(safeInsets.left, safeInsets.right)
@@ -720,9 +722,10 @@ class MainActivity : Activity() {
                     mainScroll.paddingRight,
                     insets.systemWindowInsetBottom + dp(70)
                 )
+                navigationBottomInsetPx = insets.systemWindowInsetBottom
                 val dockParams = bottomNavigationHost.layoutParams as? FrameLayout.LayoutParams
                 if (dockParams != null) {
-                    dockParams.bottomMargin = insets.systemWindowInsetBottom + dp(6)
+                    dockParams.bottomMargin = navigationBottomInsetPx + dp(6)
                     bottomNavigationHost.layoutParams = dockParams
                 }
                 updateAdaptiveNavigationBounds(insets.systemWindowInsetLeft, insets.systemWindowInsetRight)
