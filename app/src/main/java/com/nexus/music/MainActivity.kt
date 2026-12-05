@@ -369,10 +369,10 @@ class MainActivity : Activity() {
         )
         root.addView(
             miniPlayerContainer,
-            FrameLayout.LayoutParams(dp(320), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = dp(6 + NexusUi.Spacing.navigationHeight + 10)
-            }
+            FrameLayout.LayoutParams(dp(320), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         )
+        miniPlayerContainer.post { positionMiniPlayerCapsule() }
+        bottomNavigation.post { positionMiniPlayerCapsule() }
         setContentView(root)
         when {
             intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
@@ -457,13 +457,31 @@ class MainActivity : Activity() {
         if (::miniPlayerContainer.isInitialized) {
             (miniPlayerContainer.layoutParams as? FrameLayout.LayoutParams)?.let { playerParams ->
                 playerParams.width = dockWidth
-                playerParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                playerParams.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 playerParams.leftMargin = safeLeft
                 playerParams.rightMargin = safeRight
-                playerParams.bottomMargin = dp(6 + NexusUi.Spacing.navigationHeight + 10)
                 miniPlayerContainer.layoutParams = playerParams
             }
+            miniPlayerContainer.post { positionMiniPlayerCapsule() }
         }
+    }
+
+    /**
+     * Place the player from the navigation capsule's measured top edge, not
+     * from a guessed sum of bottom margins and nominal heights. This keeps a
+     * real, visible gap despite padding, insets, and measured capsule bounds.
+     */
+    private fun positionMiniPlayerCapsule() {
+        if (!::rootContainer.isInitialized || !::bottomNavigation.isInitialized ||
+            !::bottomNavigationHost.isInitialized || !::miniPlayerContainer.isInitialized
+        ) return
+        val playerParams = miniPlayerContainer.layoutParams as? FrameLayout.LayoutParams ?: return
+        val navTop = bottomNavigationHost.top +
+            (bottomNavigationHost.height - bottomNavigation.height) / 2
+        val gap = dp(18)
+        playerParams.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        playerParams.topMargin = (navTop - gap - miniPlayerContainer.height).coerceAtLeast(dp(8))
+        miniPlayerContainer.layoutParams = playerParams
     }
 
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
