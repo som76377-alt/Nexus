@@ -471,20 +471,21 @@ object NexusUi {
                 layoutParams = LinearLayout.LayoutParams(dp(context, size), dp(context, size))
             }
         // Lucide-inspired standard transport vectors (ISC license): consistent geometry and stroke.
-        val previous = controlButton("Previous track", LucideTransportDrawable(context, "previous"), onPreviousTrack, 28)
-        val rewind = controlButton("Rewind 10 seconds", LucideTransportDrawable(context, "rewind"), onRewindTen, 28)
+        val previous = controlButton("Previous track", LucideTransportDrawable(context, "track-prev"), onPreviousTrack, 28)
+        val rewind = controlButton("Rewind 10 seconds", SimpleGlyphDrawable(context, "rewind"), onRewindTen, 28)
         val playPause = controlButton("Play", LucideTransportDrawable(context, "play"), onTogglePlayback, 34).apply {
             isEnabled = false
-            background = rounded(context, Colors.raised, 18)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Colors.raised) }
+            setPadding(0, 0, 0, 0)
         }
-        val forward = controlButton("Forward 10 seconds", LucideTransportDrawable(context, "forward"), onForwardTen, 28)
-        val next = controlButton("Next track", LucideTransportDrawable(context, "next"), onNextTrack, 28)
+        val forward = controlButton("Forward 10 seconds", SimpleGlyphDrawable(context, "forward"), onForwardTen, 28)
+        val next = controlButton("Next track", LucideTransportDrawable(context, "track-next"), onNextTrack, 28)
         val transport = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             addView(previous, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)))
             addView(rewind, LinearLayout.LayoutParams(dp(context, 28), dp(context, 28)).apply { leftMargin = dp(context, 2) })
-            addView(playPause, LinearLayout.LayoutParams(dp(context, 34), dp(context, 30)).apply {
+            addView(playPause, LinearLayout.LayoutParams(dp(context, 34), dp(context, 34)).apply {
                 leftMargin = dp(context, 4)
                 rightMargin = dp(context, 4)
             })
@@ -545,8 +546,16 @@ object NexusUi {
             when(glyph) {
                 "play" -> triangle(arrayOf(7f to 4f, 20f to 12f, 7f to 20f))
                 "pause" -> { val p=Paint(paint).apply{style=Paint.Style.FILL}; canvas.drawRoundRect(6f,4f,10f,20f,1f,1f,p); canvas.drawRoundRect(14f,4f,18f,20f,1f,1f,p) }
-                "previous" -> { line(5f,5f,5f,19f); triangle(arrayOf(19f to 5f,9f to 12f,19f to 19f)) }
-                "next" -> { line(19f,5f,19f,19f); triangle(arrayOf(5f to 5f,15f to 12f,5f to 19f)) }
+                "track-prev" -> {
+                    val p = Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+                    fun chevron(x: Float) { val q=Path().apply { moveTo(x+5f,5f); lineTo(x-3f,12f); lineTo(x+5f,19f) }; canvas.drawPath(q,p) }
+                    chevron(11f); chevron(20f)
+                }
+                "track-next" -> {
+                    val p = Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+                    fun chevron(x: Float) { val q=Path().apply { moveTo(x-5f,5f); lineTo(x+3f,12f); lineTo(x-5f,19f) }; canvas.drawPath(q,p) }
+                    chevron(7f); chevron(16f)
+                }
                 "rewind" -> { line(5f,5f,5f,19f); triangle(arrayOf(18f to 5f,8f to 12f,18f to 19f)) }
                 "forward" -> { line(19f,5f,19f,19f); triangle(arrayOf(6f to 5f,16f to 12f,6f to 19f)) }
                 "playlist" -> { line(4f,6f,14f,6f); line(4f,11f,14f,11f); line(4f,16f,10f,16f); line(18f,12f,18f,20f); line(14f,16f,22f,16f) }
@@ -639,6 +648,8 @@ object NexusUi {
     fun setPlaying(context: Context, button: ImageButton, playing: Boolean) {
         button.contentDescription = if (playing) "Pause" else "Play"
         button.setImageDrawable(LucideTransportDrawable(context, if (playing) "pause" else "play"))
+        button.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Colors.raised) }
+        button.setPadding(0, 0, 0, 0)
     }
 
     /** Small path-based vector glyph; avoids font-dependent play/pause characters. */
