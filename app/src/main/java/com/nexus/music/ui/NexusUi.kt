@@ -460,7 +460,11 @@ object NexusUi {
 
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 16)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Colors.surface)
+                cornerRadius = dp(context, 16).toFloat()
+            }
             clipToOutline = true
             contentDescription = "Now playing artwork"
         }
@@ -490,7 +494,7 @@ object NexusUi {
         header.addView(artwork, LinearLayout.LayoutParams(dp(context, 31), dp(context, 31)))
         header.addView(title, LinearLayout.LayoutParams(0, -1, 1f).apply {
             marginStart = dp(context, 12)
-            marginEnd = dp(context, 8)
+            marginEnd = dp(context, 12)
         })
 
         fun iconButton(
