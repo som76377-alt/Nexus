@@ -498,7 +498,9 @@ object NexusUi {
             28
         )
         bottom.addView(playlist, FrameLayout.LayoutParams(dp(context, 28), dp(context, 28), Gravity.END or Gravity.CENTER_VERTICAL))
-        panel.addView(bottom, LinearLayout.LayoutParams(-1, dp(context, 30)))
+        panel.addView(bottom, LinearLayout.LayoutParams(-1, dp(context, 30)).apply {
+            topMargin = dp(context, 2)
+        })
         return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause, rewind, forward, playlist, elapsed, duration)
     }
 
