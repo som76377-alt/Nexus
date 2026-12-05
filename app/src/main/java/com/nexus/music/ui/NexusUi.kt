@@ -378,8 +378,14 @@ object NexusUi {
     ): MiniPlayerViews {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = MaterialSurface.background(context, MaterialSurface.Role.LARGE_SURFACE)
-            setPadding(dp(context, 14), dp(context, 5), dp(context, 14), dp(context, 12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(context, 30).toFloat()
+                setColor(Color.rgb(6, 7, 8))
+                setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
+            }
+            setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 9))
+            clipToOutline = true
         }
         val progress = SeekBar(context).apply {
             max = 1000
@@ -399,7 +405,7 @@ object NexusUi {
                 }
             })
         }
-        panel.addView(progress, LinearLayout.LayoutParams(-1, dp(context, Spacing.controlHeight)))
+        panel.addView(progress, LinearLayout.LayoutParams(-1, dp(context, 18)))
 
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -407,14 +413,15 @@ object NexusUi {
         }
         val artwork = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(context, Colors.surface, 10)
+            background = rounded(context, Colors.surface, 14)
+            clipToOutline = true
             contentDescription = "Now playing artwork"
         }
         row.addView(
             artwork,
             LinearLayout.LayoutParams(
-                dp(context, Spacing.miniPlayerArtwork),
-                dp(context, Spacing.miniPlayerArtwork)
+                dp(context, 44),
+                dp(context, 44)
             )
         )
 
@@ -432,13 +439,18 @@ object NexusUi {
             contentDescription = "Play"
             isEnabled = false
             background = rounded(context, Colors.raised, NexusDesignSystem.Shape.control)
-            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(30, 255, 255, 255)),
+                null,
+                rounded(context, Color.WHITE, 18)
+            )
             setImageDrawable(PlaybackGlyphDrawable(context, playing = false))
             setOnClickListener { onTogglePlayback() }
         }
         row.addView(
             playPause,
-            LinearLayout.LayoutParams(dp(context, 52), dp(context, Spacing.controlHeight))
+            LinearLayout.LayoutParams(dp(context, 48), dp(context, Spacing.controlHeight))
         )
         panel.addView(row)
         return MiniPlayerViews(panel, progress, artwork, title, subtitle, playPause)
@@ -457,7 +469,10 @@ object NexusUi {
         private val density = context.resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Colors.foreground
-            style = Paint.Style.FILL
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
 
         override fun draw(canvas: Canvas) {
@@ -468,15 +483,15 @@ object NexusUi {
             val left = bounds.left + (width - size) / 2f
             val top = bounds.top + (height - size) / 2f
             if (playing) {
-                val barWidth = size * 0.28f
-                val gap = size * 0.18f
-                canvas.drawRect(left, top, left + barWidth, top + size, paint)
-                canvas.drawRect(left + barWidth + gap, top, left + size, top + size, paint)
+                val barWidth = size * 0.22f
+                val gap = size * 0.20f
+                canvas.drawRoundRect(left, top, left + barWidth, top + size, barWidth / 2f, barWidth / 2f, paint)
+                canvas.drawRoundRect(left + barWidth + gap, top, left + size, top + size, barWidth / 2f, barWidth / 2f, paint)
             } else {
                 val path = Path().apply {
-                    moveTo(left, top)
-                    lineTo(left + size, top + size / 2f)
-                    lineTo(left, top + size)
+                    moveTo(left + size * 0.12f, top + size * 0.06f)
+                    lineTo(left + size * 0.88f, top + size * 0.50f)
+                    lineTo(left + size * 0.12f, top + size * 0.94f)
                     close()
                 }
                 canvas.drawPath(path, paint)
