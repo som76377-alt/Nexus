@@ -988,6 +988,8 @@ class MainActivity : Activity() {
                 if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
                 playbackConnection?.togglePlayback()
             },
+            onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
+            onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
             onToggleSaved = { toggleCurrentTrackSaved() },
             onSeekStarted = { isSeeking = true },
             onSeekChanged = { progress ->
