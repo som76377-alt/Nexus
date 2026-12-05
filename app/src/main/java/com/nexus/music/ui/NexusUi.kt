@@ -660,12 +660,9 @@ object NexusUi {
         button.setImageResource(
             if (playing) R.drawable.ic_mini_pause_24 else R.drawable.ic_mini_play_arrow_24
         )
-        button.imageTintList = ColorStateList.valueOf(Color.rgb(18, 18, 18))
-        button.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-        }
-        button.setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+        // Match the notification reference: a plain white transport glyph, not a white disc.
+        button.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        button.setPadding(0, 0, 0, 0)
     }
 
 }
