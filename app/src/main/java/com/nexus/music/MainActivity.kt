@@ -483,11 +483,8 @@ class MainActivity : Activity() {
         ) return
         val playerParams = miniPlayerContainer.layoutParams as? FrameLayout.LayoutParams ?: return
         if (miniPlayerContainer.height == 0 || bottomNavigation.height == 0) return
-        val navTop = bottomNavigation.top
         val navLocation = IntArray(2)
-        val playerLocation = IntArray(2)
         bottomNavigation.getLocationInWindow(navLocation)
-        miniPlayerContainer.getLocationInWindow(playerLocation)
         val gap = dp(20)
         val desiredTopInWindow = navLocation[1] - gap - miniPlayerContainer.height
         val rootLocation = IntArray(2)
