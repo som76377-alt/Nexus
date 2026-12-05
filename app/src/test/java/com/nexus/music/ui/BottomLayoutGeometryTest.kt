@@ -6,6 +6,18 @@ import org.junit.Test
 
 class BottomLayoutGeometryTest {
     @Test
+    fun playerAndNavigationUseTheSingleDesignGapToken() {
+        assertEquals(10, NexusUi.Spacing.bottomControlsGap)
+    }
+
+    @Test
+    fun visiblePlayerAddsItsMeasuredHeightAndGapToScrollClearance() {
+        val navigationOnly = BottomLayoutGeometry.contentBottomPadding(56, 30, 16)
+        val withPlayer = BottomLayoutGeometry.contentBottomPadding(56 + 86 + 10, 30, 16)
+        assertEquals(96, withPlayer - navigationOnly)
+    }
+
+    @Test
     fun dockWidthUsesSafeWindowAndSideInsets() {
         assertEquals(936, BottomLayoutGeometry.dockWidth(1080, 24, 24, 48, 960))
     }
