@@ -100,6 +100,32 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.random.Random
 
+/**
+ * The outer content viewport is normally scrollable for Home/Search. Rooms instead
+ * owns a fixed screen compartment; its message ScrollView handles all chat scrolling.
+ * Disabling rectangle requests also prevents the focused composer from shifting the
+ * whole room compartment when the IME opens.
+ */
+private class RoomPageScrollView(context: android.content.Context) : ScrollView(context) {
+    var pageScrollingEnabled: Boolean = true
+
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (pageScrollingEnabled) super.onInterceptTouchEvent(event) else false
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (pageScrollingEnabled) super.onTouchEvent(event) else false
+
+    override fun requestChildRectangleOnScreen(
+        child: View,
+        rectangle: android.graphics.Rect,
+        immediate: Boolean
+    ): Boolean = if (pageScrollingEnabled) {
+        super.requestChildRectangleOnScreen(child, rectangle, immediate)
+    } else {
+        false
+    }
+}
+
 class MainActivity : Activity() {
     private enum class SearchSort { RELEVANCE, POPULAR, TITLE, DURATION }
 
@@ -141,7 +167,7 @@ class MainActivity : Activity() {
     private lateinit var playbackProgress: SeekBar
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
-    private lateinit var mainScroll: ScrollView
+    private lateinit var mainScroll: RoomPageScrollView
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomControlsHost: LinearLayout
@@ -250,7 +276,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenBackground)
         }
-        val scroll = ScrollView(this).apply {
+        val scroll = RoomPageScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
         }
@@ -585,6 +611,9 @@ class MainActivity : Activity() {
             }
         }
         activeContentKey = key
+        // Rooms is a fixed viewport: only its chat transcript may scroll. Suppress
+        // outer-page gestures and focus-driven auto-scroll while the composer is used.
+        mainScroll.pageScrollingEnabled = key != "rooms"
         mainScroll.removeAllViews()
         mainScroll.addView(
             view,
