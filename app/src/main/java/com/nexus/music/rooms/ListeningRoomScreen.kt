@@ -94,13 +94,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val content = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = MaterialSurface.background(host, MaterialSurface.Role.CANVAS)
-            setPadding(dp(20), dp(22), dp(20), dp(8))
+            // Keep the rounded compartments close to the screen edges while
+            // retaining a small, consistent breathing margin.
+            setPadding(dp(7), dp(12), dp(7), dp(3))
         }
 
         introPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            background = outlinedPanel(26)
-            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = outlinedPanel(28)
+            setPadding(dp(18), dp(13), dp(18), dp(13))
         }
         introPanel.addView(
             label("Create or join a room", 23f, foreground, true).apply {
@@ -130,9 +132,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         roomActions = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = outlinedPanel(28)
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            background = outlinedPanel(30)
+            setPadding(dp(13), dp(13), dp(13), dp(13))
         }
         val actionRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -154,7 +156,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         })
         roomActions.addView(actionRow, LinearLayout.LayoutParams(-1, -2))
         content.addView(roomActions, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(16)
+            topMargin = dp(8)
         })
 
         roomPanel = LinearLayout(host).apply {
