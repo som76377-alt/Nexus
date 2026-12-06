@@ -199,6 +199,7 @@ class MainActivity : Activity() {
     private var searchGeneration = 0L
     private var youRenderGeneration = 0L
     private var isSeeking = false
+    private var pendingSeekPositionMs: Long? = null
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
@@ -380,8 +381,8 @@ class MainActivity : Activity() {
             background = null
         }
         miniPlayerContainer.layoutParams = LinearLayout.LayoutParams(
-            dp(320),
-            dp(86)
+            dp(336),
+            dp(84)
         ).apply {
             bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         }
@@ -465,7 +466,7 @@ class MainActivity : Activity() {
             safeLeftPx = safeLeft,
             safeRightPx = safeRight,
             sideInsetPx = dp(16),
-            maxDockWidthPx = dp(320)
+            maxDockWidthPx = dp(336)
         )
         if (rootContainer.width <= 0 || dockWidth <= 0) return
 
@@ -473,7 +474,7 @@ class MainActivity : Activity() {
         val playerParams = miniPlayerContainer.layoutParams as? LinearLayout.LayoutParams
             ?: return
         playerParams.width = dockWidth
-        playerParams.height = dp(86)
+        playerParams.height = dp(84)
         playerParams.bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         miniPlayerContainer.layoutParams = playerParams
 
@@ -990,17 +991,26 @@ class MainActivity : Activity() {
             },
             onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
             onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
+            onPreviousTrack = { playbackConnection?.skipToPrevious() },
+            onNextTrack = { playbackConnection?.skipToNext() },
             onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
-            onSeekStarted = { isSeeking = true },
+            onSeekStarted = {
+                isSeeking = true
+                pendingSeekPositionMs = null
+            },
             onSeekChanged = { progress ->
                 isSeeking = true
                 val duration = lastPlaybackSnapshot.durationMs
-                if (duration > 0L) elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+                if (duration > 0L) {
+                    elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+                }
             },
             onSeekFinished = { progress ->
                 val duration = lastPlaybackSnapshot.durationMs
                 if (duration > 0L) {
                     val target = duration * progress.toLong() / playbackProgress.max
+                    pendingSeekPositionMs = target
+                    elapsedLabel.text = formatPlayerTime(target)
                     NexusHaptics.seekStep(playbackProgress, experienceSettings)
                     playbackConnection?.seekTo(target)
                 }
@@ -1073,7 +1083,17 @@ class MainActivity : Activity() {
             if (nowPlayingView.visibility == View.VISIBLE) nowPlayingView.render(snapshot)
         }
         scheduleProgressTicker(snapshot)
-        if (::elapsedLabel.isInitialized) elapsedLabel.text = formatPlayerTime(snapshot.positionMs)
+        if (::elapsedLabel.isInitialized) {
+            val pending = pendingSeekPositionMs
+            if (isSeeking) {
+                // Keep the user's scrub preview visible even if the finger pauses mid-drag.
+            } else if (pending != null && kotlin.math.abs(snapshot.positionMs - pending) > 1_500L) {
+                elapsedLabel.text = formatPlayerTime(pending)
+            } else {
+                pendingSeekPositionMs = null
+                elapsedLabel.text = formatPlayerTime(snapshot.positionMs)
+            }
+        }
         if (::durationLabel.isInitialized) durationLabel.text = formatPlayerTime(snapshot.durationMs)
 
         if (!snapshot.connected) {

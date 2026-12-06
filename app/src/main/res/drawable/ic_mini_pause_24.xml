@@ -1,0 +1,10 @@
+<!-- Google Material Icons, sourced from google/material-design-icons (Apache-2.0); theme tint removed, runtime tint applied by Nexus. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="27dp"
+    android:height="27dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M6,19h4L10,5L6,5v14zM14,5v14h4L18,5h-4z"/>
+</vector>
