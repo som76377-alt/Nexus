@@ -252,7 +252,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             onReady = { restoreActiveRoomIfPresent() },
             onStateChanged = { },
             onError = { message ->
-                if (!PlaybackService.isRecoveryInProgress()) status.text = "Player: $message"
+                if (!PlaybackService.isRecoveryInProgress() && roomId != null) {
+                    status.visibility = View.VISIBLE
+                    status.text = "Player: $message"
+                }
             }
         )
         recoveryStatusJob = scope.launch {
@@ -293,7 +296,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 throw cancelled
             } catch (error: Exception) {
                 restoreRoomAttempted = false
-                status.text = "Couldn't restore the active room: ${error.message ?: "reconnect and try again."}"
+                Toast.makeText(host, error.message ?: "Couldn't restore the active room.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -501,6 +504,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         joinButton.visibility = View.GONE
         inviteText.text = inviteCode?.let { "Room code: $it" } ?: "Room connected"
         copyCodeButton.isEnabled = inviteCode != null
+        status.visibility = View.VISIBLE
         status.text = "Connected · starting room engine…"
 
         try {
@@ -711,7 +715,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
             exitRoom()
             if (leaveFailed) {
-                status.text = "Exited on this phone. The server will release this seat automatically if the connection was interrupted."
+                Toast.makeText(host, "Exited here. The server will release the seat automatically if the connection was interrupted.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -739,6 +743,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         lastChatSignalVersion = 0L
         introPanel.visibility = View.VISIBLE
         roomPanel.visibility = View.GONE
+        status.visibility = View.GONE
         roomActions.visibility = View.VISIBLE
         createButton.visibility = View.VISIBLE
         codeInput.visibility = View.VISIBLE
@@ -748,10 +753,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         status.text = "Exited this room. Its history remains until one hour of inactivity."
     }
 
-    private fun setBusy(busy: Boolean, message: String? = null) {
+    private fun setBusy(busy: Boolean) {
         createButton.isEnabled = !busy
         joinButton.isEnabled = !busy
-        if (message != null) status.text = message
+        createButton.alpha = if (busy) 0.58f else 1f
+        joinButton.alpha = if (busy) 0.58f else 1f
     }
 
     private fun copyCode(code: String) {
@@ -778,26 +784,35 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
-        val token = when {
-            radius <= 6 -> NexusDesignSystem.Shape.media
-            radius <= 12 -> NexusDesignSystem.Shape.control
-            else -> NexusDesignSystem.Shape.large
-        }
-        cornerRadius = dp(token).toFloat()
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun outlinedPanel(radius: Int) = GradientDrawable().apply {
+        setColor(Color.rgb(6, 7, 8))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(150, 218, 222, 226))
     }
 
     private fun actionButton(value: String, primary: Boolean) = Button(host).apply {
         text = value
-        textSize = 12f
+        textSize = 13f
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0
-        setPadding(dp(12), 0, dp(12), 0)
-        setTextColor(this@ListeningRoomScreen.foreground)
-        typeface = Typeface.DEFAULT_BOLD
-        background = rounded(raised, NexusDesignSystem.Shape.control)
-        typeface = NexusDesignSystem.Type.experimental(host)
-        minHeight = dp(48)
+        minHeight = dp(52)
+        minimumHeight = dp(52)
+        setPadding(dp(14), 0, dp(14), 0)
+        setTextColor(if (primary) Color.rgb(8, 9, 10) else foreground)
+        typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
+        background = if (primary) {
+            rounded(Color.rgb(232, 235, 238), 28)
+        } else {
+            GradientDrawable().apply {
+                setColor(Color.rgb(18, 20, 22))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.argb(180, 218, 222, 226))
+            }
+        }
     }
 
     private fun params(top: Int) = LinearLayout.LayoutParams(-1, -2).apply {
