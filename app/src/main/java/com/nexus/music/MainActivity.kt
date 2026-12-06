@@ -38,6 +38,7 @@ import com.nexus.music.blend.TasteProfileComputer
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
 import com.nexus.music.ui.NexusUi
+import com.nexus.music.ui.BottomLayoutGeometry
 import com.nexus.music.ui.NowPlayingView
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.SearchPanel
@@ -67,6 +68,7 @@ import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
+import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
 import com.nexus.music.playback.PlaybackSnapshot
 import com.nexus.music.playback.CachedAudioResolver
@@ -142,7 +144,10 @@ class MainActivity : Activity() {
     private lateinit var mainScroll: ScrollView
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
+    private lateinit var bottomControlsHost: LinearLayout
     private lateinit var bottomNavigationHost: LinearLayout
+    private lateinit var bottomNavigation: NexusUi.BottomNavigation
+    private var roomScreen: ListeningRoomScreen? = null
     private var jankMonitor: DebugJankMonitor? = null
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
@@ -178,6 +183,9 @@ class MainActivity : Activity() {
     private var playbackResolutionJob: Job? = null
     private var playbackSelectionGeneration = 0L
     private var activeContentKey = "home"
+    private var navigationBottomInsetPx = 0
+    private var navigationLeftInsetPx = 0
+    private var navigationRightInsetPx = 0
     private var homeScrollPosition = 0
     private var searchScrollPosition = 0
 
@@ -191,6 +199,7 @@ class MainActivity : Activity() {
     private var searchGeneration = 0L
     private var youRenderGeneration = 0L
     private var isSeeking = false
+    private var pendingSeekPositionMs: Long? = null
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
@@ -224,7 +233,15 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = screenBackground
         window.navigationBarColor = screenBackground
-        window.decorView.systemUiVisibility = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         val root = MaterialSurface(this, MaterialSurface.Role.CANVAS)
@@ -258,7 +275,7 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(32))
+            setPadding(dp(22), dp(28), dp(22), dp(24))
         }
         homeContent = content
 
@@ -344,11 +361,49 @@ class MainActivity : Activity() {
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
-        base.addView(miniPlayerContainer, LinearLayout.LayoutParams(-1, -2))
-        bottomNavigationHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottomNavigationHost.addView(buildBottomNavigation(), LinearLayout.LayoutParams(-1, dp(62)))
-        base.addView(bottomNavigationHost, LinearLayout.LayoutParams(-1, dp(62)))
+        bottomNavigationHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+            background = null
+        }
+        bottomNavigation = buildBottomNavigation()
+        bottomNavigationHost.addView(
+            bottomNavigation,
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
+        )
+        bottomControlsHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            background = null
+        }
+        miniPlayerContainer.layoutParams = LinearLayout.LayoutParams(
+            dp(336),
+            dp(84)
+        ).apply {
+            bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
+        }
+        bottomControlsHost.addView(miniPlayerContainer)
+        bottomControlsHost.addView(
+            bottomNavigationHost,
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
+        )
+        bottomControlsHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateMainScrollBottomPadding()
+        }
         root.addView(base, FrameLayout.LayoutParams(-1, -1))
+        root.addView(
+            bottomControlsHost,
+            FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(NexusUi.Spacing.bottomControlsEdgeInset)
+            }
+        )
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
+        }
         setContentView(root)
         when {
             intent.getBooleanExtra(EXTRA_OPEN_YOU, false) -> showYou()
@@ -395,7 +450,76 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): LinearLayout =
+    /**
+     * Size both floating controls from the same safe window width.
+     * Their vertical relationship is owned by bottomControlsHost, not separate bottom offsets.
+     */
+    private fun updateAdaptiveNavigationBounds(
+        safeLeft: Int = navigationLeftInsetPx,
+        safeRight: Int = navigationRightInsetPx
+    ) {
+        if (!::bottomControlsHost.isInitialized || !::bottomNavigationHost.isInitialized ||
+            !::bottomNavigation.isInitialized || !::miniPlayerContainer.isInitialized
+        ) return
+        val dockWidth = BottomLayoutGeometry.dockWidth(
+            availableWidthPx = rootContainer.width,
+            safeLeftPx = safeLeft,
+            safeRightPx = safeRight,
+            sideInsetPx = dp(16),
+            maxDockWidthPx = dp(336)
+        )
+        if (rootContainer.width <= 0 || dockWidth <= 0) return
+
+        bottomControlsHost.setPadding(safeLeft, 0, safeRight, 0)
+        val playerParams = miniPlayerContainer.layoutParams as? LinearLayout.LayoutParams
+            ?: return
+        playerParams.width = dockWidth
+        playerParams.height = dp(84)
+        playerParams.bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
+        miniPlayerContainer.layoutParams = playerParams
+
+        val navigationHostParams = bottomNavigationHost.layoutParams as? LinearLayout.LayoutParams
+            ?: return
+        navigationHostParams.width = -1
+        navigationHostParams.height = dp(NexusUi.Spacing.navigationHeight)
+        navigationHostParams.gravity = Gravity.CENTER_HORIZONTAL
+        bottomNavigationHost.layoutParams = navigationHostParams
+
+        val dockParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
+            ?: return
+        dockParams.width = dockWidth
+        dockParams.height = dp(NexusUi.Spacing.navigationHeight)
+        dockParams.gravity = Gravity.CENTER
+        dockParams.leftMargin = 0
+        dockParams.rightMargin = 0
+        bottomNavigation.layoutParams = dockParams
+        updateMainScrollBottomPadding()
+    }
+
+    /**
+     * Keep scrollable content clear of the measured bottom stack and its system-bar offset.
+     * Values are recomputed from the measured host; no fixed player/navigation height estimate.
+     */
+    private fun updateMainScrollBottomPadding() {
+        if (!::mainScroll.isInitialized || !::bottomControlsHost.isInitialized) return
+        val hostParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
+        val bottomMargin = hostParams?.bottomMargin ?: 0
+        val desiredPadding = BottomLayoutGeometry.contentBottomPadding(
+            controlsHeightPx = bottomControlsHost.height,
+            bottomMarginPx = bottomMargin,
+            extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
+        )
+        if (mainScroll.paddingBottom != desiredPadding) {
+            mainScroll.setPadding(
+                mainScroll.paddingLeft,
+                mainScroll.paddingTop,
+                mainScroll.paddingRight,
+                desiredPadding
+            )
+        }
+    }
+
+    private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
         NexusUi.bottomNavigation(
             context = this,
             selected = selected,
@@ -453,6 +577,7 @@ class MainActivity : Activity() {
     }
 
     private fun displayContent(view: View, key: String) {
+        if (activeContentKey == "rooms" && key != "rooms") roomScreen?.onPageHidden()
         if (mainScroll.childCount > 0) {
             when (activeContentKey) {
                 "home" -> homeScrollPosition = mainScroll.scrollY
@@ -462,6 +587,7 @@ class MainActivity : Activity() {
         activeContentKey = key
         mainScroll.removeAllViews()
         mainScroll.addView(view)
+        if (key == "rooms") roomScreen?.onPageShown()
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
             "search" -> searchScrollPosition
@@ -473,8 +599,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderBottomNavigation(selected: NexusUi.NavigationTab) {
-        bottomNavigationHost.removeAllViews()
-        bottomNavigationHost.addView(buildBottomNavigation(selected), LinearLayout.LayoutParams(-1, dp(62)))
+        bottomNavigation.setSelected(selected)
     }
 
     private fun showHome() {
@@ -599,12 +724,10 @@ class MainActivity : Activity() {
 
     private fun openRoomPage() {
         youRenderGeneration++
-        startActivity(
-            Intent(this, com.nexus.music.rooms.ListeningRoomActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        )
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
+        if (isActivityStarted) screen.onHostStart()
+        displayContent(screen, "rooms")
+        renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
     }
 
     /**
@@ -613,24 +736,39 @@ class MainActivity : Activity() {
      */
     private fun applySystemBarInsets(root: LinearLayout) {
         root.setOnApplyWindowInsetsListener { view, insets ->
+            val safeLeft: Int
+            val safeTop: Int
+            val safeRight: Int
+            val safeBottom: Int
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                view.setPadding(
-                    safeInsets.left,
-                    safeInsets.top,
-                    safeInsets.right,
-                    safeInsets.bottom
-                )
+                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                safeLeft = safeInsets.left
+                safeTop = safeInsets.top
+                safeRight = safeInsets.right
+                safeBottom = BottomLayoutGeometry.bottomInset(safeInsets.bottom, imeBottom)
             } else {
-                view.setPadding(
-                    insets.systemWindowInsetLeft,
-                    insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight,
-                    insets.systemWindowInsetBottom
-                )
+                safeLeft = insets.systemWindowInsetLeft
+                safeTop = insets.systemWindowInsetTop
+                safeRight = insets.systemWindowInsetRight
+                safeBottom = insets.systemWindowInsetBottom
             }
+            // The content root owns only the top/side safe area. The bottom coordinator
+            // owns the one and only bottom system-bar offset.
+            view.setPadding(safeLeft, safeTop, safeRight, 0)
+            navigationBottomInsetPx = safeBottom
+            navigationLeftInsetPx = safeLeft
+            navigationRightInsetPx = safeRight
+            val controlsParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
+            if (controlsParams != null) {
+                controlsParams.bottomMargin =
+                    navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
+                bottomControlsHost.layoutParams = controlsParams
+            }
+            updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
+            updateMainScrollBottomPadding()
             insets
         }
         root.requestApplyInsets()
@@ -851,12 +989,28 @@ class MainActivity : Activity() {
                 if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
                 playbackConnection?.togglePlayback()
             },
-            onSeekStarted = { isSeeking = true },
-            onSeekChanged = { isSeeking = true },
+            onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
+            onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
+            onPreviousTrack = { playbackConnection?.skipToPrevious() },
+            onNextTrack = { playbackConnection?.skipToNext() },
+            onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
+            onSeekStarted = {
+                isSeeking = true
+                pendingSeekPositionMs = null
+            },
+            onSeekChanged = { progress ->
+                isSeeking = true
+                val duration = lastPlaybackSnapshot.durationMs
+                if (duration > 0L) {
+                    elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+                }
+            },
             onSeekFinished = { progress ->
                 val duration = lastPlaybackSnapshot.durationMs
                 if (duration > 0L) {
                     val target = duration * progress.toLong() / playbackProgress.max
+                    pendingSeekPositionMs = target
+                    elapsedLabel.text = formatPlayerTime(target)
                     NexusHaptics.seekStep(playbackProgress, experienceSettings)
                     playbackConnection?.seekTo(target)
                 }
@@ -874,7 +1028,35 @@ class MainActivity : Activity() {
         playerTitle = player.title
         playerSubtitle = player.subtitle
         playPauseButton = player.playPause
+        playlistButton = player.playlist
+        elapsedLabel = player.elapsed
+        durationLabel = player.duration
         return player.container
+    }
+
+        private lateinit var playlistButton: ImageButton
+    private lateinit var elapsedLabel: TextView
+    private lateinit var durationLabel: TextView
+
+    private fun showCurrentTrackPlaylistChooser() {
+        val snapshot = lastPlaybackSnapshot
+        if (snapshot.sourceId.isBlank() || snapshot.title.isBlank()) return
+        val track = CatalogTrack(
+            url = snapshot.sourceId,
+            title = snapshot.title,
+            artist = snapshot.artist.takeIf(String::isNotBlank),
+            thumbnailUrl = snapshot.artworkUrl,
+            durationSeconds = snapshot.durationMs.takeIf { it > 0L }?.div(1000L),
+            viewCount = null
+        )
+        NexusHaptics.confirm(playlistButton, experienceSettings)
+        showPlaylistChooser(track)
+    }
+
+    private fun formatPlayerTime(ms: Long): String {
+        val total=(ms.coerceAtLeast(0L)/1000L)
+        return if(total>=3600) String.format(java.util.Locale.ROOT,"%d:%02d:%02d",total/3600,(total%3600)/60,total%60)
+        else String.format(java.util.Locale.ROOT,"%d:%02d",total/60,total%60)
     }
 
     private fun connectPlaybackService() {
@@ -901,6 +1083,19 @@ class MainActivity : Activity() {
             if (nowPlayingView.visibility == View.VISIBLE) nowPlayingView.render(snapshot)
         }
         scheduleProgressTicker(snapshot)
+        if (::elapsedLabel.isInitialized) {
+            val pending = pendingSeekPositionMs
+            if (isSeeking) {
+                // Keep the user's scrub preview visible even if the finger pauses mid-drag.
+            } else if (pending != null && kotlin.math.abs(snapshot.positionMs - pending) > 1_500L) {
+                elapsedLabel.text = formatPlayerTime(pending)
+            } else {
+                pendingSeekPositionMs = null
+                elapsedLabel.text = formatPlayerTime(snapshot.positionMs)
+            }
+        }
+        if (::durationLabel.isInitialized) durationLabel.text = formatPlayerTime(snapshot.durationMs)
+
         if (!snapshot.connected) {
             playerSubtitle.text = "Connecting to playback service…"
             playPauseButton.isEnabled = false
@@ -1999,6 +2194,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         isActivityStarted = true
+        roomScreen?.onHostStart()
         NexusPerformance.setForeground(true)
         jankMonitor?.setEnabled(true)
         if (::updateStatusText.isInitialized) checkForUpdates()
@@ -2006,6 +2202,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        roomScreen?.onHostStop()
         isActivityStarted = false
         NexusPerformance.setForeground(false)
         jankMonitor?.setEnabled(false)
@@ -2014,6 +2211,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        roomScreen?.onHostDestroy()
+        roomScreen = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backInvokedCallback?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
             backInvokedCallback = null
