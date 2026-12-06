@@ -168,6 +168,7 @@ class MainActivity : Activity() {
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
     private lateinit var mainScroll: RoomPageScrollView
+    private lateinit var roomViewport: FrameLayout
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomControlsHost: LinearLayout
@@ -387,6 +388,16 @@ class MainActivity : Activity() {
         updatePanel.addView(updateProgressContainer)
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Rooms must not be a child of the outer ScrollView. ScrollView measures its
+        // child with an unbounded vertical spec; MATCH_PARENT + weighted descendants
+        // therefore does not create a true viewport and the room can grow with chat.
+        // Give Rooms a separate, directly bounded sibling viewport instead.
+        roomViewport = FrameLayout(this).apply {
+            visibility = View.GONE
+            clipChildren = true
+            clipToPadding = true
+        }
+        base.addView(roomViewport, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
         bottomNavigationHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -463,7 +474,7 @@ class MainActivity : Activity() {
             val callback = android.window.OnBackInvokedCallback {
                 if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
                     nowPlayingView.visibility = View.GONE
-                } else if (::mainScroll.isInitialized && mainScroll.childCount > 0 && mainScroll.getChildAt(0) !== homeContent) {
+                } else if (activeContentKey != "home") {
                     showHome()
                 } else {
                     finishAffinity()
@@ -548,6 +559,11 @@ class MainActivity : Activity() {
                 desiredPadding
             )
         }
+        // The Rooms viewport is not scrollable, so reserve the dock's measured area
+        // in its own bounds rather than letting the room panel sit underneath it.
+        if (::roomViewport.isInitialized && roomViewport.paddingBottom != desiredPadding) {
+            roomViewport.setPadding(0, 0, 0, desiredPadding)
+        }
     }
 
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
@@ -616,29 +632,43 @@ class MainActivity : Activity() {
             }
         }
         activeContentKey = key
-        // Rooms is a fixed viewport: only its chat transcript may scroll. Suppress
-        // outer-page gestures and focus-driven auto-scroll while the composer is used.
-        mainScroll.pageScrollingEnabled = key != "rooms"
-        // The Rooms content must be clipped to its usable viewport; unlike Home/Search,
-        // it must never draw into the bottom inset reserved for the keyboard and dock.
-        mainScroll.clipToPadding = key == "rooms"
-        mainScroll.removeAllViews()
-        mainScroll.addView(
-            view,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (key == "rooms") ViewGroup.LayoutParams.MATCH_PARENT
-                else ViewGroup.LayoutParams.WRAP_CONTENT
+        if (key == "rooms") {
+            // A ScrollView never provides a bounded height to its direct child while
+            // measuring content. Do not host this screen inside it: use the sibling
+            // viewport, whose height is constrained by the Activity's available area.
+            mainScroll.visibility = View.GONE
+            roomViewport.visibility = View.VISIBLE
+            roomViewport.removeAllViews()
+            roomViewport.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
             )
-        )
-        if (key == "rooms") roomScreen?.onPageShown()
-        val restorePosition = when (key) {
-            "home" -> homeScrollPosition
-            "search" -> searchScrollPosition
-            else -> 0
-        }
-        mainScroll.post {
-            if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+            roomScreen?.onPageShown()
+        } else {
+            roomViewport.visibility = View.GONE
+            roomViewport.removeAllViews()
+            mainScroll.visibility = View.VISIBLE
+            mainScroll.pageScrollingEnabled = true
+            mainScroll.clipToPadding = false
+            mainScroll.removeAllViews()
+            mainScroll.addView(
+                view,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            val restorePosition = when (key) {
+                "home" -> homeScrollPosition
+                "search" -> searchScrollPosition
+                else -> 0
+            }
+            mainScroll.post {
+                if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+            }
         }
     }
 
