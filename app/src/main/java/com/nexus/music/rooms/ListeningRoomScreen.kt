@@ -288,21 +288,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
         memberBadgesRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(1), dp(4), dp(1))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(18, 20, 22))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.argb(150, 218, 222, 226))
-            }
-            elevation = dp(8).toFloat()
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
             clipChildren = false
             clipToPadding = false
         }
-        // Small floating overlays do not reserve layout space or obstruct the scroll viewport.
-        chatFrame.addView(memberBadgesRow, FrameLayout.LayoutParams(-2, dp(22), Gravity.BOTTOM or Gravity.END).apply {
-            marginEnd = dp(8)
-            bottomMargin = dp(6)
+        // Each member gets an independent floating badge; neither reserves chat space.
+        chatFrame.addView(memberBadgesRow, FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP or Gravity.START).apply {
+            marginStart = dp(8)
+            topMargin = dp(8)
         })
         typingIndicator = label("typing…", 10f, muted).apply {
             includeFontPadding = false
@@ -337,6 +331,19 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             if (isChatNearBottom()) {
                 newMessageBadge.visibility = View.GONE
                 markRoomMessagesSeen()
+            }
+        }
+        // When the IME opens, the chat viewport becomes shorter. Re-anchor to the
+        // latest message after that resize instead of preserving the old scroll offset.
+        chatScrollView.addOnLayoutChangeListener { view, _, _, _, bottom, _, oldTop, _, oldBottom ->
+            val newHeight = bottom - view.top
+            val oldHeight = oldBottom - oldTop
+            if (newHeight < oldHeight && messageInput.hasFocus()) {
+                view.post {
+                    chatScrollView.fullScroll(View.FOCUS_DOWN)
+                    newMessageBadge.visibility = View.GONE
+                    markRoomMessagesSeen()
+                }
             }
         }
         updateMemberBadges(1)
@@ -774,7 +781,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             roomSessionGeneration != sessionGeneration ||
             requestGeneration != messageRefreshGeneration
         ) return
-        val wasAtBottom = messagesBox.childCount == 0 || isChatNearBottom()
+        val shouldFollowNewMessages = messagesBox.childCount == 0 || messagesBehindViewport() <= 15
         if (messages.isEmpty()) {
             initialMessagesLoaded = true
             if (messagesBox.childCount > 0) messagesBox.removeAllViews()
@@ -809,7 +816,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val incomingIds = visibleMessages.map { it.id }
         if (incomingIds == currentIds) {
             refreshPeerReadReceipt()
-            if (wasAtBottom) markRoomMessagesSeen()
+            if (isChatNearBottom()) markRoomMessagesSeen()
             return
         }
 
@@ -831,7 +838,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
         refreshPeerReadReceipt()
         chatScrollView.post {
-            if (wasAtBottom) {
+            if (shouldFollowNewMessages) {
+                // Stay with the conversation while the reader is within ~15 messages
+                // of the tail; only show the jump affordance when they are farther back.
                 chatScrollView.smoothScrollTo(0, messagesBox.height)
                 newMessageBadge.visibility = View.GONE
                 markRoomMessagesSeen()
@@ -846,26 +855,23 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
         val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
         val maxBubbleWidth = ((chatScrollView.width.takeIf { it > 0 }
-            ?: resources.displayMetrics.widthPixels) * 0.56f).toInt().coerceAtLeast(dp(120))
+            ?: resources.displayMetrics.widthPixels) * 0.52f).toInt().coerceAtLeast(dp(112))
         val bubble = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(if (mine) Color.rgb(232, 235, 238) else raised, 17)
             setPadding(dp(11), dp(8), dp(11), dp(7))
         }
-        bubble.addView(label(if (mine) "YOU" else "ROOM MEMBER", 8.5f, bubbleMeta, true).apply {
-            letterSpacing = .07f
-            includeFontPadding = false
-            typeface = NexusDesignSystem.Type.technical(host)
-        })
+        // No sender label inside the bubble: alignment already distinguishes the sender.
+        // This keeps short messages compact and avoids the oversized, boxed appearance.
         val body = label(message.body, 13f, bubbleText).apply {
             includeFontPadding = false
             maxWidth = maxBubbleWidth - dp(22)
             setLineSpacing(dp(1).toFloat(), 1f)
         }
-        bubble.addView(body, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        bubble.addView(body, LinearLayout.LayoutParams(-2, -2))
         val footer = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            gravity = (if (mine) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
         }
         footer.addView(label(formatTime(message.createdAt), 8.5f, bubbleMeta).apply {
             includeFontPadding = false
@@ -874,11 +880,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         if (mine) {
             val sentAt = parseTimestamp(message.createdAt) ?: 0L
             val seen = sentAt > 0L && peerReadAtMillis >= sentAt
-            footer.addView(label(if (seen) "✓✓" else "✓", 10f,
-                if (seen) Color.rgb(60, 145, 205) else bubbleMeta, true).apply {
-                includeFontPadding = false
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
+            val tick = ImageView(host).apply {
+                setImageResource(if (seen) R.drawable.ic_chat_check_double else R.drawable.ic_chat_check_single)
+                setColorFilter(if (seen) Color.rgb(60, 145, 205) else bubbleMeta)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = if (seen) "Seen" else "Sent"
+            }
+            footer.addView(tick, LinearLayout.LayoutParams(dp(13), dp(10)).apply {
+                marginStart = dp(3)
+            })
         }
         bubble.addView(footer, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
         return LinearLayout(host).apply {
@@ -892,6 +902,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun isChatNearBottom(): Boolean {
         if (!::chatScrollView.isInitialized || !::messagesBox.isInitialized) return true
         return messagesBox.height - (chatScrollView.scrollY + chatScrollView.height) <= dp(56)
+    }
+
+    /** Number of message rows fully below the visible viewport. */
+    private fun messagesBehindViewport(): Int {
+        if (!::chatScrollView.isInitialized || !::messagesBox.isInitialized) return 0
+        val viewportBottom = chatScrollView.scrollY + chatScrollView.height
+        for (index in 0 until messagesBox.childCount) {
+            if (messagesBox.getChildAt(index).top >= viewportBottom) {
+                return messagesBox.childCount - index
+            }
+        }
+        return 0
     }
 
     private fun markRoomMessagesSeen() {
@@ -1033,15 +1055,20 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun updateMemberBadges(activeMembers: Int) {
         if (!::memberBadgesRow.isInitialized) return
         memberBadgesRow.removeAllViews()
-        val badge = label(if (activeMembers >= 2) "YOU · PARTNER" else "YOU", 8f,
-            Color.rgb(8, 9, 10), true).apply {
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            letterSpacing = 0.02f
-            setPadding(dp(6), 0, dp(6), 0)
-            background = rounded(Color.rgb(232, 235, 238), 9)
+        fun addMemberBadge(text: String, first: Boolean) {
+            val badge = label(text, 8f, Color.rgb(8, 9, 10), true).apply {
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                letterSpacing = 0.02f
+                setPadding(dp(6), 0, dp(6), 0)
+                background = rounded(Color.rgb(232, 235, 238), 9)
+            }
+            memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(16)).apply {
+                if (!first) marginStart = dp(4)
+            })
         }
-        memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(16)))
+        addMemberBadge("YOU", true)
+        if (activeMembers >= 2) addMemberBadge("PARTNER", false)
     }
 
     private fun startPresenceSync() {
@@ -1226,18 +1253,16 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             letterSpacing = 0.005f
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        // Reserve the icon's width so the label is centered in the visual
-        // space beside it, rather than being pushed off-center by the overlay.
-        content.addView(caption, FrameLayout.LayoutParams(-1, -1).apply {
-            marginEnd = dp(15)
-        })
+        // Center the caption against the full button width. The icon is an
+        // independent end overlay and must not shift the text's center.
+        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        content.addView(icon, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        content.addView(icon, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.END or Gravity.CENTER_VERTICAL).apply {
             marginEnd = dp(1)
         })
         container.addView(content, LinearLayout.LayoutParams(-1, -1))
