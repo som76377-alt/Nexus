@@ -381,8 +381,8 @@ class MainActivity : Activity() {
             background = null
         }
         miniPlayerContainer.layoutParams = LinearLayout.LayoutParams(
-            dp(360),
-            dp(100)
+            dp(336),
+            dp(84)
         ).apply {
             bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         }
@@ -466,7 +466,7 @@ class MainActivity : Activity() {
             safeLeftPx = safeLeft,
             safeRightPx = safeRight,
             sideInsetPx = dp(16),
-            maxDockWidthPx = dp(360)
+            maxDockWidthPx = dp(336)
         )
         if (rootContainer.width <= 0 || dockWidth <= 0) return
 
@@ -474,7 +474,7 @@ class MainActivity : Activity() {
         val playerParams = miniPlayerContainer.layoutParams as? LinearLayout.LayoutParams
             ?: return
         playerParams.width = dockWidth
-        playerParams.height = dp(100)
+        playerParams.height = dp(84)
         playerParams.bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         miniPlayerContainer.layoutParams = playerParams
 
