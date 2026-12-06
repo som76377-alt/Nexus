@@ -152,7 +152,7 @@ internal class RoomRealtimeClient(
                             val data = message.optJSONObject("payload")
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
-                                "room_messages" -> onChatSignal()
+                                "room_messages", "room_typing", "room_message_receipts" -> onChatSignal()
                             }
                         }
                         "broadcast" -> {
