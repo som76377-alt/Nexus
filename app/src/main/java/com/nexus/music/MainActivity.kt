@@ -199,6 +199,7 @@ class MainActivity : Activity() {
     private var searchGeneration = 0L
     private var youRenderGeneration = 0L
     private var isSeeking = false
+    private var pendingSeekPositionMs: Long? = null
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
@@ -993,16 +994,23 @@ class MainActivity : Activity() {
             onPreviousTrack = { playbackConnection?.skipToPrevious() },
             onNextTrack = { playbackConnection?.skipToNext() },
             onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
-            onSeekStarted = { isSeeking = true },
+            onSeekStarted = {
+                isSeeking = true
+                pendingSeekPositionMs = null
+            },
             onSeekChanged = { progress ->
                 isSeeking = true
                 val duration = lastPlaybackSnapshot.durationMs
-                if (duration > 0L) elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+                if (duration > 0L) {
+                    elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+                }
             },
             onSeekFinished = { progress ->
                 val duration = lastPlaybackSnapshot.durationMs
                 if (duration > 0L) {
                     val target = duration * progress.toLong() / playbackProgress.max
+                    pendingSeekPositionMs = target
+                    elapsedLabel.text = formatPlayerTime(target)
                     NexusHaptics.seekStep(playbackProgress, experienceSettings)
                     playbackConnection?.seekTo(target)
                 }
@@ -1075,7 +1083,17 @@ class MainActivity : Activity() {
             if (nowPlayingView.visibility == View.VISIBLE) nowPlayingView.render(snapshot)
         }
         scheduleProgressTicker(snapshot)
-        if (::elapsedLabel.isInitialized) elapsedLabel.text = formatPlayerTime(snapshot.positionMs)
+        if (::elapsedLabel.isInitialized) {
+            val pending = pendingSeekPositionMs
+            if (isSeeking) {
+                // Keep the user's scrub preview visible even if the finger pauses mid-drag.
+            } else if (pending != null && kotlin.math.abs(snapshot.positionMs - pending) > 1_500L) {
+                elapsedLabel.text = formatPlayerTime(pending)
+            } else {
+                pendingSeekPositionMs = null
+                elapsedLabel.text = formatPlayerTime(snapshot.positionMs)
+            }
+        }
         if (::durationLabel.isInitialized) durationLabel.text = formatPlayerTime(snapshot.durationMs)
 
         if (!snapshot.connected) {
