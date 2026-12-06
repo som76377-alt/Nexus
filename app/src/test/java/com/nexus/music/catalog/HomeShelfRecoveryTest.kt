@@ -220,6 +220,27 @@ class HomeShelfRecoveryTest {
         assertEquals(listOf("b", "a", "b"), rendered)
     }
 
+    @Test
+    fun homeFeedPagesAppendOnlyAndDoNotReacceptExistingShelves() {
+        val state = HomeDiscoveryRenderState()
+        state.beginGeneration(7L)
+
+        assertEquals(listOf("first", "second"), state.acceptPage(7L, listOf("first", "second")))
+        assertEquals(listOf("third"), state.acceptPage(7L, listOf("second", "third", "third")))
+        assertTrue(state.acceptPage(6L, listOf("late-result")).isEmpty())
+    }
+
+    @Test
+    fun newHomeGenerationResetsTheFeedForAnExplicitReroll() {
+        val state = HomeDiscoveryRenderState()
+        state.beginGeneration(1L)
+        assertEquals(listOf("shared-id"), state.acceptPage(1L, listOf("shared-id")))
+
+        state.beginGeneration(2L)
+        assertTrue(state.acceptPage(1L, listOf("stale-page")).isEmpty())
+        assertEquals(listOf("shared-id"), state.acceptPage(2L, listOf("shared-id")))
+    }
+
     private fun track(id: Int) = CatalogTrack(
         url = "https://www.youtube.com/watch?v=track$id",
         title = "Track $id",
