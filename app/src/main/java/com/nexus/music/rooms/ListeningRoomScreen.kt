@@ -248,9 +248,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             background = rounded(surface, 18)
             clipChildren = true
             clipToPadding = true
+            minimumHeight = dp(120)
         }
         chatScrollView = ScrollView(host).apply {
-            isFillViewport = true
+            // Message content is allowed to grow; its viewport is constrained by
+            // chatFrame and never participates in measuring the room panel.
+            isFillViewport = false
             isSmoothScrollingEnabled = true
             isNestedScrollingEnabled = false
             clipChildren = true
@@ -274,7 +277,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             setPadding(dp(10), dp(10), dp(10), dp(8))
         }
         chatScrollView.addView(messagesBox, FrameLayout.LayoutParams(-1, -2))
-        chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
+        chatFrame.addView(
+            chatScrollView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
         memberBadgesRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -713,9 +722,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             roomSessionGeneration != sessionGeneration ||
             requestGeneration != messageRefreshGeneration
         ) return
-        val previousScrollY = chatScrollView.scrollY
-        val wasAtBottom = chatScrollView.height == 0 ||
-            chatScrollView.scrollY + chatScrollView.height >= messagesBox.height - dp(48)
         if (messages.isEmpty()) {
             initialMessagesLoaded = true
             if (messagesBox.childCount == 1 && messagesBox.getChildAt(0).tag == "empty") return
@@ -725,7 +731,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     tag = "empty"
                 }
             )
-            chatScrollView.post { chatScrollView.scrollTo(0, 0) }
+            chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
             return
         }
 
@@ -753,7 +759,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     tag = "empty"
                 }
             )
-            chatScrollView.post { chatScrollView.scrollTo(0, 0) }
+            chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
             return
         }
         val currentIds = (0 until messagesBox.childCount).mapNotNull { index ->
@@ -807,10 +813,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 })
                 messagesBox.addView(row)
         }
-        chatScrollView.post {
-            if (wasAtBottom) chatScrollView.fullScroll(View.FOCUS_DOWN)
-            else chatScrollView.scrollTo(0, previousScrollY)
-        }
+        // Always follow the newest incoming or sent message. The fixed viewport
+        // stays the same size; only the ScrollView's message content moves.
+        chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun sendPing() {
@@ -881,7 +886,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
         addBadge("YOU", true)
         if (activeMembers >= 2) addBadge("PARTNER", true)
-        else addBadge("WAITING", false)
     }
 
     private fun startPresenceSync() {
@@ -1063,7 +1067,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
+        content.addView(
+            caption,
+            FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
+        )
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
