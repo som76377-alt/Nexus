@@ -400,11 +400,11 @@ object NexusUi {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, 16).toFloat()
+                cornerRadius = dp(context, 22).toFloat()
                 setColor(Color.rgb(6, 7, 8))
                 setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
             }
-            setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
+            setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 4))
             clipToOutline = true
             clipChildren = true
             clipToPadding = true
@@ -413,14 +413,14 @@ object NexusUi {
         val progress = SeekBar(context).apply {
             max = 1000
             background = null
-            setPadding(dp(context, 7), 0, dp(context, 7), 0)
-            minimumHeight = dp(context, 24)
+            setPadding(dp(context, 5), 0, dp(context, 5), 0)
+            minimumHeight = dp(context, 22)
             splitTrack = false
-            thumbOffset = dp(context, 7)
+            thumbOffset = dp(context, 6)
             thumb = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(white)
-                setSize(dp(context, 14), dp(context, 14))
+                setSize(dp(context, 12), dp(context, 12))
             }
             progressTintList = ColorStateList.valueOf(white)
             thumbTintList = ColorStateList.valueOf(white)
@@ -443,7 +443,7 @@ object NexusUi {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Colors.surface)
-                cornerRadius = dp(context, 12).toFloat()
+                cornerRadius = dp(context, 11).toFloat()
             }
             clipToOutline = true
             contentDescription = "Now playing artwork"
@@ -487,7 +487,7 @@ object NexusUi {
                 ColorStateList.valueOf(Color.argb(38, 255, 255, 255)),
                 GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(context, 12).toFloat()
+                    cornerRadius = dp(context, 10).toFloat()
                     setColor(Color.TRANSPARENT)
                 },
                 null
@@ -499,7 +499,7 @@ object NexusUi {
             minimumWidth = dp(context, 48)
             minimumHeight = dp(context, 48)
             setOnClickListener { click() }
-            layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
+            layoutParams = LinearLayout.LayoutParams(dp(context, 44), dp(context, 44))
         }
 
         val playlist = iconButton(
@@ -511,7 +511,7 @@ object NexusUi {
         val trackInfo = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(title, LinearLayout.LayoutParams(-1, dp(context, 20)))
+            addView(title, LinearLayout.LayoutParams(-1, dp(context, 18)))
             addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 16)))
         }
 
@@ -533,7 +533,7 @@ object NexusUi {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(rewind, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
-                marginEnd = dp(context, 6)
+                marginEnd = dp(context, 4)
             })
             addView(playPause, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
                 marginEnd = dp(context, 6)
@@ -546,28 +546,28 @@ object NexusUi {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            addView(artworkFrame, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)))
-            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 44), 1f).apply {
+            addView(artworkFrame, LinearLayout.LayoutParams(dp(context, 42), dp(context, 42)))
+            addView(trackInfo, LinearLayout.LayoutParams(0, dp(context, 40), 1f).apply {
                 marginStart = dp(context, 8)
                 marginEnd = dp(context, 4)
             })
             addView(playbackActions, LinearLayout.LayoutParams(-2, dp(context, 48)))
         }
-        panel.addView(topRow, LinearLayout.LayoutParams(-1, dp(context, 56)))
+        panel.addView(topRow, LinearLayout.LayoutParams(-1, dp(context, 48)))
 
         // One continuous scrub line with elapsed and total time at its ends, as in the sketch.
         val seekRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(elapsed, LinearLayout.LayoutParams(dp(context, 38), dp(context, 28)))
-            addView(progress, LinearLayout.LayoutParams(0, dp(context, 28), 1f).apply {
+            addView(elapsed, LinearLayout.LayoutParams(dp(context, 34), dp(context, 24)))
+            addView(progress, LinearLayout.LayoutParams(0, dp(context, 24), 1f).apply {
                 marginStart = dp(context, 4)
                 marginEnd = dp(context, 4)
             })
-            addView(duration, LinearLayout.LayoutParams(dp(context, 42), dp(context, 28)))
+            addView(duration, LinearLayout.LayoutParams(dp(context, 36), dp(context, 24)))
         }
-        panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 28)).apply {
-            topMargin = dp(context, 4)
+        panel.addView(seekRow, LinearLayout.LayoutParams(-1, dp(context, 24)).apply {
+            topMargin = dp(context, 2)
         })
 
         // The playlist view remains available to existing Activity state, but intentionally
