@@ -809,6 +809,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val incomingIds = visibleMessages.map { it.id }
         if (incomingIds == currentIds) {
             refreshPeerReadReceipt()
+            if (wasAtBottom) markRoomMessagesSeen()
             return
         }
 
