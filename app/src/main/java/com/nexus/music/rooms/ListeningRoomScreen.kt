@@ -713,6 +713,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             roomSessionGeneration != sessionGeneration ||
             requestGeneration != messageRefreshGeneration
         ) return
+        val previousScrollY = chatScrollView.scrollY
         val wasAtBottom = chatScrollView.height == 0 ||
             chatScrollView.scrollY + chatScrollView.height >= messagesBox.height - dp(48)
         if (messages.isEmpty()) {
@@ -806,8 +807,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 })
                 messagesBox.addView(row)
         }
-        if (wasAtBottom) {
-            chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
+        chatScrollView.post {
+            if (wasAtBottom) chatScrollView.fullScroll(View.FOCUS_DOWN)
+            else chatScrollView.scrollTo(0, previousScrollY)
         }
     }
 
