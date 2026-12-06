@@ -66,6 +66,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private lateinit var roomCodeLabel: TextView
     private lateinit var pingButton: LinearLayout
     private lateinit var messagesBox: LinearLayout
+    private lateinit var participantCountLabel: TextView
     private lateinit var chatScrollView: ScrollView
     private lateinit var messageInput: EditText
     private lateinit var sendButton: Button
@@ -242,6 +243,26 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginStart = dp(8)
         })
         roomPanel.addView(playbackFailureRow, params(8))
+
+        // Compact, fixed chat heading strip: presence never overlays or obscures messages.
+        val chatHeadingStrip = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+        }
+        chatHeadingStrip.addView(label("CHAT", 10f, muted, true).apply {
+            letterSpacing = .10f
+            includeFontPadding = false
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        participantCountLabel = label("1 / 2 CONNECTED", 10f, muted, true).apply {
+            includeFontPadding = false
+            letterSpacing = .035f
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        chatHeadingStrip.addView(participantCountLabel, LinearLayout.LayoutParams(-2, -2))
+        roomPanel.addView(chatHeadingStrip, LinearLayout.LayoutParams(-1, dp(22)).apply {
+            bottomMargin = dp(3)
+        })
 
         val chatFrame = FrameLayout(host).apply {
             background = rounded(surface, 18)
@@ -865,6 +886,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 try {
                     val count = PlaybackService.awaitRoomsApi().activeMemberCount(id)
                     if (roomId == id && roomSessionGeneration == generation) {
+                        participantCountLabel.text = "$count / 2 CONNECTED"
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1035,19 +1057,22 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        content.addView(
-            caption,
-            FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
-        )
+        val centeredGroup = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        content.addView(icon, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = dp(1)
+        centeredGroup.addView(icon, LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+            marginEnd = dp(6)
         })
+        caption.typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
+        centeredGroup.addView(caption, LinearLayout.LayoutParams(-2, -1))
+        content.addView(centeredGroup, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
         container.addView(content, LinearLayout.LayoutParams(-1, -1))
         return container to caption
     }
@@ -1061,6 +1086,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun actionButton(value: String, primary: Boolean) = Button(host).apply {
         text = value
         textSize = 13f
+        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        includeFontPadding = false
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0
