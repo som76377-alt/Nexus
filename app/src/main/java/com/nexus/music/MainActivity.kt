@@ -100,6 +100,32 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.random.Random
 
+/**
+ * The outer content viewport is normally scrollable for Home/Search. Rooms instead
+ * owns a fixed screen compartment; its message ScrollView handles all chat scrolling.
+ * Disabling rectangle requests also prevents the focused composer from shifting the
+ * whole room compartment when the IME opens.
+ */
+private class RoomPageScrollView(context: android.content.Context) : ScrollView(context) {
+    var pageScrollingEnabled: Boolean = true
+
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (pageScrollingEnabled) super.onInterceptTouchEvent(event) else false
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (pageScrollingEnabled) super.onTouchEvent(event) else false
+
+    override fun requestChildRectangleOnScreen(
+        child: View,
+        rectangle: android.graphics.Rect,
+        immediate: Boolean
+    ): Boolean = if (pageScrollingEnabled) {
+        super.requestChildRectangleOnScreen(child, rectangle, immediate)
+    } else {
+        false
+    }
+}
+
 class MainActivity : Activity() {
     private enum class SearchSort { RELEVANCE, POPULAR, TITLE, DURATION }
 
@@ -141,7 +167,7 @@ class MainActivity : Activity() {
     private lateinit var playbackProgress: SeekBar
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
-    private lateinit var mainScroll: ScrollView
+    private lateinit var mainScroll: RoomPageScrollView
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomControlsHost: LinearLayout
@@ -186,6 +212,7 @@ class MainActivity : Activity() {
     private var navigationBottomInsetPx = 0
     private var navigationLeftInsetPx = 0
     private var navigationRightInsetPx = 0
+    private var imeBottomInsetPx = 0
     private var homeScrollPosition = 0
     private var searchScrollPosition = 0
 
@@ -250,7 +277,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenBackground)
         }
-        val scroll = ScrollView(this).apply {
+        val scroll = RoomPageScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
         }
@@ -503,10 +530,14 @@ class MainActivity : Activity() {
     private fun updateMainScrollBottomPadding() {
         if (!::mainScroll.isInitialized || !::bottomControlsHost.isInitialized) return
         val hostParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
-        val bottomMargin = hostParams?.bottomMargin ?: 0
+        // The host itself is already shortened by the IME inset. Subtract that same
+        // inset from the dock margin so the keyboard area is reserved exactly once.
+        val bottomMarginExcludingIme = (
+            (hostParams?.bottomMargin ?: 0) - imeBottomInsetPx
+        ).coerceAtLeast(0)
         val desiredPadding = BottomLayoutGeometry.contentBottomPadding(
             controlsHeightPx = bottomControlsHost.height,
-            bottomMarginPx = bottomMargin,
+            bottomMarginPx = bottomMarginExcludingIme,
             extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
         )
         if (mainScroll.paddingBottom != desiredPadding) {
@@ -585,8 +616,21 @@ class MainActivity : Activity() {
             }
         }
         activeContentKey = key
+        // Rooms is a fixed viewport: only its chat transcript may scroll. Suppress
+        // outer-page gestures and focus-driven auto-scroll while the composer is used.
+        mainScroll.pageScrollingEnabled = key != "rooms"
+        // The Rooms content must be clipped to its usable viewport; unlike Home/Search,
+        // it must never draw into the bottom inset reserved for the keyboard and dock.
+        mainScroll.clipToPadding = key == "rooms"
         mainScroll.removeAllViews()
-        mainScroll.addView(view)
+        mainScroll.addView(
+            view,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (key == "rooms") ViewGroup.LayoutParams.MATCH_PARENT
+                else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         if (key == "rooms") roomScreen?.onPageShown()
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
@@ -740,11 +784,12 @@ class MainActivity : Activity() {
             val safeTop: Int
             val safeRight: Int
             val safeBottom: Int
+            var imeBottom = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
                 safeLeft = safeInsets.left
                 safeTop = safeInsets.top
                 safeRight = safeInsets.right
@@ -757,7 +802,11 @@ class MainActivity : Activity() {
             }
             // The content root owns only the top/side safe area. The bottom coordinator
             // owns the one and only bottom system-bar offset.
-            view.setPadding(safeLeft, safeTop, safeRight, 0)
+            imeBottomInsetPx = imeBottom.coerceAtLeast(0)
+            // Edge-to-edge keeps the window behind the IME. Reduce this content host's
+            // actual child viewport to the keyboard's top edge instead of merely moving
+            // the floating dock and letting the Rooms panel extend behind the keyboard.
+            view.setPadding(safeLeft, safeTop, safeRight, imeBottomInsetPx)
             navigationBottomInsetPx = safeBottom
             navigationLeftInsetPx = safeLeft
             navigationRightInsetPx = safeRight
