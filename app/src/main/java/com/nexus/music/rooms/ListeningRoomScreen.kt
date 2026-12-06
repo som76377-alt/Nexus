@@ -248,7 +248,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             background = rounded(surface, 18)
             clipChildren = true
             clipToPadding = true
-            minimumHeight = dp(120)
         }
         chatScrollView = ScrollView(host).apply {
             // Message content is allowed to grow; its viewport is constrained by
@@ -1064,6 +1063,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setPadding(0, 0, 0, 0)
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
