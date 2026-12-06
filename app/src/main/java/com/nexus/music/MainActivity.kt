@@ -514,7 +514,9 @@ class MainActivity : Activity() {
             extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
         )
         val effectivePadding = desiredPadding
-        if (::roomHost.isInitialized && roomHost.paddingBottom != effectivePadding) {\n            roomHost.setPadding(roomHost.paddingLeft, roomHost.paddingTop, roomHost.paddingRight, effectivePadding)\n        }\n        if (mainScroll.paddingBottom != effectivePadding) {
+        if (::roomHost.isInitialized && roomHost.paddingBottom != effectivePadding) {
+            roomHost.setPadding(roomHost.paddingLeft, roomHost.paddingTop, roomHost.paddingRight, effectivePadding)
+        }\n        if (mainScroll.paddingBottom != effectivePadding) {
             mainScroll.setPadding(
                 mainScroll.paddingLeft,
                 mainScroll.paddingTop,
