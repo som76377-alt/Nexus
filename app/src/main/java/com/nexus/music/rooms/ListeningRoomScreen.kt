@@ -227,7 +227,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         messageInput = EditText(host).apply {
             hint = "Write a message…"
             setHintTextColor(muted)
-            setTextColor(foreground)
+            setTextColor(this@ListeningRoomScreen.foreground)
             textSize = 14f
             maxLines = 3
             setBackground(rounded(surface, 18))
@@ -387,7 +387,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         codeInput = EditText(host).apply {
             hint = "Enter room code"
             setHintTextColor(muted)
-            setTextColor(foreground)
+            setTextColor(this@ListeningRoomScreen.foreground)
             textSize = 16f
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -809,7 +809,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         minHeight = dp(52)
         minimumHeight = dp(52)
         setPadding(dp(14), 0, dp(14), 0)
-        setTextColor(if (primary) Color.rgb(8, 9, 10) else foreground)
+        setTextColor(if (primary) Color.rgb(8, 9, 10) else this@ListeningRoomScreen.foreground)
         typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         background = if (primary) {
             rounded(Color.rgb(232, 235, 238), 28)
