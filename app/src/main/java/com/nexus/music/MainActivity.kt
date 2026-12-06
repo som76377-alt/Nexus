@@ -142,6 +142,7 @@ class MainActivity : Activity() {
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
     private lateinit var mainScroll: ScrollView
+    private lateinit var roomHost: FrameLayout
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomControlsHost: LinearLayout
@@ -256,9 +257,6 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         mainScroll = scroll
-        mainScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updateRoomContentViewportHeight()
-        }
         scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             if (scroll.childCount > 0 &&
                 scrollY + scroll.height >= scroll.getChildAt(0).height - dp(420)
@@ -364,6 +362,8 @@ class MainActivity : Activity() {
         updatePanel.addView(updateProgressContainer)
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        roomHost = FrameLayout(this).apply { visibility = View.GONE; clipChildren = true; clipToPadding = true }
+        base.addView(roomHost, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
         bottomNavigationHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -440,7 +440,7 @@ class MainActivity : Activity() {
             val callback = android.window.OnBackInvokedCallback {
                 if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
                     nowPlayingView.visibility = View.GONE
-                } else if (::mainScroll.isInitialized && mainScroll.childCount > 0 && mainScroll.getChildAt(0) !== homeContent) {
+                } else if (::mainScroll.isInitialized && activeContentKey != "home") {
                     showHome()
                 } else {
                     finishAffinity()
@@ -513,7 +513,7 @@ class MainActivity : Activity() {
             bottomMarginPx = bottomMargin,
             extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
         )
-        val effectivePadding = if (roomImeVisible) 0 else desiredPadding
+        val effectivePadding = desiredPadding
         if (mainScroll.paddingBottom != effectivePadding) {
             mainScroll.setPadding(
                 mainScroll.paddingLeft,
@@ -521,26 +521,6 @@ class MainActivity : Activity() {
                 mainScroll.paddingRight,
                 effectivePadding
             )
-        }
-        updateRoomContentViewportHeight()
-    }
-
-    /**
-     * ScrollView measures its child with an unbounded vertical spec. Explicitly
-     * size the room page to the visible viewport so its weighted chat area stays
-     * fixed and the message composer remains inside the keyboard-safe window.
-     */
-    private fun updateRoomContentViewportHeight() {
-        if (!::mainScroll.isInitialized || activeContentKey != "rooms" ||
-            mainScroll.childCount == 0
-        ) return
-        val targetHeight = (mainScroll.height - mainScroll.paddingTop - mainScroll.paddingBottom)
-            .coerceAtLeast(0)
-        val child = mainScroll.getChildAt(0)
-        val params = child.layoutParams ?: return
-        if (params.height != targetHeight) {
-            params.height = targetHeight
-            child.layoutParams = params
         }
     }
 
@@ -603,29 +583,25 @@ class MainActivity : Activity() {
 
     private fun displayContent(view: View, key: String) {
         if (activeContentKey == "rooms" && key != "rooms") roomScreen?.onPageHidden()
-        if (mainScroll.childCount > 0) {
+        if (activeContentKey != "rooms") {
             when (activeContentKey) {
                 "home" -> homeScrollPosition = mainScroll.scrollY
                 "search" -> searchScrollPosition = mainScroll.scrollY
             }
         }
         activeContentKey = key
-        mainScroll.removeAllViews()
-        mainScroll.addView(
-            view,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (key == "rooms") {
-                    (mainScroll.height - mainScroll.paddingTop - mainScroll.paddingBottom)
-                        .coerceAtLeast(0)
-                } else {
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                }
-            )
-        )
         if (key == "rooms") {
-            mainScroll.post { updateRoomContentViewportHeight() }
+            mainScroll.visibility = View.GONE
+            roomHost.visibility = View.VISIBLE
+            roomHost.removeAllViews()
+            roomHost.addView(view, FrameLayout.LayoutParams(-1, -1))
             roomScreen?.onPageShown()
+        } else {
+            roomHost.visibility = View.GONE
+            roomHost.removeAllViews()
+            mainScroll.visibility = View.VISIBLE
+            mainScroll.removeAllViews()
+            mainScroll.addView(view, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
@@ -633,7 +609,7 @@ class MainActivity : Activity() {
             else -> 0
         }
         mainScroll.post {
-            if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+            if (activeContentKey == key && key != "rooms") mainScroll.scrollTo(0, restorePosition)
         }
     }
 
