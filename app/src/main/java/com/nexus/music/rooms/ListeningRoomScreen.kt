@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -16,6 +18,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -47,6 +50,8 @@ import java.util.Locale
  * which observes the MediaSession's one ExoPlayer and reconciles the authoritative room snapshot.
  * This view observes room state and refreshes the room's chat history.
  */
+private const val ROOM_PING_MESSAGE_BODY = "[[NEXUS_ROOM_PING_V1]]"
+
 class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -57,11 +62,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private lateinit var createButton: Button
     private lateinit var roomPanel: LinearLayout
     private lateinit var roomActions: LinearLayout
-    private lateinit var inviteText: TextView
+    private lateinit var roomCodeButton: LinearLayout
+    private lateinit var roomCodeLabel: TextView
+    private lateinit var pingButton: LinearLayout
     private lateinit var messagesBox: LinearLayout
     private lateinit var messageInput: EditText
     private lateinit var sendButton: Button
-    private lateinit var copyCodeButton: Button
     private lateinit var playbackFailureRow: LinearLayout
     private lateinit var playbackFailureText: TextView
     private lateinit var playbackRetryButton: Button
@@ -79,6 +85,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var roomController: RoomController? = null
     private var roomStateJob: Job? = null
     private var lastChatSignalVersion = 0L
+    private var initialMessagesLoaded = false
+    private val handledPingMessageIds = mutableSetOf<String>()
+    private var pingRequestBusy = false
     private var isActivityStarted = false
     private var hostStarted = false
     private var pageVisible = false
@@ -168,22 +177,44 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val roomHeader = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
-        inviteText = label("Room active", 12f, accent, true).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        roomHeader.addView(inviteText, LinearLayout.LayoutParams(0, -2, 1f))
-        copyCodeButton = actionButton("Copy code", false).apply {
+        val codeAction = roomActionButton("CODE", R.drawable.ic_room_copy, primary = false)
+        roomCodeButton = codeAction.first.apply {
+            contentDescription = "Copy room code"
             isEnabled = false
+            alpha = 0.62f
             setOnClickListener { inviteCode?.let(::copyCode) }
         }
-        roomHeader.addView(copyCodeButton)
-        roomHeader.addView(actionButton("Leave", false).apply {
+        roomCodeLabel = codeAction.second
+        val pingAction = roomActionButton("PING", R.drawable.ic_room_ping, primary = true)
+        pingButton = pingAction.first.apply {
+            contentDescription = "Ping the other room member"
+            setOnClickListener { sendPing() }
+        }
+        val leaveAction = roomActionButton("LEAVE", R.drawable.ic_room_leave, primary = false)
+        leaveAction.first.apply {
+            contentDescription = "Leave room"
             setOnClickListener { leaveRoom() }
+        }
+        roomHeader.addView(roomCodeButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginEnd = dp(5)
+        })
+        roomHeader.addView(pingButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(5)
+            marginEnd = dp(5)
+        })
+        roomHeader.addView(leaveAction.first, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(5)
         })
         roomPanel.addView(roomHeader, LinearLayout.LayoutParams(-1, -2))
-        roomPanel.addView(status, params(10))
+        roomPanel.setOnLongClickListener {
+            if (roomController == null) false else {
+                showDiagnostics()
+                true
+            }
+        }
 
         playbackFailureRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -206,7 +237,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         })
         roomPanel.addView(playbackFailureRow, params(8))
 
-        roomPanel.addView(label("Chat", 17f, foreground, true), params(12))
         val chatScroll = ScrollView(host).apply {
             background = rounded(surface, 18)
             isFillViewport = false
@@ -218,8 +248,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
         chatScroll.addView(messagesBox)
         roomPanel.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(7)
-            bottomMargin = dp(8)
+            topMargin = dp(4)
+            bottomMargin = dp(6)
         })
 
         val sendRow = LinearLayout(host).apply {
@@ -245,7 +275,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomPanel.addView(sendRow, params(0))
 
         content.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(16)
+            // The root already applies display-cutout/system-bar insets. This smaller
+            // gap lifts the room panel slightly without moving it into the camera area.
+            topMargin = dp(8)
         })
         addView(content, FrameLayout.LayoutParams(-1, -1))
 
@@ -371,7 +403,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     enterRoom(createdRoomId)
                     status.visibility = View.VISIBLE
                     status.text = "Room created. Share the invite code with the other person."
-                    inviteText.text = "Room code: " + code
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -498,13 +529,21 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomSessionGeneration += 1L
         val sessionGeneration = roomSessionGeneration
         roomId = id
+        initialMessagesLoaded = false
+        handledPingMessageIds.clear()
         introPanel.visibility = View.GONE
         roomPanel.visibility = View.VISIBLE
         roomActions.visibility = View.GONE
         createButton.visibility = View.GONE
         joinButton.visibility = View.GONE
-        inviteText.text = inviteCode?.let { "Room code: $it" } ?: "Room connected"
-        copyCodeButton.isEnabled = inviteCode != null
+        roomCodeLabel.text = inviteCode ?: "CODE"
+        roomCodeButton.isEnabled = inviteCode != null
+        roomCodeButton.alpha = if (inviteCode != null) 1f else 0.62f
+        roomCodeButton.contentDescription = if (inviteCode != null) {
+            "Copy room code " + inviteCode
+        } else {
+            "Room code unavailable"
+        }
         status.visibility = View.VISIBLE
         status.text = "Connected · starting room engine…"
 
@@ -544,7 +583,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     }
                     if (roomState.chatSignalVersion > lastChatSignalVersion) {
                         lastChatSignalVersion = roomState.chatSignalVersion
-                        if (!isActivityStarted) return@collect
+                        // Keep chat and incoming ping events current even while another
+                        // in-app page is visible; the service-owned realtime room lives on.
                         try {
                             refreshMessages()
                         } catch (cancelled: CancellationException) {
@@ -633,6 +673,34 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             requestGeneration != messageRefreshGeneration
         ) return
         if (messages.isEmpty()) {
+            initialMessagesLoaded = true
+            if (messagesBox.childCount == 1 && messagesBox.getChildAt(0).tag == "empty") return
+            messagesBox.removeAllViews()
+            messagesBox.addView(
+                label("No messages yet. Start the conversation.", 12f, muted).apply {
+                    tag = "empty"
+                }
+            )
+            return
+        }
+
+        val pingMessages = messages.filter { it.body == ROOM_PING_MESSAGE_BODY }
+        if (!initialMessagesLoaded) {
+            // Do not replay pings from chat history when a room is first opened/restored.
+            pingMessages.forEach { handledPingMessageIds.add(it.id) }
+            initialMessagesLoaded = true
+        } else {
+            pingMessages.forEach { ping ->
+                if (handledPingMessageIds.add(ping.id) && ping.senderId != userId) {
+                    playPingSound()
+                }
+            }
+        }
+
+        // Ping events travel through the existing room_messages realtime signal but are
+        // intentionally hidden from the visible chat transcript.
+        val visibleMessages = messages.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
+        if (visibleMessages.isEmpty()) {
             if (messagesBox.childCount == 1 && messagesBox.getChildAt(0).tag == "empty") return
             messagesBox.removeAllViews()
             messagesBox.addView(
@@ -645,9 +713,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val currentIds = (0 until messagesBox.childCount).mapNotNull { index ->
             messagesBox.getChildAt(index).tag as? String
         }.toSet()
-        if (messages.all { it.id in currentIds } && messages.size == currentIds.size) return
+        if (visibleMessages.all { it.id in currentIds } && visibleMessages.size == currentIds.size) return
         messagesBox.removeAllViews()
-        messages.forEach { message ->
+        visibleMessages.forEach { message ->
                 val mine = message.senderId == userId
                 val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
                 val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
@@ -682,6 +750,57 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 })
                 messagesBox.addView(row)
         }
+    }
+
+    private fun sendPing() {
+        val id = roomId ?: return
+        val sender = userId ?: return
+        if (pingRequestBusy) return
+        pingRequestBusy = true
+        pingButton.isEnabled = false
+        pingButton.alpha = 0.62f
+        val sessionGeneration = roomSessionGeneration
+        scope.launch {
+            try {
+                val api = PlaybackService.awaitRoomsApi()
+                api.sendMessage(id, sender, ROOM_PING_MESSAGE_BODY)
+                if (roomId == id && roomSessionGeneration == sessionGeneration) {
+                    Toast.makeText(host, "Ping sent", Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (roomId == id && roomSessionGeneration == sessionGeneration) {
+                    Toast.makeText(
+                        host,
+                        "Couldn't send ping. " + (error.message ?: "Try again."),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                pingRequestBusy = false
+                if (roomId == id && roomSessionGeneration == sessionGeneration) {
+                    pingButton.isEnabled = true
+                    pingButton.alpha = 1f
+                }
+            }
+        }
+    }
+
+    /**
+     * Play the device's notification sound at a deliberately reduced gain.
+     * This is a temporary default until the requested meow MP3 is available.
+     */
+    private fun playPingSound() {
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
+        val player = runCatching { MediaPlayer.create(host, uri) }.getOrNull() ?: return
+        player.setVolume(0.38f, 0.38f)
+        player.setOnCompletionListener { it.release() }
+        player.setOnErrorListener { mediaPlayer, _, _ ->
+            mediaPlayer.release()
+            true
+        }
+        runCatching { player.start() }.onFailure { player.release() }
     }
 
     private fun sendMessage() {
@@ -747,6 +866,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         messageInput.text.clear()
         if (::codeInput.isInitialized) codeInput.text.clear()
         roomId = null
+        initialMessagesLoaded = false
+        handledPingMessageIds.clear()
+        pingRequestBusy = false
+        pingButton.isEnabled = true
+        pingButton.alpha = 1f
+        roomCodeLabel.text = "CODE"
+        roomCodeButton.isEnabled = false
+        roomCodeButton.alpha = 0.62f
+        roomCodeButton.contentDescription = "Room code unavailable"
         playbackFailureRow.visibility = View.GONE
         inviteCode = null
         userId = null
@@ -794,6 +922,47 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun roomActionButton(
+        value: String,
+        iconResource: Int,
+        primary: Boolean
+    ): Pair<LinearLayout, TextView> {
+        val textColor = if (primary) Color.rgb(8, 9, 10) else foreground
+        val container = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(7), 0, dp(7), 0)
+            background = if (primary) {
+                rounded(Color.rgb(232, 235, 238), 26)
+            } else {
+                GradientDrawable().apply {
+                    setColor(Color.rgb(18, 20, 22))
+                    cornerRadius = dp(26).toFloat()
+                    setStroke(dp(1), Color.argb(180, 218, 222, 226))
+                }
+            }
+            isClickable = true
+            isFocusable = true
+        }
+        val icon = ImageView(host).apply {
+            setImageResource(iconResource)
+            setColorFilter(textColor)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        container.addView(icon, LinearLayout.LayoutParams(dp(15), dp(15)))
+        val caption = label(value, 11.5f, textColor, true).apply {
+            includeFontPadding = false
+            maxLines = 1
+            gravity = Gravity.CENTER
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        container.addView(caption, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(5)
+        })
+        return container to caption
     }
 
     private fun outlinedPanel(radius: Int) = GradientDrawable().apply {
