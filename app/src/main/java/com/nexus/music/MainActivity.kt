@@ -184,6 +184,7 @@ class MainActivity : Activity() {
     private var playbackSelectionGeneration = 0L
     private var activeContentKey = "home"
     private var navigationBottomInsetPx = 0
+    private var roomImeVisible = false
     private var navigationLeftInsetPx = 0
     private var navigationRightInsetPx = 0
     private var homeScrollPosition = 0
@@ -255,6 +256,9 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         mainScroll = scroll
+        mainScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateRoomContentViewportHeight()
+        }
         scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             if (scroll.childCount > 0 &&
                 scrollY + scroll.height >= scroll.getChildAt(0).height - dp(420)
@@ -509,13 +513,34 @@ class MainActivity : Activity() {
             bottomMarginPx = bottomMargin,
             extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
         )
-        if (mainScroll.paddingBottom != desiredPadding) {
+        val effectivePadding = if (roomImeVisible) 0 else desiredPadding
+        if (mainScroll.paddingBottom != effectivePadding) {
             mainScroll.setPadding(
                 mainScroll.paddingLeft,
                 mainScroll.paddingTop,
                 mainScroll.paddingRight,
-                desiredPadding
+                effectivePadding
             )
+        }
+        updateRoomContentViewportHeight()
+    }
+
+    /**
+     * ScrollView measures its child with an unbounded vertical spec. Explicitly
+     * size the room page to the visible viewport so its weighted chat area stays
+     * fixed and the message composer remains inside the keyboard-safe window.
+     */
+    private fun updateRoomContentViewportHeight() {
+        if (!::mainScroll.isInitialized || activeContentKey != "rooms" ||
+            mainScroll.childCount == 0
+        ) return
+        val targetHeight = (mainScroll.height - mainScroll.paddingTop - mainScroll.paddingBottom)
+            .coerceAtLeast(0)
+        val child = mainScroll.getChildAt(0)
+        val params = child.layoutParams ?: return
+        if (params.height != targetHeight) {
+            params.height = targetHeight
+            child.layoutParams = params
         }
     }
 
@@ -590,11 +615,18 @@ class MainActivity : Activity() {
             view,
             ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (key == "rooms") ViewGroup.LayoutParams.MATCH_PARENT
-                else ViewGroup.LayoutParams.WRAP_CONTENT
+                if (key == "rooms") {
+                    (mainScroll.height - mainScroll.paddingTop - mainScroll.paddingBottom)
+                        .coerceAtLeast(0)
+                } else {
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                }
             )
         )
-        if (key == "rooms") roomScreen?.onPageShown()
+        if (key == "rooms") {
+            mainScroll.post { updateRoomContentViewportHeight() }
+            roomScreen?.onPageShown()
+        }
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
             "search" -> searchScrollPosition
@@ -752,10 +784,11 @@ class MainActivity : Activity() {
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
                 val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                roomImeVisible = imeBottom > safeInsets.bottom
                 safeLeft = safeInsets.left
                 safeTop = safeInsets.top
                 safeRight = safeInsets.right
-                safeBottom = BottomLayoutGeometry.bottomInset(safeInsets.bottom, imeBottom)
+                safeBottom = safeInsets.bottom
             } else {
                 safeLeft = insets.systemWindowInsetLeft
                 safeTop = insets.systemWindowInsetTop
@@ -768,10 +801,11 @@ class MainActivity : Activity() {
             navigationBottomInsetPx = safeBottom
             navigationLeftInsetPx = safeLeft
             navigationRightInsetPx = safeRight
+            bottomControlsHost.visibility = if (roomImeVisible) View.GONE else View.VISIBLE
             val controlsParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
             if (controlsParams != null) {
-                controlsParams.bottomMargin =
-                    navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
+                controlsParams.bottomMargin = if (roomImeVisible) 0
+                else navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
                 bottomControlsHost.layoutParams = controlsParams
             }
             updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
