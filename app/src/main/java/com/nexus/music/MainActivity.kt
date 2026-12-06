@@ -779,12 +779,14 @@ class MainActivity : Activity() {
             val safeTop: Int
             val safeRight: Int
             val safeBottom: Int
+            var imeBottomInset = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
-                roomImeVisible = imeBottom > safeInsets.bottom
+                imeBottomInset = insets.getInsets(WindowInsets.Type.ime()).bottom
+                roomImeVisible = activeContentKey == "rooms" &&
+                    imeBottomInset > safeInsets.bottom
                 safeLeft = safeInsets.left
                 safeTop = safeInsets.top
                 safeRight = safeInsets.right
@@ -794,10 +796,16 @@ class MainActivity : Activity() {
                 safeTop = insets.systemWindowInsetTop
                 safeRight = insets.systemWindowInsetRight
                 safeBottom = insets.systemWindowInsetBottom
+                roomImeVisible = false
             }
-            // The content root owns only the top/side safe area. The bottom coordinator
-            // owns the one and only bottom system-bar offset.
-            view.setPadding(safeLeft, safeTop, safeRight, 0)
+            // During room composition, reserve the IME area inside the base layout
+            // and hide the floating controls so the composer stays above the keyboard.
+            view.setPadding(
+                safeLeft,
+                safeTop,
+                safeRight,
+                if (roomImeVisible) imeBottomInset else 0
+            )
             navigationBottomInsetPx = safeBottom
             navigationLeftInsetPx = safeLeft
             navigationRightInsetPx = safeRight
