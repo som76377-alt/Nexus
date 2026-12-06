@@ -298,9 +298,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
     }
 
+    private var roomRequestBusy = false
+
     private fun createRoom() {
-        if (syncJob?.isActive == true) return
-        setBusy(true, "Creating a private room…")
+        if (roomRequestBusy || syncJob?.isActive == true) return
+        roomRequestBusy = true
+        setBusy(true)
         scope.launch {
             try {
                 val api = PlaybackService.awaitRoomsApi()
@@ -308,35 +311,134 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 userId = identity.userId
                 val created = api.createRoom()
                 inviteCode = created.inviteCode
-                enterRoom(created.roomId)
-                status.text = "Room created. Share the invite code with the other person."
-                inviteText.text = "Room code: ${created.inviteCode}"
-                android.app.AlertDialog.Builder(host)
-                    .setTitle("Room created")
-                    .setMessage("Share this invite code:\n\n${created.inviteCode}\n\nThe other person can enter it in Nexus.")
-                    .setPositiveButton("Copy code") { _, _ -> copyCode(created.inviteCode) }
-                    .setNegativeButton("Close", null)
-                    .show()
+                showCreatedRoomDialog(created.roomId, created.inviteCode)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                status.text = error.message ?: "Couldn't create the room."
+                Toast.makeText(
+                    host,
+                    error.message ?: "Couldn't create the room.",
+                    Toast.LENGTH_LONG
+                ).show()
             } finally {
+                roomRequestBusy = false
                 setBusy(false)
             }
         }
     }
 
-    private fun joinRoom() {
-        if (syncJob?.isActive == true) return
-        val code = codeInput.text.toString().trim()
-        val normalizedCode = RoomInviteCode.normalize(code)
+    private fun showCreatedRoomDialog(createdRoomId: String, code: String) {
+        val panel = dialogPanel()
+        panel.addView(
+            label("Room created", 22f, foreground, true).apply {
+                includeFontPadding = false
+            },
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        panel.addView(label("Share this code", 12f, muted), params(5))
+
+        val codeRow = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val codeText = label(code, 22f, foreground, true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            letterSpacing = 0.12f
+            background = rounded(raised, 18)
+        }
+        codeRow.addView(codeText, LinearLayout.LayoutParams(0, dp(56), 1f))
+        val copyButton = actionButton("Copy", false)
+        codeRow.addView(copyButton, LinearLayout.LayoutParams(dp(94), dp(56)).apply {
+            marginStart = dp(10)
+        })
+        panel.addView(codeRow, params(14))
+
+        val okButton = actionButton("OK", true)
+        panel.addView(okButton, params(14))
+        val dialog = showThemedDialog(panel, cancelable = false)
+
+        copyButton.setOnClickListener { copyCode(code) }
+        okButton.setOnClickListener {
+            dialog.dismiss()
+            scope.launch {
+                try {
+                    enterRoom(createdRoomId)
+                    status.visibility = View.VISIBLE
+                    status.text = "Room created. Share the invite code with the other person."
+                    inviteText.text = "Room code: " + code
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Toast.makeText(
+                        host,
+                        error.message ?: "Couldn't open the room.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun showJoinRoomDialog() {
+        codeInput = EditText(host).apply {
+            hint = "Enter room code"
+            setHintTextColor(muted)
+            setTextColor(foreground)
+            textSize = 16f
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf<android.text.InputFilter>(
+                android.text.InputFilter.LengthFilter(RoomInviteCode.MAX_LENGTH)
+            )
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setBackground(rounded(raised, 18))
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+        }
+
+        val panel = dialogPanel()
+        panel.addView(
+            label("Join a room", 22f, foreground, true).apply {
+                includeFontPadding = false
+            },
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        panel.addView(codeInput, LinearLayout.LayoutParams(-1, dp(56)).apply {
+            topMargin = dp(16)
+        })
+
+        val dialogJoinButton = actionButton("Join", true)
+        panel.addView(dialogJoinButton, LinearLayout.LayoutParams(-1, dp(54)).apply {
+            topMargin = dp(12)
+        })
+        val dialog = showThemedDialog(panel, cancelable = true)
+        dialogJoinButton.setOnClickListener {
+            joinRoom(codeInput, dialog, dialogJoinButton)
+        }
+        codeInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                joinRoom(codeInput, dialog, dialogJoinButton)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun joinRoom(input: EditText, dialog: Dialog, action: Button) {
+        if (roomRequestBusy || syncJob?.isActive == true) return
+        val normalizedCode = RoomInviteCode.normalize(input.text.toString())
         if (!RoomInviteCode.isValid(normalizedCode)) {
-            codeInput.error = "Enter the 5-character room code"
+            input.error = "Enter the 5-character room code"
             return
         }
-        codeInput.error = null
-        setBusy(true, "Joining room…")
+        input.error = null
+        roomRequestBusy = true
+        setBusy(true)
+        action.isEnabled = false
+        action.text = "Joining…"
         scope.launch {
             try {
                 val api = PlaybackService.awaitRoomsApi()
@@ -345,15 +447,46 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 val joinedId = api.joinRoom(normalizedCode)
                 inviteCode = normalizedCode
                 enterRoom(joinedId)
+                status.visibility = View.VISIBLE
                 status.text = "Connected. This room has its own chat history."
+                dialog.dismiss()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                status.text = error.message ?: "Couldn't join this room."
+                input.error = error.message ?: "Couldn't join this room."
+                action.isEnabled = true
+                action.text = "Join"
             } finally {
+                roomRequestBusy = false
                 setBusy(false)
             }
         }
+    }
+
+    private fun dialogPanel() = LinearLayout(host).apply {
+        orientation = LinearLayout.VERTICAL
+        background = outlinedPanel(26)
+        setPadding(dp(20), dp(20), dp(20), dp(20))
+    }
+
+    private fun showThemedDialog(panel: LinearLayout, cancelable: Boolean): Dialog {
+        val dialog = Dialog(host)
+        dialog.setContentView(panel)
+        dialog.setCancelable(cancelable)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(
+                (host.resources.displayMetrics.widthPixels - dp(48)).coerceAtMost(dp(380)),
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val windowAttributes = attributes
+            windowAttributes.dimAmount = 0.64f
+            attributes = windowAttributes
+        }
+        return dialog
     }
 
     private suspend fun enterRoom(id: String) {
