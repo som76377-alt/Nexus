@@ -182,6 +182,16 @@ class RoomsApi(context: Context) {
         ).trim().equals("true", ignoreCase = true)
     }
 
+    /** Returns the server-derived count of members with a fresh room heartbeat. */
+    suspend fun activeMemberCount(roomId: String): Int = withContext(Dispatchers.IO) {
+        apiRequest(
+            "POST",
+            "/rest/v1/rpc/get_room_active_member_count",
+            JSONObject().put("p_room_id", roomId).toString()
+        ).trim().toIntOrNull()
+            ?: throw IOException("The room server returned an invalid participant count.")
+    }
+
     suspend fun leaveRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
         apiRequest(
             "POST",

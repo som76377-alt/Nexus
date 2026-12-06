@@ -142,6 +142,7 @@ class MainActivity : Activity() {
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
     private lateinit var mainScroll: ScrollView
+    private lateinit var roomHost: FrameLayout
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomControlsHost: LinearLayout
@@ -184,6 +185,7 @@ class MainActivity : Activity() {
     private var playbackSelectionGeneration = 0L
     private var activeContentKey = "home"
     private var navigationBottomInsetPx = 0
+    private var roomImeVisible = false
     private var navigationLeftInsetPx = 0
     private var navigationRightInsetPx = 0
     private var homeScrollPosition = 0
@@ -360,6 +362,8 @@ class MainActivity : Activity() {
         updatePanel.addView(updateProgressContainer)
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        roomHost = FrameLayout(this).apply { visibility = View.GONE; clipChildren = true; clipToPadding = true }
+        base.addView(roomHost, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
         bottomNavigationHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -436,7 +440,7 @@ class MainActivity : Activity() {
             val callback = android.window.OnBackInvokedCallback {
                 if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
                     nowPlayingView.visibility = View.GONE
-                } else if (::mainScroll.isInitialized && mainScroll.childCount > 0 && mainScroll.getChildAt(0) !== homeContent) {
+                } else if (::mainScroll.isInitialized && activeContentKey != "home") {
                     showHome()
                 } else {
                     finishAffinity()
@@ -509,12 +513,16 @@ class MainActivity : Activity() {
             bottomMarginPx = bottomMargin,
             extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
         )
-        if (mainScroll.paddingBottom != desiredPadding) {
+        val effectivePadding = desiredPadding
+        if (::roomHost.isInitialized && roomHost.paddingBottom != effectivePadding) {
+            roomHost.setPadding(roomHost.paddingLeft, roomHost.paddingTop, roomHost.paddingRight, effectivePadding)
+        }
+        if (mainScroll.paddingBottom != effectivePadding) {
             mainScroll.setPadding(
                 mainScroll.paddingLeft,
                 mainScroll.paddingTop,
                 mainScroll.paddingRight,
-                desiredPadding
+                effectivePadding
             )
         }
     }
@@ -578,23 +586,33 @@ class MainActivity : Activity() {
 
     private fun displayContent(view: View, key: String) {
         if (activeContentKey == "rooms" && key != "rooms") roomScreen?.onPageHidden()
-        if (mainScroll.childCount > 0) {
+        if (activeContentKey != "rooms") {
             when (activeContentKey) {
                 "home" -> homeScrollPosition = mainScroll.scrollY
                 "search" -> searchScrollPosition = mainScroll.scrollY
             }
         }
         activeContentKey = key
-        mainScroll.removeAllViews()
-        mainScroll.addView(view)
-        if (key == "rooms") roomScreen?.onPageShown()
+        if (key == "rooms") {
+            mainScroll.visibility = View.GONE
+            roomHost.visibility = View.VISIBLE
+            roomHost.removeAllViews()
+            roomHost.addView(view, FrameLayout.LayoutParams(-1, -1))
+            roomScreen?.onPageShown()
+        } else {
+            roomHost.visibility = View.GONE
+            roomHost.removeAllViews()
+            mainScroll.visibility = View.VISIBLE
+            mainScroll.removeAllViews()
+            mainScroll.addView(view, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
             "search" -> searchScrollPosition
             else -> 0
         }
         mainScroll.post {
-            if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+            if (activeContentKey == key && key != "rooms") mainScroll.scrollTo(0, restorePosition)
         }
     }
 
@@ -740,31 +758,41 @@ class MainActivity : Activity() {
             val safeTop: Int
             val safeRight: Int
             val safeBottom: Int
+            var imeBottomInset = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                imeBottomInset = insets.getInsets(WindowInsets.Type.ime()).bottom
+                roomImeVisible = activeContentKey == "rooms" &&
+                    imeBottomInset > safeInsets.bottom
                 safeLeft = safeInsets.left
                 safeTop = safeInsets.top
                 safeRight = safeInsets.right
-                safeBottom = BottomLayoutGeometry.bottomInset(safeInsets.bottom, imeBottom)
+                safeBottom = safeInsets.bottom
             } else {
                 safeLeft = insets.systemWindowInsetLeft
                 safeTop = insets.systemWindowInsetTop
                 safeRight = insets.systemWindowInsetRight
                 safeBottom = insets.systemWindowInsetBottom
+                roomImeVisible = false
             }
-            // The content root owns only the top/side safe area. The bottom coordinator
-            // owns the one and only bottom system-bar offset.
-            view.setPadding(safeLeft, safeTop, safeRight, 0)
+            // During room composition, reserve the IME area inside the base layout
+            // and hide the floating controls so the composer stays above the keyboard.
+            view.setPadding(
+                safeLeft,
+                safeTop,
+                safeRight,
+                if (roomImeVisible) imeBottomInset else 0
+            )
             navigationBottomInsetPx = safeBottom
             navigationLeftInsetPx = safeLeft
             navigationRightInsetPx = safeRight
+            bottomControlsHost.visibility = if (roomImeVisible) View.GONE else View.VISIBLE
             val controlsParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
             if (controlsParams != null) {
-                controlsParams.bottomMargin =
-                    navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
+                controlsParams.bottomMargin = if (roomImeVisible) 0
+                else navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
                 bottomControlsHost.layoutParams = controlsParams
             }
             updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
