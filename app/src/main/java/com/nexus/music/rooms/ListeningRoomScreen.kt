@@ -1080,7 +1080,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         scope.launch {
             try {
                 val api = PlaybackService.awaitRoomsApi()
-                api.setTyping(id, false)
                 api.sendMessage(id, sender, body)
                 if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
                 messageInput.text.clear()
@@ -1303,6 +1302,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         isActivityStarted = false
         stopChatFallbackSync()
         stopPresenceSync()
+        stopTypingSync()
     }
 
     fun onPageShown() {
@@ -1334,6 +1334,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         // Activity navigation/recreation while PlaybackService remains alive.
         stopChatFallbackSync()
         stopPresenceSync()
+        stopTypingSync()
         roomStateJob?.cancel()
         recoveryStatusJob?.cancel()
         recoveryStatusJob = null
