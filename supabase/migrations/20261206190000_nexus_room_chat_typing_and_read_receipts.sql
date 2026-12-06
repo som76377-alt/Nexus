@@ -103,10 +103,10 @@ begin
     select 1 from public.room_members rm
     where rm.room_id = p_room_id and rm.user_id = v_user_id
   ) then raise exception 'Room membership is missing'; end if;
-  insert into public.room_message_receipts(room_id, user_id, last_read_at)
+  insert into public.room_message_receipts as current_receipt(room_id, user_id, last_read_at)
   values (p_room_id, v_user_id, now())
   on conflict (room_id, user_id) do update
-    set last_read_at = greatest(public.room_message_receipts.last_read_at, excluded.last_read_at);
+    set last_read_at = greatest(current_receipt.last_read_at, excluded.last_read_at);
   return true;
 end;
 $function$;
