@@ -586,7 +586,14 @@ class MainActivity : Activity() {
         }
         activeContentKey = key
         mainScroll.removeAllViews()
-        mainScroll.addView(view)
+        mainScroll.addView(
+            view,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (key == "rooms") ViewGroup.LayoutParams.MATCH_PARENT
+                else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         if (key == "rooms") roomScreen?.onPageShown()
         val restorePosition = when (key) {
             "home" -> homeScrollPosition
