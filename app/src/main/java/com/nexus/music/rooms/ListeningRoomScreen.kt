@@ -67,7 +67,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private lateinit var pingButton: LinearLayout
     private lateinit var messagesBox: LinearLayout
     private lateinit var chatScrollView: ScrollView
-    private lateinit var memberBadgesRow: LinearLayout
     private lateinit var messageInput: EditText
     private lateinit var sendButton: Button
     private lateinit var playbackFailureRow: LinearLayout
@@ -866,7 +865,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 try {
                     val count = PlaybackService.awaitRoomsApi().activeMemberCount(id)
                     if (roomId == id && roomSessionGeneration == generation) {
-                        updateMemberBadges(count.coerceIn(1, 2))
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -953,7 +951,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         pingButton.isEnabled = true
         pingButton.alpha = 1f
         roomCodeLabel.text = "CODE"
-        updateMemberBadges(1)
         roomCodeButton.isEnabled = false
         roomCodeButton.alpha = 0.62f
         roomCodeButton.contentDescription = "Room code unavailable"
