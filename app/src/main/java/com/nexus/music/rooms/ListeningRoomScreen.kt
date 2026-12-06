@@ -289,7 +289,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         memberBadgesRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(7), dp(5), dp(7), dp(5))
+            setPadding(dp(4), dp(1), dp(4), dp(1))
             background = GradientDrawable().apply {
                 setColor(Color.rgb(18, 20, 22))
                 cornerRadius = dp(18).toFloat()
@@ -1041,7 +1041,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             setPadding(dp(6), 0, dp(6), 0)
             background = rounded(Color.rgb(232, 235, 238), 9)
         }
-        memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(18)))
+        memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(16)))
     }
 
     private fun startPresenceSync() {
