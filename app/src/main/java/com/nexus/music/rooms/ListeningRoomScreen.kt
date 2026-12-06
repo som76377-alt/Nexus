@@ -500,7 +500,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomPanel.visibility = View.VISIBLE
         roomActions.visibility = View.GONE
         createButton.visibility = View.GONE
-        codeInput.visibility = View.GONE
         joinButton.visibility = View.GONE
         inviteText.text = inviteCode?.let { "Room code: $it" } ?: "Room connected"
         copyCodeButton.isEnabled = inviteCode != null
@@ -734,7 +733,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
 
         messageInput.text.clear()
-        codeInput.text.clear()
+        if (::codeInput.isInitialized) codeInput.text.clear()
         roomId = null
         playbackFailureRow.visibility = View.GONE
         inviteCode = null
@@ -746,11 +745,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         status.visibility = View.GONE
         roomActions.visibility = View.VISIBLE
         createButton.visibility = View.VISIBLE
-        codeInput.visibility = View.VISIBLE
         joinButton.visibility = View.VISIBLE
         messagesBox.removeAllViews()
         sendButton.isEnabled = true
-        status.text = "Exited this room. Its history remains until one hour of inactivity."
     }
 
     private fun setBusy(busy: Boolean) {
