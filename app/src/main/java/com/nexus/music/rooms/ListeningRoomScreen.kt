@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -67,12 +66,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private lateinit var roomCodeLabel: TextView
     private lateinit var pingButton: LinearLayout
     private lateinit var messagesBox: LinearLayout
+    private lateinit var chatScrollView: ScrollView
+    private lateinit var memberBadgesRow: LinearLayout
     private lateinit var messageInput: EditText
     private lateinit var sendButton: Button
     private lateinit var playbackFailureRow: LinearLayout
     private lateinit var playbackFailureText: TextView
     private lateinit var playbackRetryButton: Button
     private var recoveryStatusJob: Job? = null
+    private var presenceJob: Job? = null
 
     private var playback: PlaybackConnection? = null
     private var roomId: String? = null
@@ -106,7 +108,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             background = MaterialSurface.background(host, MaterialSurface.Role.CANVAS)
             // Keep the rounded compartments close to the screen edges while
             // retaining a small, consistent breathing margin.
-            setPadding(dp(7), dp(12), dp(7), dp(3))
+            setPadding(dp(7), dp(7), dp(7), dp(3))
         }
 
         introPanel = LinearLayout(host).apply {
@@ -172,7 +174,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             background = outlinedPanel(28)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            clipChildren = true
+            clipToPadding = true
             visibility = View.GONE
         }
         val roomHeader = LinearLayout(host).apply {
@@ -209,7 +213,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomHeader.addView(leaveAction.first, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             marginStart = dp(5)
         })
-        roomPanel.addView(roomHeader, LinearLayout.LayoutParams(-1, -2))
+        roomPanel.addView(roomHeader, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            bottomMargin = dp(10)
+        })
         roomPanel.setOnLongClickListener {
             if (roomController == null) false else {
                 showDiagnostics()
@@ -238,18 +244,51 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         })
         roomPanel.addView(playbackFailureRow, params(8))
 
-        val chatScroll = ScrollView(host).apply {
+        val chatFrame = FrameLayout(host).apply {
             background = rounded(surface, 18)
-            isFillViewport = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
+        }
+        chatScrollView = ScrollView(host).apply {
+            isFillViewport = true
+            isSmoothScrollingEnabled = true
+            isNestedScrollingEnabled = false
+            clipChildren = true
+            clipToPadding = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setPadding(0, 0, 0, dp(38))
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN,
+                    android.view.MotionEvent.ACTION_MOVE ->
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL ->
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
         }
         messagesBox = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(10), dp(10), dp(10), dp(8))
         }
-        chatScroll.addView(messagesBox)
-        roomPanel.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(4)
+        chatScrollView.addView(messagesBox, ScrollView.LayoutParams(-1, -2))
+        chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
+        memberBadgesRow = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = rounded(Color.rgb(18, 20, 22), 14)
+            elevation = dp(2).toFloat()
+        }
+        chatFrame.addView(memberBadgesRow, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = dp(9)
+            bottomMargin = dp(7)
+        })
+        updateMemberBadges(1)
+        roomPanel.addView(chatFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = 0
             bottomMargin = dp(6)
         })
 
@@ -278,7 +317,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         content.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             // The root already applies display-cutout/system-bar insets. This smaller
             // gap lifts the room panel slightly without moving it into the camera area.
-            topMargin = dp(8)
+            topMargin = dp(4)
         })
         addView(content, FrameLayout.LayoutParams(-1, -1))
 
@@ -599,6 +638,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
             // Chat polling is a visible-UI fallback only; the service owns playback sync.
             startChatFallbackSync()
+            startPresenceSync()
             refreshMessages()
         } catch (cancelled: CancellationException) {
             if (roomId == id && roomSessionGeneration == sessionGeneration) {
@@ -673,6 +713,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             roomSessionGeneration != sessionGeneration ||
             requestGeneration != messageRefreshGeneration
         ) return
+        val wasAtBottom = chatScrollView.height == 0 ||
+            chatScrollView.scrollY + chatScrollView.height >= messagesBox.height - dp(48)
         if (messages.isEmpty()) {
             initialMessagesLoaded = true
             if (messagesBox.childCount == 1 && messagesBox.getChildAt(0).tag == "empty") return
@@ -682,6 +724,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     tag = "empty"
                 }
             )
+            chatScrollView.post { chatScrollView.scrollTo(0, 0) }
             return
         }
 
@@ -709,6 +752,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     tag = "empty"
                 }
             )
+            chatScrollView.post { chatScrollView.scrollTo(0, 0) }
             return
         }
         val currentIds = (0 until messagesBox.childCount).mapNotNull { index ->
@@ -737,8 +781,19 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     letterSpacing = .08f
                     typeface = NexusDesignSystem.Type.technical(host)
                 })
-                bubble.addView(label(message.body, 13f, bubbleText))
-                bubble.addView(label(formatTime(message.createdAt), 9f, bubbleMeta))
+                val bodyAndTime = LinearLayout(host).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.BOTTOM
+                }
+                bodyAndTime.addView(label(message.body, 13f, bubbleText), LinearLayout.LayoutParams(0, -2, 1f))
+                bodyAndTime.addView(label(formatTime(message.createdAt), 9f, bubbleMeta).apply {
+                    gravity = Gravity.END or Gravity.BOTTOM
+                    maxLines = 1
+                    includeFontPadding = false
+                }, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginStart = dp(8)
+                })
+                bubble.addView(bodyAndTime)
                 val row = LinearLayout(host).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = if (mine) Gravity.END else Gravity.START
@@ -750,6 +805,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     bottomMargin = dp(8)
                 })
                 messagesBox.addView(row)
+        }
+        if (wasAtBottom) {
+            chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
         }
     }
 
@@ -765,6 +823,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             try {
                 val api = PlaybackService.awaitRoomsApi()
                 api.sendMessage(id, sender, ROOM_PING_MESSAGE_BODY)
+                // The sender hears the same ping immediately; the partner hears it
+                // when the room's realtime chat invalidation delivers the event.
+                if (roomId == id && roomSessionGeneration == sessionGeneration) {
+                    playPingSound()
+                }
                 if (roomId == id && roomSessionGeneration == sessionGeneration) {
                     Toast.makeText(host, "Ping sent", Toast.LENGTH_SHORT).show()
                 }
@@ -788,20 +851,61 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
     }
 
-    /**
-     * Play the device's notification sound at a deliberately reduced gain.
-     * This is a temporary default until the requested meow MP3 is available.
-     */
+    /** Play the bundled room-ping sound at full, clear volume on both devices. */
     private fun playPingSound() {
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
-        val player = runCatching { MediaPlayer.create(host, uri) }.getOrNull() ?: return
-        player.setVolume(0.38f, 0.38f)
+        val player = runCatching { MediaPlayer.create(host, R.raw.meow) }.getOrNull() ?: return
+        player.setVolume(1f, 1f)
         player.setOnCompletionListener { it.release() }
         player.setOnErrorListener { mediaPlayer, _, _ ->
             mediaPlayer.release()
             true
         }
         runCatching { player.start() }.onFailure { player.release() }
+    }
+
+    private fun updateMemberBadges(activeMembers: Int) {
+        if (!::memberBadgesRow.isInitialized) return
+        memberBadgesRow.removeAllViews()
+        fun addBadge(text: String, active: Boolean) {
+            val badge = label(text, 9f, if (active) Color.rgb(8, 9, 10) else Color.rgb(205, 210, 215), true).apply {
+                includeFontPadding = false
+                letterSpacing = 0.04f
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                background = rounded(if (active) Color.rgb(232, 235, 238) else Color.rgb(48, 52, 56), 10)
+            }
+            memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(20)).apply {
+                marginEnd = dp(5)
+            })
+        }
+        addBadge("YOU", true)
+        if (activeMembers >= 2) addBadge("PARTNER", true)
+        else addBadge("WAITING", false)
+    }
+
+    private fun startPresenceSync() {
+        val id = roomId ?: return
+        val generation = roomSessionGeneration
+        if (presenceJob?.isActive == true) return
+        presenceJob = scope.launch {
+            while (isActive && roomId == id && roomSessionGeneration == generation) {
+                try {
+                    val count = PlaybackService.awaitRoomsApi().activeMemberCount(id)
+                    if (roomId == id && roomSessionGeneration == generation) {
+                        updateMemberBadges(count.coerceIn(1, 2))
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Keep the last known presence state during a brief network outage.
+                }
+                delay(10_000L)
+            }
+        }
+    }
+
+    private fun stopPresenceSync() {
+        presenceJob?.cancel()
+        presenceJob = null
     }
 
     private fun sendMessage() {
@@ -856,6 +960,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomSessionGeneration += 1L
         messageRefreshGeneration += 1L
         stopChatFallbackSync()
+        stopPresenceSync()
         roomStateJob?.cancel()
         roomStateJob = null
         val controller = roomController
@@ -873,6 +978,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         pingButton.isEnabled = true
         pingButton.alpha = 1f
         roomCodeLabel.text = "CODE"
+        updateMemberBadges(1)
         roomCodeButton.isEnabled = false
         roomCodeButton.alpha = 0.62f
         roomCodeButton.contentDescription = "Room code unavailable"
@@ -934,7 +1040,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val container = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(7), 0, dp(7), 0)
+            setPadding(dp(8), 0, dp(8), 0)
             background = if (primary) {
                 rounded(Color.rgb(232, 235, 238), 26)
             } else {
@@ -947,22 +1053,25 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             isClickable = true
             isFocusable = true
         }
+        val content = FrameLayout(host)
+        val caption = label(value, 12f, textColor, true).apply {
+            includeFontPadding = false
+            maxLines = 1
+            gravity = Gravity.CENTER
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
+        }
+        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        container.addView(icon, LinearLayout.LayoutParams(dp(15), dp(15)))
-        val caption = label(value, 11.5f, textColor, true).apply {
-            includeFontPadding = false
-            maxLines = 1
-            gravity = Gravity.CENTER
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        container.addView(caption, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            marginStart = dp(5)
+        content.addView(icon, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            marginEnd = dp(1)
         })
+        container.addView(content, LinearLayout.LayoutParams(-1, -1))
         return container to caption
     }
 
@@ -1004,6 +1113,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         hostStarted = true
         isActivityStarted = pageVisible
         if (isActivityStarted) startChatFallbackSync()
+        if (roomId != null) startPresenceSync()
         if (roomId != null) {
             scope.launch {
                 try {
@@ -1021,6 +1131,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         hostStarted = false
         isActivityStarted = false
         stopChatFallbackSync()
+        stopPresenceSync()
     }
 
     fun onPageShown() {
@@ -1028,7 +1139,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         isActivityStarted = hostStarted
         if (isActivityStarted) {
             startChatFallbackSync()
-            if (roomId != null) scope.launch { runCatching { refreshMessages() } }
+            if (roomId != null) {
+                startPresenceSync()
+                scope.launch { runCatching { refreshMessages() } }
+            }
         }
     }
 
@@ -1036,6 +1150,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         pageVisible = false
         isActivityStarted = false
         stopChatFallbackSync()
+        stopPresenceSync()
     }
 
     fun onHostDestroy() {
@@ -1045,6 +1160,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         // Do not detach the service-owned room controller here. The room must survive
         // Activity navigation/recreation while PlaybackService remains alive.
         stopChatFallbackSync()
+        stopPresenceSync()
         roomStateJob?.cancel()
         recoveryStatusJob?.cancel()
         recoveryStatusJob = null
