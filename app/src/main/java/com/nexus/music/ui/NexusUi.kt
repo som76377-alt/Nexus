@@ -443,7 +443,7 @@ object NexusUi {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Colors.surface)
-                cornerRadius = dp(context, 11).toFloat()
+                cornerRadius = dp(context, 13).toFloat()
             }
             clipToOutline = true
             contentDescription = "Now playing artwork"
@@ -533,10 +533,10 @@ object NexusUi {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(rewind, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
-                marginEnd = dp(context, 4)
+                marginEnd = dp(context, 3)
             })
             addView(playPause, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
-                marginEnd = dp(context, 6)
+                marginEnd = dp(context, 4)
             })
             addView(forward, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)))
         }
