@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.nexus.music.R
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.MaterialSurface
 import com.nexus.music.playback.PlaybackConnection
