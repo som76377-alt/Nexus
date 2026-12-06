@@ -413,9 +413,15 @@ object NexusUi {
         val progress = SeekBar(context).apply {
             max = 1000
             background = null
-            setPadding(0, 0, 0, 0)
-            minimumHeight = dp(context, 20)
+            setPadding(dp(context, 7), 0, dp(context, 7), 0)
+            minimumHeight = dp(context, 24)
             splitTrack = false
+            thumbOffset = dp(context, 7)
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(white)
+                setSize(dp(context, 14), dp(context, 14))
+            }
             progressTintList = ColorStateList.valueOf(white)
             thumbTintList = ColorStateList.valueOf(white)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(82, 255, 255, 255))
@@ -480,7 +486,8 @@ object NexusUi {
             background = RippleDrawable(
                 ColorStateList.valueOf(Color.argb(38, 255, 255, 255)),
                 GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(context, 12).toFloat()
                     setColor(Color.TRANSPARENT)
                 },
                 null
