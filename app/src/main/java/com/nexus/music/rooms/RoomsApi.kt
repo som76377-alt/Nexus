@@ -182,6 +182,16 @@ class RoomsApi(context: Context) {
         ).trim().equals("true", ignoreCase = true)
     }
 
+    /** Returns the server-derived count of members with a fresh room heartbeat. */
+    suspend fun activeMemberCount(roomId: String): Int = withContext(Dispatchers.IO) {
+        apiRequest(
+            "POST",
+            "/rest/v1/rpc/get_room_active_member_count",
+            JSONObject().put("p_room_id", roomId).toString()
+        ).trim().toIntOrNull()
+            ?: throw IOException("The room server returned an invalid participant count.")
+    }
+
     suspend fun leaveRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
         apiRequest(
             "POST",
@@ -212,6 +222,40 @@ class RoomsApi(context: Context) {
                 )
             }
         }.asReversed()
+    }
+
+    suspend fun setTyping(roomId: String, isTyping: Boolean) = withContext(Dispatchers.IO) {
+        apiRequest(
+            "POST",
+            "/rest/v1/rpc/set_room_typing",
+            JSONObject().put("p_room_id", roomId).put("p_is_typing", isTyping).toString()
+        )
+    }
+
+    suspend fun otherMemberTyping(roomId: String): Boolean = withContext(Dispatchers.IO) {
+        apiRequest(
+            "POST",
+            "/rest/v1/rpc/other_room_member_is_typing",
+            JSONObject().put("p_room_id", roomId).toString()
+        ).trim().equals("true", ignoreCase = true)
+    }
+
+    suspend fun markMessagesSeen(roomId: String) = withContext(Dispatchers.IO) {
+        apiRequest(
+            "POST",
+            "/rest/v1/rpc/mark_room_messages_seen",
+            JSONObject().put("p_room_id", roomId).toString()
+        )
+    }
+
+    suspend fun otherMemberReadAt(roomId: String): String? = withContext(Dispatchers.IO) {
+        val raw = apiRequest(
+            "POST",
+            "/rest/v1/rpc/get_other_room_member_read_at",
+            JSONObject().put("p_room_id", roomId).toString()
+        ).trim()
+        if (raw.isBlank() || raw == "null") null
+        else raw.removeSurrounding("\"")
     }
 
     suspend fun sendMessage(roomId: String, senderId: String, body: String) =

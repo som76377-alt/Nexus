@@ -100,6 +100,32 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.random.Random
 
+/**
+ * The outer content viewport is normally scrollable for Home/Search. Rooms instead
+ * owns a fixed screen compartment; its message ScrollView handles all chat scrolling.
+ * Disabling rectangle requests also prevents the focused composer from shifting the
+ * whole room compartment when the IME opens.
+ */
+private class RoomPageScrollView(context: android.content.Context) : ScrollView(context) {
+    var pageScrollingEnabled: Boolean = true
+
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (pageScrollingEnabled) super.onInterceptTouchEvent(event) else false
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (pageScrollingEnabled) super.onTouchEvent(event) else false
+
+    override fun requestChildRectangleOnScreen(
+        child: View,
+        rectangle: android.graphics.Rect,
+        immediate: Boolean
+    ): Boolean = if (pageScrollingEnabled) {
+        super.requestChildRectangleOnScreen(child, rectangle, immediate)
+    } else {
+        false
+    }
+}
+
 class MainActivity : Activity() {
     private enum class SearchSort { RELEVANCE, POPULAR, TITLE, DURATION }
 
@@ -141,7 +167,8 @@ class MainActivity : Activity() {
     private lateinit var playbackProgress: SeekBar
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
-    private lateinit var mainScroll: ScrollView
+    private lateinit var mainScroll: RoomPageScrollView
+    private lateinit var roomViewport: FrameLayout
     private lateinit var homeContent: LinearLayout
     private lateinit var searchContent: LinearLayout
     private lateinit var bottomControlsHost: LinearLayout
@@ -186,6 +213,7 @@ class MainActivity : Activity() {
     private var navigationBottomInsetPx = 0
     private var navigationLeftInsetPx = 0
     private var navigationRightInsetPx = 0
+    private var imeBottomInsetPx = 0
     private var homeScrollPosition = 0
     private var searchScrollPosition = 0
 
@@ -250,7 +278,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenBackground)
         }
-        val scroll = ScrollView(this).apply {
+        val scroll = RoomPageScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
         }
@@ -360,6 +388,16 @@ class MainActivity : Activity() {
         updatePanel.addView(updateProgressContainer)
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Rooms must not be a child of the outer ScrollView. ScrollView measures its
+        // child with an unbounded vertical spec; MATCH_PARENT + weighted descendants
+        // therefore does not create a true viewport and the room can grow with chat.
+        // Give Rooms a separate, directly bounded sibling viewport instead.
+        roomViewport = FrameLayout(this).apply {
+            visibility = View.GONE
+            clipChildren = true
+            clipToPadding = true
+        }
+        base.addView(roomViewport, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
         bottomNavigationHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -436,7 +474,7 @@ class MainActivity : Activity() {
             val callback = android.window.OnBackInvokedCallback {
                 if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
                     nowPlayingView.visibility = View.GONE
-                } else if (::mainScroll.isInitialized && mainScroll.childCount > 0 && mainScroll.getChildAt(0) !== homeContent) {
+                } else if (activeContentKey != "home") {
                     showHome()
                 } else {
                     finishAffinity()
@@ -503,10 +541,14 @@ class MainActivity : Activity() {
     private fun updateMainScrollBottomPadding() {
         if (!::mainScroll.isInitialized || !::bottomControlsHost.isInitialized) return
         val hostParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
-        val bottomMargin = hostParams?.bottomMargin ?: 0
+        // The host itself is already shortened by the IME inset. Subtract that same
+        // inset from the dock margin so the keyboard area is reserved exactly once.
+        val bottomMarginExcludingIme = (
+            (hostParams?.bottomMargin ?: 0) - imeBottomInsetPx
+        ).coerceAtLeast(0)
         val desiredPadding = BottomLayoutGeometry.contentBottomPadding(
             controlsHeightPx = bottomControlsHost.height,
-            bottomMarginPx = bottomMargin,
+            bottomMarginPx = bottomMarginExcludingIme,
             extraClearancePx = dp(NexusUi.Spacing.bottomContentClearance)
         )
         if (mainScroll.paddingBottom != desiredPadding) {
@@ -516,6 +558,11 @@ class MainActivity : Activity() {
                 mainScroll.paddingRight,
                 desiredPadding
             )
+        }
+        // The Rooms viewport is not scrollable, so reserve the dock's measured area
+        // in its own bounds rather than letting the room panel sit underneath it.
+        if (::roomViewport.isInitialized && roomViewport.paddingBottom != desiredPadding) {
+            roomViewport.setPadding(0, 0, 0, desiredPadding)
         }
     }
 
@@ -585,16 +632,43 @@ class MainActivity : Activity() {
             }
         }
         activeContentKey = key
-        mainScroll.removeAllViews()
-        mainScroll.addView(view)
-        if (key == "rooms") roomScreen?.onPageShown()
-        val restorePosition = when (key) {
-            "home" -> homeScrollPosition
-            "search" -> searchScrollPosition
-            else -> 0
-        }
-        mainScroll.post {
-            if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+        if (key == "rooms") {
+            // A ScrollView never provides a bounded height to its direct child while
+            // measuring content. Do not host this screen inside it: use the sibling
+            // viewport, whose height is constrained by the Activity's available area.
+            mainScroll.visibility = View.GONE
+            roomViewport.visibility = View.VISIBLE
+            roomViewport.removeAllViews()
+            roomViewport.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            roomScreen?.onPageShown()
+        } else {
+            roomViewport.visibility = View.GONE
+            roomViewport.removeAllViews()
+            mainScroll.visibility = View.VISIBLE
+            mainScroll.pageScrollingEnabled = true
+            mainScroll.clipToPadding = false
+            mainScroll.removeAllViews()
+            mainScroll.addView(
+                view,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            val restorePosition = when (key) {
+                "home" -> homeScrollPosition
+                "search" -> searchScrollPosition
+                else -> 0
+            }
+            mainScroll.post {
+                if (activeContentKey == key) mainScroll.scrollTo(0, restorePosition)
+            }
         }
     }
 
@@ -740,11 +814,12 @@ class MainActivity : Activity() {
             val safeTop: Int
             val safeRight: Int
             val safeBottom: Int
+            var imeBottom = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val safeInsets = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
                 safeLeft = safeInsets.left
                 safeTop = safeInsets.top
                 safeRight = safeInsets.right
@@ -757,7 +832,11 @@ class MainActivity : Activity() {
             }
             // The content root owns only the top/side safe area. The bottom coordinator
             // owns the one and only bottom system-bar offset.
-            view.setPadding(safeLeft, safeTop, safeRight, 0)
+            imeBottomInsetPx = imeBottom.coerceAtLeast(0)
+            // Edge-to-edge keeps the window behind the IME. Reduce this content host's
+            // actual child viewport to the keyboard's top edge instead of merely moving
+            // the floating dock and letting the Rooms panel extend behind the keyboard.
+            view.setPadding(safeLeft, safeTop, safeRight, imeBottomInsetPx)
             navigationBottomInsetPx = safeBottom
             navigationLeftInsetPx = safeLeft
             navigationRightInsetPx = safeRight
