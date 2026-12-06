@@ -1,14 +1,17 @@
 package com.nexus.music.rooms
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -88,87 +91,76 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val muted = NexusDesignSystem.Palette.muted
 
     init {
-        minimumHeight = host.resources.displayMetrics.heightPixels - dp(220)
         val content = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            background = MaterialSurface.background(
-                host,
-                MaterialSurface.Role.CANVAS
-            )
-            setPadding(0, dp(24), 0, 0)
+            background = MaterialSurface.background(host, MaterialSurface.Role.CANVAS)
+            setPadding(dp(20), dp(22), dp(20), dp(8))
         }
+
         introPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
+            background = outlinedPanel(26)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        val header = LinearLayout(host).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(label("Rooms", 28f, foreground, true), LinearLayout.LayoutParams(0, -2, 1f))
-        introPanel.addView(header)
-        introPanel.addView(label("Create or join a room", 22f, foreground, true).apply {
-            typeface = NexusDesignSystem.Type.display(host)
-        }, params(14))
-        content.addView(introPanel, LinearLayout.LayoutParams(-1, -2).apply {
-            marginStart = dp(22)
-            marginEnd = dp(22)
-        })
+        introPanel.addView(
+            label("Create or join a room", 23f, foreground, true).apply {
+                typeface = Typeface.create(NexusDesignSystem.Type.display(host), Typeface.BOLD)
+                includeFontPadding = false
+                letterSpacing = -0.025f
+                maxLines = 2
+            },
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        content.addView(introPanel, LinearLayout.LayoutParams(-1, -2))
 
-        status = label("Enter a room code or create a room.", 12f, muted)
-        status.setPadding(dp(12), dp(12), dp(12), dp(12))
-        status.background = rounded(surface, 8)
-        status.maxLines = 1
-        status.ellipsize = android.text.TextUtils.TruncateAt.END
-        status.contentDescription = "Room connection status. Long-press for diagnostics."
-        status.setOnLongClickListener {
-            if (roomController == null) false else {
-                showDiagnostics()
-                true
+        status = label("", 12f, muted).apply {
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = rounded(raised, 16)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+            contentDescription = "Room connection status. Long-press for diagnostics."
+            setOnLongClickListener {
+                if (roomController == null) false else {
+                    showDiagnostics()
+                    true
+                }
             }
         }
-        content.addView(status, params(16).apply {
-            marginStart = dp(22)
-            marginEnd = dp(22)
-        })
 
         roomActions = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(surface, 14)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            gravity = Gravity.CENTER
+            background = outlinedPanel(28)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
         }
-        createButton = actionButton("Create a room", true).apply {
+        val actionRow = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+        }
+        createButton = actionButton("Create room", true).apply {
             setOnClickListener { createRoom() }
         }
-        roomActions.addView(createButton, params(0))
-        codeInput = EditText(host).apply {
-            hint = "Room code"
-            setHintTextColor(muted)
-            setTextColor(this@ListeningRoomScreen.foreground)
-            textSize = 14f
-            isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            filters = arrayOf<android.text.InputFilter>(android.text.InputFilter.LengthFilter(RoomInviteCode.MAX_LENGTH))
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setBackground(rounded(raised, 10))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_GO) { joinRoom(); true } else false
-            }
-        }
-        roomActions.addView(codeInput, params(10))
         joinButton = actionButton("Join room", false).apply {
-            setOnClickListener { joinRoom() }
+            setOnClickListener { showJoinRoomDialog() }
         }
-        roomActions.addView(joinButton, params(10))
-        content.addView(roomActions, params(16).apply {
-            marginStart = dp(22)
-            marginEnd = dp(22)
+        actionRow.addView(createButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+            marginEnd = dp(6)
+        })
+        actionRow.addView(joinButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+            marginStart = dp(6)
+        })
+        roomActions.addView(actionRow, LinearLayout.LayoutParams(-1, -2))
+        content.addView(roomActions, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(16)
         })
 
         roomPanel = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
+            background = outlinedPanel(28)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             visibility = View.GONE
         }
         val roomHeader = LinearLayout(host).apply {
@@ -188,12 +180,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomHeader.addView(actionButton("Leave", false).apply {
             setOnClickListener { leaveRoom() }
         })
-        roomPanel.addView(roomHeader, params(0))
+        roomPanel.addView(roomHeader, LinearLayout.LayoutParams(-1, -2))
+        roomPanel.addView(status, params(10))
 
         playbackFailureRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(raised, 9)
+            background = rounded(raised, 16)
             setPadding(dp(10), dp(4), dp(6), dp(4))
             visibility = View.GONE
         }
@@ -213,7 +206,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         roomPanel.addView(label("Chat", 17f, foreground, true), params(12))
         val chatScroll = ScrollView(host).apply {
-            background = rounded(surface, 12)
+            background = rounded(surface, 18)
             isFillViewport = false
             clipToPadding = false
         }
@@ -234,10 +227,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         messageInput = EditText(host).apply {
             hint = "Write a message…"
             setHintTextColor(muted)
-            setTextColor(this@ListeningRoomScreen.foreground)
+            setTextColor(foreground)
             textSize = 14f
             maxLines = 3
-            setBackground(rounded(surface, 10))
+            setBackground(rounded(surface, 18))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         sendRow.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
@@ -248,13 +241,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginStart = dp(8)
         })
         roomPanel.addView(sendRow, params(0))
+
         content.addView(roomPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(12)
-            marginStart = dp(22)
-            marginEnd = dp(22)
+            topMargin = dp(16)
         })
-        content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, 0)
         addView(content, FrameLayout.LayoutParams(-1, -1))
+
         playback = PlaybackConnection(
             context = host,
             onReady = { restoreActiveRoomIfPresent() },
