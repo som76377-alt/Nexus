@@ -1249,6 +1249,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.CENTER
+            translationX = -dp(2).toFloat()
             ellipsize = android.text.TextUtils.TruncateAt.END
             letterSpacing = 0.005f
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
@@ -1262,7 +1263,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        content.addView(icon, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        content.addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.END or Gravity.CENTER_VERTICAL).apply {
             marginEnd = dp(1)
         })
         container.addView(content, LinearLayout.LayoutParams(-1, -1))
