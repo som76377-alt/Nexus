@@ -782,7 +782,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
     }
 
-    private fun createMessageRow(message: com.nexus.music.rooms.domain.RoomMessage): View {
+    private fun createMessageRow(message: RoomMessage): View {
         val mine = message.senderId == userId
         val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
         val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
