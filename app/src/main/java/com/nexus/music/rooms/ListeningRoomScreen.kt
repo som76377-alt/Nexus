@@ -273,7 +273,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(8))
         }
-        chatScrollView.addView(messagesBox, ScrollView.LayoutParams(-1, -2))
+        chatScrollView.addView(messagesBox, LinearLayout.LayoutParams(-1, -2))
         chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
         memberBadgesRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
