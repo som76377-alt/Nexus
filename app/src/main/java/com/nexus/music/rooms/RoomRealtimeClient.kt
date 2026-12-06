@@ -97,12 +97,16 @@ internal class RoomRealtimeClient(
                     .put("schema", "public")
                     .put("table", "room_messages")
                     .put("filter", "room_id=eq.$roomId")
+                val receiptFilter = JSONObject()
+                    .put("event", "*")
+                    .put("schema", "public")
+                    .put("table", "room_message_receipts")
+                    .put("filter", "room_id=eq.$roomId")
                 val config = JSONObject()
                     .put("broadcast", JSONObject().put("ack", false).put("self", false))
                     .put("presence", JSONObject().put("enabled", false))
-                    // Playback changes arrive only on the membership-authorized private topic.
-                    // Chat remains a Postgres Changes subscription protected by table RLS.
-                    .put("postgres_changes", JSONArray().put(chatFilter))
+                    // Chat, typing and read receipts are membership-authorized by table RLS.
+                    .put("postgres_changes", JSONArray().put(chatFilter).put(receiptFilter))
                     .put("private", true)
                 val payload = JSONObject()
                     .put("config", config)
@@ -143,7 +147,7 @@ internal class RoomRealtimeClient(
                             val data = message.optJSONObject("payload")
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
-                                "room_messages" -> onChatSignal()
+                                "room_messages", "room_message_receipts" -> onChatSignal()
                             }
                         }
                         "broadcast" -> {
