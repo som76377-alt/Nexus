@@ -277,14 +277,22 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
         memberBadgesRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            background = rounded(Color.rgb(18, 20, 22), 14)
-            elevation = dp(2).toFloat()
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(18, 20, 22))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.argb(150, 218, 222, 226))
+            }
+            elevation = dp(8).toFloat()
+            clipChildren = false
+            clipToPadding = false
         }
-        chatFrame.addView(memberBadgesRow, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.START).apply {
+        // This is an overlay, not a reserved header row: chat messages continue
+        // scrolling underneath the compact member island.
+        chatFrame.addView(memberBadgesRow, FrameLayout.LayoutParams(-2, dp(34), Gravity.TOP or Gravity.START).apply {
             marginStart = dp(9)
-            bottomMargin = dp(7)
+            topMargin = dp(8)
         })
         updateMemberBadges(1)
         roomPanel.addView(chatFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -884,20 +892,23 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun updateMemberBadges(activeMembers: Int) {
         if (!::memberBadgesRow.isInitialized) return
         memberBadgesRow.removeAllViews()
-        fun addBadge(text: String, active: Boolean) {
-            val badge = label(text, 9f, if (active) Color.rgb(8, 9, 10) else Color.rgb(205, 210, 215), true).apply {
+        fun addBadge(text: String) {
+            val badge = label(text, 10f, Color.rgb(8, 9, 10), true).apply {
                 includeFontPadding = false
-                letterSpacing = 0.04f
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                background = rounded(if (active) Color.rgb(232, 235, 238) else Color.rgb(48, 52, 56), 10)
+                gravity = Gravity.CENTER
+                letterSpacing = 0.035f
+                setPadding(dp(7), 0, dp(7), 0)
+                background = rounded(Color.rgb(232, 235, 238), 11)
             }
-            memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(20)).apply {
-                marginEnd = dp(5)
+            memberBadgesRow.addView(badge, LinearLayout.LayoutParams(dp(58), dp(22)).apply {
+                marginStart = dp(2)
+                marginEnd = dp(2)
             })
         }
-        addBadge("YOU", true)
-        if (activeMembers >= 2) addBadge("PARTNER", true)
-        else addBadge("WAITING", false)
+        // Room identities are anonymous in the current backend, so the UI uses
+        // stable participant labels and never shows a placeholder for an empty seat.
+        addBadge("YOU")
+        if (activeMembers >= 2) addBadge("PARTNER")
     }
 
     private fun startPresenceSync() {
@@ -1072,14 +1083,19 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             isFocusable = true
         }
         val content = FrameLayout(host)
-        val caption = label(value, 12f, textColor, true).apply {
+        val caption = label(value, 13.5f, textColor, true).apply {
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.CENTER
             ellipsize = android.text.TextUtils.TruncateAt.END
+            letterSpacing = 0.005f
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
+        // Reserve the icon's width so the label is centered in the visual
+        // space beside it, rather than being pushed off-center by the overlay.
+        content.addView(caption, FrameLayout.LayoutParams(-1, -1).apply {
+            marginEnd = dp(15)
+        })
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
