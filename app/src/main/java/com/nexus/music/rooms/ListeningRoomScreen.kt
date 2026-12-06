@@ -647,17 +647,27 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         messagesBox.removeAllViews()
         messages.forEach { message ->
                 val mine = message.senderId == userId
+                val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
+                val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
                 val bubble = LinearLayout(host).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = rounded(if (mine) Color.rgb(221, 231, 218) else raised, 12)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = rounded(
+                        if (mine) Color.rgb(232, 235, 238) else raised,
+                        18
+                    )
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
                 }
-                bubble.addView(label(if (mine) "YOU" else "ROOM MEMBER", 9f, if (mine) accent else muted, true).apply {
+                bubble.addView(label(
+                    if (mine) "YOU" else "ROOM MEMBER",
+                    9f,
+                    bubbleMeta,
+                    true
+                ).apply {
                     letterSpacing = .08f
                     typeface = NexusDesignSystem.Type.technical(host)
                 })
-                bubble.addView(label(message.body, 13f, foreground))
-                bubble.addView(label(formatTime(message.createdAt), 9f, muted))
+                bubble.addView(label(message.body, 13f, bubbleText))
+                bubble.addView(label(formatTime(message.createdAt), 9f, bubbleMeta))
                 val row = LinearLayout(host).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = if (mine) Gravity.END else Gravity.START
