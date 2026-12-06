@@ -699,6 +699,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             // Chat polling is a visible-UI fallback only; the service owns playback sync.
             startChatFallbackSync()
             startPresenceSync()
+            startTypingSync()
             refreshMessages()
         } catch (cancelled: CancellationException) {
             if (roomId == id && roomSessionGeneration == sessionGeneration) {
@@ -878,7 +879,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
         }
-        bubble.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+        bubble.addView(footer, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
         return LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (mine) Gravity.END else Gravity.START
