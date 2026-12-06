@@ -283,18 +283,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        memberBadgesRow = LinearLayout(host).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            background = rounded(Color.rgb(18, 20, 22), 14)
-            elevation = dp(2).toFloat()
-        }
-        chatFrame.addView(memberBadgesRow, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.START).apply {
-            marginStart = dp(9)
-            bottomMargin = dp(7)
-        })
-        updateMemberBadges(1)
         roomPanel.addView(chatFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = 0
             bottomMargin = dp(6)
@@ -867,24 +855,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             true
         }
         runCatching { player.start() }.onFailure { player.release() }
-    }
-
-    private fun updateMemberBadges(activeMembers: Int) {
-        if (!::memberBadgesRow.isInitialized) return
-        memberBadgesRow.removeAllViews()
-        fun addBadge(text: String, active: Boolean) {
-            val badge = label(text, 9f, if (active) Color.rgb(8, 9, 10) else Color.rgb(205, 210, 215), true).apply {
-                includeFontPadding = false
-                letterSpacing = 0.04f
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                background = rounded(if (active) Color.rgb(232, 235, 238) else Color.rgb(48, 52, 56), 10)
-            }
-            memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(20)).apply {
-                marginEnd = dp(5)
-            })
-        }
-        addBadge("YOU", true)
-        if (activeMembers >= 2) addBadge("PARTNER", true)
     }
 
     private fun startPresenceSync() {
