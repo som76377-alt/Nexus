@@ -559,6 +559,11 @@ class MainActivity : Activity() {
                 desiredPadding
             )
         }
+        // The Rooms viewport is not scrollable, so reserve the dock's measured area
+        // in its own bounds rather than letting the room panel sit underneath it.
+        if (::roomViewport.isInitialized && roomViewport.paddingBottom != desiredPadding) {
+            roomViewport.setPadding(0, 0, 0, desiredPadding)
+        }
     }
 
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
