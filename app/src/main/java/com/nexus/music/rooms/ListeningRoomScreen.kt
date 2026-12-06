@@ -333,6 +333,19 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 markRoomMessagesSeen()
             }
         }
+        // When the IME opens, the chat viewport becomes shorter. Re-anchor to the
+        // latest message after that resize instead of preserving the old scroll offset.
+        chatScrollView.addOnLayoutChangeListener { view, _, _, _, bottom, _, oldTop, _, oldBottom ->
+            val newHeight = bottom - view.top
+            val oldHeight = oldBottom - oldTop
+            if (newHeight < oldHeight && messageInput.hasFocus()) {
+                view.post {
+                    chatScrollView.fullScroll(View.FOCUS_DOWN)
+                    newMessageBadge.visibility = View.GONE
+                    markRoomMessagesSeen()
+                }
+            }
+        }
         updateMemberBadges(1)
         roomPanel.addView(chatFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = 0
@@ -858,7 +871,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         bubble.addView(body, LinearLayout.LayoutParams(-2, -2))
         val footer = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            gravity = (if (mine) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
         }
         footer.addView(label(formatTime(message.createdAt), 8.5f, bubbleMeta).apply {
             includeFontPadding = false
@@ -1240,18 +1253,16 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             letterSpacing = 0.005f
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        // Reserve the icon's width so the label is centered in the visual
-        // space beside it, rather than being pushed off-center by the overlay.
-        content.addView(caption, FrameLayout.LayoutParams(-1, -1).apply {
-            marginEnd = dp(15)
-        })
+        // Center the caption against the full button width. The icon is an
+        // independent end overlay and must not shift the text's center.
+        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        content.addView(icon, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        content.addView(icon, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.END or Gravity.CENTER_VERTICAL).apply {
             marginEnd = dp(1)
         })
         container.addView(content, LinearLayout.LayoutParams(-1, -1))
