@@ -757,57 +757,75 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
         val currentIds = (0 until messagesBox.childCount).mapNotNull { index ->
             messagesBox.getChildAt(index).tag as? String
-        }.toSet()
-        if (visibleMessages.all { it.id in currentIds } && visibleMessages.size == currentIds.size) return
-        messagesBox.removeAllViews()
-        visibleMessages.forEach { message ->
-                val mine = message.senderId == userId
-                val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
-                val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
-                val bubble = LinearLayout(host).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = rounded(
-                        if (mine) Color.rgb(232, 235, 238) else raised,
-                        18
-                    )
-                    setPadding(dp(12), dp(9), dp(12), dp(9))
-                }
-                bubble.addView(label(
-                    if (mine) "YOU" else "ROOM MEMBER",
-                    9f,
-                    bubbleMeta,
-                    true
-                ).apply {
-                    letterSpacing = .08f
-                    typeface = NexusDesignSystem.Type.technical(host)
-                })
-                val bodyAndTime = LinearLayout(host).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.BOTTOM
-                }
-                bodyAndTime.addView(label(message.body, 13f, bubbleText), LinearLayout.LayoutParams(0, -2, 1f))
-                bodyAndTime.addView(label(formatTime(message.createdAt), 9f, bubbleMeta).apply {
-                    gravity = Gravity.END or Gravity.BOTTOM
-                    maxLines = 1
-                    includeFontPadding = false
-                }, LinearLayout.LayoutParams(-2, -2).apply {
-                    marginStart = dp(8)
-                })
-                bubble.addView(bodyAndTime)
-                val row = LinearLayout(host).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = if (mine) Gravity.END else Gravity.START
-                }
-                row.tag = message.id
-                row.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
-                    weight = 0f
-                    width = (resources.displayMetrics.widthPixels * 0.72f).toInt()
-                    bottomMargin = dp(8)
-                })
-                messagesBox.addView(row)
+        }
+        val incomingIds = visibleMessages.map { it.id }
+        if (incomingIds == currentIds) return
+
+        // Realtime refreshes are append-only in normal operation. Add only the new
+        // tail so existing rows and the user's scroll position are not destroyed.
+        val canAppend = currentIds.isNotEmpty() &&
+            incomingIds.size >= currentIds.size &&
+            incomingIds.take(currentIds.size) == currentIds
+        if (canAppend) {
+            visibleMessages.drop(currentIds.size).forEach { message ->
+                messagesBox.addView(createMessageRow(message))
+            }
+        } else {
+            // A history correction or reorder is unusual; rebuild only in that case.
+            messagesBox.removeAllViews()
+            visibleMessages.forEach { message ->
+                messagesBox.addView(createMessageRow(message))
+            }
         }
         if (wasAtBottom) {
             chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    private fun createMessageRow(message: com.nexus.music.rooms.domain.RoomMessage): View {
+        val mine = message.senderId == userId
+        val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
+        val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
+        val bubble = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(if (mine) Color.rgb(232, 235, 238) else raised, 18)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        bubble.addView(label(
+            if (mine) "YOU" else "ROOM MEMBER",
+            9f,
+            bubbleMeta,
+            true
+        ).apply {
+            letterSpacing = .08f
+            typeface = NexusDesignSystem.Type.technical(host)
+        })
+        val bodyAndTime = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        bodyAndTime.addView(
+            label(message.body, 13f, bubbleText),
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        bodyAndTime.addView(label(formatTime(message.createdAt), 9f, bubbleMeta).apply {
+            gravity = Gravity.END or Gravity.BOTTOM
+            maxLines = 1
+            includeFontPadding = false
+        }, LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = dp(8)
+        })
+        bubble.addView(bodyAndTime)
+        return LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (mine) Gravity.END else Gravity.START
+            tag = message.id
+            addView(bubble, LinearLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.72f).toInt(),
+                -2
+            ).apply {
+                bottomMargin = dp(8)
+            })
         }
     }
 
