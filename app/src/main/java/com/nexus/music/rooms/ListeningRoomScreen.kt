@@ -148,11 +148,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         joinButton = actionButton("Join room", false).apply {
             setOnClickListener { showJoinRoomDialog() }
         }
-        actionRow.addView(createButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
-            marginEnd = dp(6)
+        actionRow.addView(createButton, LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+            marginEnd = dp(5)
         })
-        actionRow.addView(joinButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
-            marginStart = dp(6)
+        actionRow.addView(joinButton, LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+            marginStart = dp(5)
         })
         roomActions.addView(actionRow, LinearLayout.LayoutParams(-1, -2))
         content.addView(roomActions, LinearLayout.LayoutParams(-1, 0, 1f).apply {
