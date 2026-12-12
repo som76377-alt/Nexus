@@ -75,7 +75,18 @@ class SearchPanel(
             }
         }
 
-        searchRow.addView(queryInput, LayoutParams(-1, NexusUi.dp(context, 54)))
+        searchRow.addView(queryInput, LayoutParams(0, NexusUi.dp(context, 54), 1f))
+        val searchButton = NexusUi.text(context, "Search", 13f, NexusUi.Colors.accentForeground, true).apply {
+            gravity = Gravity.CENTER
+            minWidth = NexusUi.dp(context, 72)
+            minHeight = NexusUi.dp(context, 44)
+            isClickable = true
+            isFocusable = true
+            background = NexusUi.rounded(context, NexusUi.Colors.accent, 24)
+            setPadding(NexusUi.dp(context, 12), 0, NexusUi.dp(context, 12), 0)
+            setOnClickListener { onSearchRequested() }
+        }
+        searchRow.addView(searchButton, LayoutParams(-2, NexusUi.dp(context, 44)))
         addView(searchRow, LayoutParams(-1, -2).apply {
             bottomMargin = NexusUi.dp(context, 8)
         })
