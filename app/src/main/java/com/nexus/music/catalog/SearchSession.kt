@@ -46,6 +46,15 @@ interface SearchSource {
     ): SearchPage
 }
 
+/** Optional provider capability for sources that expose real continuation pages. */
+interface SearchPageProvider {
+    suspend fun searchPage(
+        query: String,
+        scope: YoutubeSearchScope,
+        cursor: SearchCursor?
+    ): SearchPage
+}
+
 data class SearchSnapshot(
     val items: List<CatalogTrack> = emptyList(),
     val isLoadingFirstPage: Boolean = true,
