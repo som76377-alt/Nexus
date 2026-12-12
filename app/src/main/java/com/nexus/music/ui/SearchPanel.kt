@@ -1,14 +1,11 @@
 package com.nexus.music.ui
 
 import android.graphics.Color
-import android.graphics.Typeface
 import android.view.Gravity
-import android.widget.HorizontalScrollView
-import org.json.JSONArray
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.graphics.drawable.GradientDrawable
 import com.nexus.music.catalog.YoutubeSearchScope
 
 /**
@@ -42,11 +39,15 @@ class SearchPanel(
         orientation = VERTICAL
     }
 
-    private var selectedScope = initialScope
-    private val scopeToggleButton: Button
 
     init {
         orientation = VERTICAL
+        background = GradientDrawable().apply {
+            setColor(Color.rgb(6, 7, 8))
+            cornerRadius = NexusUi.dp(context, 28).toFloat()
+            setStroke(NexusUi.dp(context, 1), Color.argb(150, 218, 222, 226))
+        }
+        setPadding(NexusUi.dp(context, 13), NexusUi.dp(context, 13), NexusUi.dp(context, 13), NexusUi.dp(context, 12))
 
         val searchRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -74,78 +75,15 @@ class SearchPanel(
             }
         }
 
-        scopeToggleButton = Button(context).apply {
-            text = "⌕"
-            textSize = 24f
-            isAllCaps = false
-            minWidth = 0
-            minimumWidth = 0
-            minimumHeight = NexusUi.dp(context, 48)
-            setPadding(NexusUi.dp(context, 8), 0, NexusUi.dp(context, 8), 0)
-            typeface = Typeface.DEFAULT
-            isClickable = false
-            isFocusable = false
-            contentDescription = "Search mode: all YouTube videos"
-        }
-
-        searchRow.addView(queryInput, LayoutParams(0, NexusUi.dp(context, 54), 1f))
-        searchRow.addView(scopeToggleButton, LayoutParams(-2, NexusUi.dp(context, 48)))
+        searchRow.addView(queryInput, LayoutParams(-1, NexusUi.dp(context, 54)))
         addView(searchRow, LayoutParams(-1, -2).apply {
             bottomMargin = NexusUi.dp(context, 8)
         })
-
-        val presetScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-        }
-        val presetRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-        }
-        val presets = runCatching {
-            val raw = context.assets.open("search-presets.json").bufferedReader().use { it.readText() }
-            val array = JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val label = item.optString("label").trim()
-                    val query = item.optString("query").trim()
-                    if (label.isNotEmpty() && query.isNotEmpty()) add(label to query)
-                }
-            }
-        }.getOrDefault(emptyList())
-        presets.forEach { (label, query) ->
-            val preset = NexusUi.text(context, label, 13f, NexusUi.Colors.foreground).apply {
-                gravity = Gravity.CENTER
-                minHeight = NexusUi.dp(context, 44)
-                isClickable = true
-                isFocusable = true
-                background = NexusUi.rounded(context, NexusUi.Colors.surface, NexusDesignSystem.Shape.control)
-                setPadding(NexusUi.dp(context, 12), 0, NexusUi.dp(context, 12), 0)
-                setOnClickListener {
-                    queryInput.setText(query)
-                    queryInput.setSelection(queryInput.text.length)
-                    onSearchRequested()
-                }
-            }
-            presetRow.addView(preset, LayoutParams(-2, NexusUi.dp(context, 44)).apply {
-                marginEnd = NexusUi.dp(context, 8)
-            })
-        }
-        presetScroll.addView(presetRow)
-        addView(presetScroll, LayoutParams(-1, NexusUi.dp(context, 48)).apply {
-            bottomMargin = NexusUi.dp(context, 14)
-        })
-
         addView(statusText, LayoutParams(-1, -2))
         addView(resultsContainer, LayoutParams(-1, -2))
-        setSelectedScope(initialScope)
     }
 
     fun setSelectedScope(scope: YoutubeSearchScope) {
-        selectedScope = YoutubeSearchScope.EVERYTHING
-        scopeToggleButton.setTextColor(NexusUi.Colors.foreground)
-        scopeToggleButton.background = NexusUi.rounded(
-            context, NexusUi.Colors.surface, NexusDesignSystem.Shape.control
-        )
+        // Search remains in the global All scope.
     }
 }
