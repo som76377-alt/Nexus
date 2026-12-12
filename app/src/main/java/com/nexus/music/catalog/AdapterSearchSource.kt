@@ -1,6 +1,6 @@
 package com.nexus.music.catalog
 
-/** Adapts configured first-page JSON provider search to SearchSession. */
+/** Adapts provider search to SearchSession, preserving native continuation cursors when offered. */
 internal class AdapterSearchSource(
     private val adapter: StreamProviderAdapter
 ) : SearchSource {
@@ -11,6 +11,8 @@ internal class AdapterSearchSource(
         scope: YoutubeSearchScope,
         cursor: SearchCursor?
     ): SearchPage {
+        val paged = adapter as? SearchPageProvider
+        if (paged != null) return paged.searchPage(query, scope, cursor)
         require(cursor == null) { "This provider adapter does not expose a search continuation token." }
         return SearchPage(items = adapter.search(query, scope), nextCursor = null, hasMore = false)
     }
