@@ -127,8 +127,6 @@ private class RoomPageScrollView(context: android.content.Context) : ScrollView(
 }
 
 class MainActivity : Activity() {
-    private enum class SearchSort { RELEVANCE, POPULAR, TITLE, DURATION }
-
     private data class DiscoveryBucket(
         val id: String,
         val label: String,
@@ -231,7 +229,6 @@ class MainActivity : Activity() {
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
-    private var currentSort = SearchSort.RELEVANCE
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
 
     private val screenBackground = NexusDesignSystem.Palette.canvas
@@ -587,14 +584,20 @@ class MainActivity : Activity() {
         )
         searchContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(24), dp(22), dp(32))
-            addView(text("Search", 30f, primaryText, bold = true), verticalParams(8))
+            setPadding(dp(7), dp(7), dp(7), dp(24))
         }
-        val sortButton = NexusUi.actionButton(this, "Sort results", primary = false).apply {
-            setOnClickListener { showSearchSortMenu(this) }
+        val headingPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(6, 7, 8))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.argb(150, 218, 222, 226))
+            }
+            setPadding(dp(18), dp(13), dp(18), dp(13))
+            addView(text("Search", 23f, primaryText, bold = true))
         }
-        searchContent.addView(sortButton, verticalParams(8))
-        searchContent.addView(searchPanel, verticalParams(12))
+        searchContent.addView(headingPanel, verticalParams(0))
+        searchContent.addView(searchPanel, verticalParams(8))
     }
 
     private fun ensureNowPlayingView(): NowPlayingView {
@@ -1973,31 +1976,13 @@ class MainActivity : Activity() {
         return tile
     }
 
-    private fun showSearchSortMenu(anchor: View) {
-        PopupMenu(this, anchor).apply {
-            menu.add(0, 0, 0, "YouTube relevance")
-            menu.add(0, 1, 1, "Most viewed")
-            menu.add(0, 2, 2, "Title A–Z")
-            menu.add(0, 3, 3, "Longest first")
-            setOnMenuItemClickListener { item ->
-                currentSort = SearchSort.values().getOrElse(item.itemId) { SearchSort.RELEVANCE }
-                renderSearchResults()
-                true
-            }
-            show()
-        }
-    }
-
     private fun renderSearchResults() {
         searchPanel.resultsContainer.removeAllViews()
-        val sorted = when (currentSort) {
-            SearchSort.RELEVANCE -> lastSearchResults
-            SearchSort.POPULAR -> lastSearchResults.sortedByDescending { it.viewCount ?: -1L }
-            SearchSort.TITLE -> lastSearchResults.sortedBy { it.title.lowercase() }
-            SearchSort.DURATION -> lastSearchResults.sortedByDescending { it.durationSeconds ?: -1L }
-        }
-        sorted.forEachIndexed { index, track ->
-            searchPanel.resultsContainer.addView(resultCard(track), verticalParams(if (index == 0) 0 else 10))
+        lastSearchResults.forEachIndexed { index, track ->
+            searchPanel.resultsContainer.addView(
+                resultCard(track),
+                verticalParams(if (index == 0) 0 else 8)
+            )
         }
     }
 
@@ -2005,8 +1990,12 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.TRANSPARENT)
-            setPadding(0, dp(8), 0, dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(18, 20, 22))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(125, 218, 222, 226))
+            }
+            setPadding(dp(10), dp(9), dp(6), dp(9))
             isClickable = true
             isFocusable = true
             setOnClickListener { startResolvingTrack(track) }
