@@ -3,6 +3,9 @@ package com.nexus.music.catalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -29,43 +32,70 @@ interface StreamProviderAdapter {
  */
 class NewPipeStreamProviderAdapter(
     private val downloader: OkHttpDownloader = ExtractorRuntime.normalDownloader
-) : StreamProviderAdapter {
+) : StreamProviderAdapter, SearchPageProvider {
+
+    private data class Continuation(
+        val queryHandler: SearchQueryHandler,
+        val page: Page
+    )
     override val provider: StreamProvider = StreamProvider.NEWPIPE
 
     override suspend fun search(
         query: String,
         scope: YoutubeSearchScope
-    ): List<CatalogTrack> = withContext(Dispatchers.IO) {
+    ): List<CatalogTrack> = searchPage(query, scope, null).items
+
+    override suspend fun searchPage(
+        query: String,
+        scope: YoutubeSearchScope,
+        cursor: SearchCursor?
+    ): SearchPage = withContext(Dispatchers.IO) {
         require(query.trim().isNotEmpty()) { "Search query must not be blank." }
         try {
             ExtractorRuntime.withDownloader(downloader) {
-                val normalizedQuery = query.trim()
                 val service = NewPipe.getService(YOUTUBE_SERVICE_NAME)
-                val filters = scope.extractorFilter?.let(::listOf).orEmpty()
-                val queryHandler = service.searchQHFactory.fromQuery(normalizedQuery, filters, "")
-                val extractor = service.getSearchExtractor(queryHandler)
-                extractor.fetchPage()
-
-                SearchInfo.getInfo(extractor).relatedItems
-                    .filterIsInstance<StreamInfoItem>()
-                    .mapNotNull { item ->
-                        val url = item.url?.takeIf(CatalogUrlValidator::isValidHttpsUrl)
-                            ?: return@mapNotNull null
-                        CatalogTrack(
-                            url = url,
-                            title = item.name.orEmpty(),
-                            artist = item.uploaderName?.takeIf(String::isNotBlank),
-                            thumbnailUrl = item.thumbnails.firstOrNull()?.url
-                                ?.takeIf(CatalogUrlValidator::isValidHttpsUrl),
-                            durationSeconds = item.duration.takeIf { it >= 0L },
-                            viewCount = item.viewCount.takeIf { it >= 0L }
-                        )
-                    }
+                val pageResult = if (cursor == null) {
+                    val normalizedQuery = query.trim()
+                    val filters = scope.extractorFilter?.let(::listOf).orEmpty()
+                    val queryHandler = service.searchQHFactory.fromQuery(normalizedQuery, filters, "")
+                    val extractor = service.getSearchExtractor(queryHandler)
+                    extractor.fetchPage()
+                    val info = SearchInfo.getInfo(extractor)
+                    Triple(info.relatedItems, info.nextPage, queryHandler)
+                } else {
+                    require(cursor.provider == provider) { "NewPipe cursor belongs to another provider." }
+                    val continuation = cursor.token as? Continuation
+                        ?: throw IllegalArgumentException("Invalid NewPipe continuation token.")
+                    val page = SearchInfo.getMoreItems(service, continuation.queryHandler, continuation.page)
+                    Triple(page.items, page.nextPage, continuation.queryHandler)
+                }
+                val nextPage = pageResult.second
+                SearchPage(
+                    items = pageResult.first.toCatalogTracks(),
+                    nextCursor = nextPage?.let { SearchCursor(provider, Continuation(pageResult.third, it)) },
+                    hasMore = nextPage != null
+                )
             }
         } catch (error: ParsingException) {
             throw ProviderResponseException("NewPipe returned an invalid search response.", error)
         }
     }
+
+    private fun List<InfoItem>.toCatalogTracks(): List<CatalogTrack> =
+        filterIsInstance<StreamInfoItem>()
+            .mapNotNull { item ->
+                val url = item.url?.takeIf(CatalogUrlValidator::isValidHttpsUrl)
+                    ?: return@mapNotNull null
+                CatalogTrack(
+                    url = url,
+                    title = item.name.orEmpty(),
+                    artist = item.uploaderName?.takeIf(String::isNotBlank),
+                    thumbnailUrl = item.thumbnails.firstOrNull()?.url
+                        ?.takeIf(CatalogUrlValidator::isValidHttpsUrl),
+                    durationSeconds = item.duration.takeIf { it >= 0L },
+                    viewCount = item.viewCount.takeIf { it >= 0L }
+                )
+            }
 
     override suspend fun resolveAudio(videoUrl: String): ResolvedAudio = withContext(Dispatchers.IO) {
         require(CatalogUrlValidator.isValidHttpsUrl(videoUrl)) {
