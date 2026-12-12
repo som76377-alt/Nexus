@@ -339,8 +339,8 @@ class SearchSessionManager(
         const val DEFAULT_MAX_CONCURRENT_REQUESTS = 2
         const val DEFAULT_SOURCE_TIMEOUT_MS = 12_000L
         const val DEFAULT_ROUND_DEADLINE_MS = 8_000L
-        const val DEFAULT_MAX_ITEMS = 150
-        const val DEFAULT_MAX_PAGES_PER_SOURCE = 3
+        const val DEFAULT_MAX_ITEMS = Int.MAX_VALUE
+        const val DEFAULT_MAX_PAGES_PER_SOURCE = Int.MAX_VALUE
         const val DEFAULT_MAX_CONSECUTIVE_NO_NEW_PAGES = 2
     }
 }
