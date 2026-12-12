@@ -54,6 +54,7 @@ import com.nexus.music.recommendations.GenreBucket
 import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
+import com.nexus.music.recommendations.HomeMixSelector
 import com.nexus.music.catalog.ResolvedAudio
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.SearchSessionManager
@@ -99,6 +100,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.random.Random
+import java.util.ArrayDeque
 
 /**
  * The outer content viewport is normally scrollable for Home/Search. Rooms instead
@@ -229,6 +231,11 @@ class MainActivity : Activity() {
     private var isActivityStarted = false
     private var lastPlaybackSnapshot = PlaybackSnapshot(connected = false)
     private var lastSearchResults: List<CatalogTrack> = emptyList()
+    private val homePlaylistQueue = ArrayDeque<CatalogTrack>()
+    private var homePlaylistTitle: String? = null
+    private var homePlaylistLastEndedSourceId: String? = null
+    private var pendingAutoPlayPlaylistTitle: String? = null
+    private lateinit var homeDiscoveryView: com.nexus.music.ui.HomeDiscoveryView
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
 
     private val screenBackground = NexusDesignSystem.Palette.canvas
@@ -292,9 +299,6 @@ class MainActivity : Activity() {
                         searchLoadMoreJob = activityScope.launch { session.loadMore() }
                     }
                 }
-                if (activeContentKey == "home" &&
-                    scrollY + scroll.height >= scroll.getChildAt(0).height - dp(650)
-                ) loadMoreHomeShelves()
             }
         }
 
@@ -304,26 +308,39 @@ class MainActivity : Activity() {
         }
         homeContent = content
 
-        content.addView(com.nexus.music.ui.HomeDiscoveryView(
+        val homeMixHistory = libraryStore.playHistory()
+        val homeMixNow = System.currentTimeMillis()
+        val dailyMixCount = HomeMixSelector.select(homeMixHistory, homeMixNow, HomeMixSelector.DAY_MS).size
+        val weeklyMixCount = HomeMixSelector.select(homeMixHistory, homeMixNow, HomeMixSelector.WEEK_MS).size
+        val homePresets = listOf(
+            HomeDiscoveryCategory("qawwali", "Qawwali", "qawwali songs live performance playlist", YoutubeSearchScope.MUSIC_SONGS, "Soulful live performances", Color.rgb(93, 37, 112), Color.rgb(177, 77, 137)),
+            HomeDiscoveryCategory("gym", "Gym & Workout", "high energy gym workout music playlist", YoutubeSearchScope.MUSIC_SONGS, "High-energy training mix", Color.rgb(145, 55, 23), Color.rgb(225, 119, 43)),
+            HomeDiscoveryCategory("sufi", "Sufi", "best sufi music songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Sufi favourites and voices", Color.rgb(16, 91, 88), Color.rgb(57, 155, 139)),
+            HomeDiscoveryCategory("bollywood", "Bollywood", "Hindi Bollywood hit songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Hindi film favourites", Color.rgb(119, 76, 25), Color.rgb(196, 145, 54)),
+            HomeDiscoveryCategory("punjabi", "Punjabi", "Punjabi hit songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Punjabi hits and energy", Color.rgb(128, 36, 76), Color.rgb(207, 82, 119)),
+            HomeDiscoveryCategory("ghazal", "Ghazal", "classic ghazal songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Timeless ghazal classics", Color.rgb(43, 62, 119), Color.rgb(91, 119, 184)),
+            HomeDiscoveryCategory("romantic", "Romantic", "romantic Hindi songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Melodic love songs", Color.rgb(115, 43, 61), Color.rgb(194, 93, 114)),
+            HomeDiscoveryCategory("indie", "Indian Indie", "best Indian indie songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Independent voices", Color.rgb(26, 78, 104), Color.rgb(54, 143, 169)),
+            HomeDiscoveryCategory("late-night", "Late Night", "late night chill songs playlist", YoutubeSearchScope.MUSIC_SONGS, "After-hours listening", Color.rgb(48, 39, 91), Color.rgb(104, 82, 163)),
+            HomeDiscoveryCategory("edm", "EDM & Dance", "EDM electronic dance music playlist", YoutubeSearchScope.MUSIC_SONGS, "Electronic and dance", Color.rgb(113, 60, 26), Color.rgb(204, 111, 46)),
+            HomeDiscoveryCategory("rock", "Rock", "rock anthems songs playlist", YoutubeSearchScope.MUSIC_SONGS, "Guitars and big choruses", Color.rgb(51, 52, 62), Color.rgb(111, 119, 139)),
+            HomeDiscoveryCategory("focus", "Focus", "instrumental focus study music playlist", YoutubeSearchScope.MUSIC_SONGS, "Instrumental concentration mix", Color.rgb(31, 67, 88), Color.rgb(73, 121, 148))
+        )
+        homeDiscoveryView = com.nexus.music.ui.HomeDiscoveryView(
             context = this,
-            onSaved = { showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true) },
             onHistory = { showLibrary("History", libraryStore.recentTracks(), allowRemove = false) },
             onPlaylists = ::showPlaylists,
+            dailyCount = dailyMixCount,
+            weeklyCount = weeklyMixCount,
+            onDailyMix = { playHistoryMix("Daily Mood Playlist", HomeMixSelector.DAY_MS) },
+            onWeeklyMix = { playHistoryMix("Weekly Playlist", HomeMixSelector.WEEK_MS) },
             onBlend = ::showBlend,
-            partnerConnected = false,
-            categories = discoveryShelves.map { shelf ->
-                HomeDiscoveryGroup(
-                    title = shelf.title,
-                    categories = shelf.buckets.map { bucket ->
-                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
-                    }
-                )
-            },
+            categories = homePresets,
             onCategorySelected = ::openDiscoveryCategory
-        ), verticalParams(8))
+        )
+        content.addView(homeDiscoveryView, verticalParams(8))
 
         homeShelvesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(homeShelvesContainer, verticalParams(18))
 
         updatePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -446,7 +463,6 @@ class MainActivity : Activity() {
             intent.getBooleanExtra(EXTRA_OPEN_LIBRARY, false) -> showLibrary("Saved", libraryStore.savedTracks(), allowRemove = true)
             else -> showHome()
         }
-        loadHomeShelves()
         registerBackNavigation()
         applySystemBarInsets(base)
         connectPlaybackService()
@@ -682,6 +698,7 @@ class MainActivity : Activity() {
     private fun showHome() {
         youRenderGeneration++
         if (!::mainScroll.isInitialized) return
+        refreshHomeMixCounts()
         displayContent(homeContent, "home")
         renderBottomNavigation(NexusUi.NavigationTab.HOME)
     }
@@ -759,8 +776,78 @@ class MainActivity : Activity() {
 
     private fun createPlaylist() = promptCreatePlaylist(null)
 
+    private fun refreshHomeMixCounts() {
+        if (!::homeDiscoveryView.isInitialized) return
+        val events = libraryStore.playHistory()
+        val now = System.currentTimeMillis()
+        homeDiscoveryView.updateMixCounts(
+            dailyCount = HomeMixSelector.select(events, now, HomeMixSelector.DAY_MS).size,
+            weeklyCount = HomeMixSelector.select(events, now, HomeMixSelector.WEEK_MS).size
+        )
+    }
+
+    private fun playHistoryMix(title: String, windowMs: Long) {
+        val tracks = HomeMixSelector.select(
+            events = libraryStore.playHistory(),
+            nowMs = System.currentTimeMillis(),
+            windowMs = windowMs,
+            limit = 50
+        )
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "Play a few tracks first to build this mix.", Toast.LENGTH_LONG).show()
+            return
+        }
+        startHomePlaylist(title, tracks)
+    }
+
+    private fun startHomePlaylist(title: String, tracks: List<CatalogTrack>) {
+        val playlist = tracks.distinctBy { it.url }.take(30)
+        if (playlist.isEmpty()) return
+        homePlaylistQueue.clear()
+        playlist.drop(1).forEach(homePlaylistQueue::addLast)
+        homePlaylistTitle = title
+        homePlaylistLastEndedSourceId = lastPlaybackSnapshot.sourceId
+        Toast.makeText(this, "Playing $title · ${playlist.size} tracks", Toast.LENGTH_SHORT).show()
+        resolveTrack(playlist.first())
+    }
+
+    private fun advanceHomePlaylistIfNeeded(snapshot: PlaybackSnapshot) {
+        if (snapshot.playbackState != Player.STATE_ENDED) {
+            if (homePlaylistTitle != null) homePlaylistLastEndedSourceId = null
+            return
+        }
+        if (homePlaylistTitle == null || snapshot.sourceId.isBlank() ||
+            snapshot.sourceId == homePlaylistLastEndedSourceId
+        ) return
+
+        homePlaylistLastEndedSourceId = snapshot.sourceId
+        val next = homePlaylistQueue.pollFirst()
+        if (next == null) {
+            homePlaylistTitle = null
+            return
+        }
+        playerSubtitle.text = "Next up · ${next.title}"
+        progressHandler.post {
+            if (!isFinishing && !isDestroyed && homePlaylistTitle != null) {
+                resolveTrack(next)
+            }
+        }
+    }
+
+    private fun skipHomePlaylistNext(): Boolean {
+        if (homePlaylistTitle == null) return false
+        val next = homePlaylistQueue.pollFirst() ?: return false
+        homePlaylistLastEndedSourceId = lastPlaybackSnapshot.sourceId
+        resolveTrack(next)
+        return true
+    }
+
     private fun showBlend() {
-        Toast.makeText(this, "Blend appears when a partner is connected.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            "Blend is not ready yet. Partner taste profiles are not synced in this version.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun showYou() {
@@ -1074,7 +1161,7 @@ class MainActivity : Activity() {
             onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
             onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
             onPreviousTrack = { playbackConnection?.skipToPrevious() },
-            onNextTrack = { playbackConnection?.skipToNext() },
+            onNextTrack = { if (!skipHomePlaylistNext()) playbackConnection?.skipToNext() },
             onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
             onSeekStarted = {
                 isSeeking = true
@@ -1157,6 +1244,7 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
+        advanceHomePlaylistIfNeeded(snapshot)
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
         }
@@ -1220,6 +1308,7 @@ class MainActivity : Activity() {
     }
 
     private fun openDiscoveryCategory(bucket: HomeDiscoveryCategory) {
+        pendingAutoPlayPlaylistTitle = bucket.label
         ensureSearchContent()
         selectedScope = bucket.scope
         searchPanel.setSelectedScope(bucket.scope)
@@ -1232,6 +1321,7 @@ class MainActivity : Activity() {
     private fun performSearch() {
         val query = searchPanel.queryInput.text.toString().trim()
         if (query.isEmpty()) {
+            pendingAutoPlayPlaylistTitle = null
             audioPrefetch.cancelSpeculation()
             searchGeneration++
             searchJob?.cancel()
@@ -1257,6 +1347,8 @@ class MainActivity : Activity() {
         activeSearchSession = null
         audioPrefetch.cancelSpeculation()
         searchPanel.queryInput.error = null
+        val autoPlayTitle = pendingAutoPlayPlaylistTitle
+        pendingAutoPlayPlaylistTitle = null
         val requestGeneration = ++searchGeneration
         val requestScope = selectedScope
         val cacheKey = "${requestScope.name}:${query.lowercase()}"
@@ -1285,6 +1377,7 @@ class MainActivity : Activity() {
         searchJob = activityScope.launch {
             var traceFinished = false
             var prefetched = false
+            var autoPlaylistStarted = false
             try {
                 session.state.collect { snapshot ->
                     if (requestGeneration != searchGeneration) return@collect
@@ -1339,6 +1432,13 @@ class MainActivity : Activity() {
                             searchPanel.statusText.visibility = View.GONE
                             searchPanel.statusText.setOnClickListener(null)
                         }
+                    }
+
+                    if (autoPlayTitle != null && !autoPlaylistStarted &&
+                        !snapshot.isLoadingFirstPage && snapshot.items.isNotEmpty()
+                    ) {
+                        autoPlaylistStarted = true
+                        startHomePlaylist(autoPlayTitle, snapshot.items)
                     }
 
                     if (!snapshot.isLoadingFirstPage && !traceFinished) {
@@ -2117,6 +2217,13 @@ class MainActivity : Activity() {
     }
 
     private fun startResolvingTrack(track: CatalogTrack) {
+        homePlaylistQueue.clear()
+        homePlaylistTitle = null
+        homePlaylistLastEndedSourceId = null
+        resolveTrack(track)
+    }
+
+    private fun resolveTrack(track: CatalogTrack) {
         playerSubtitle.setOnClickListener(null)
         searchJob?.cancel()
         searchSessionManager?.cancelActive()
@@ -2153,14 +2260,25 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 NexusPerformance.finish(trace, "error=" + error.javaClass.simpleName)
                 if (selection == playbackSelectionGeneration) {
-                    playerSubtitle.text = "Unavailable here · Open on YouTube"
-                    playerSubtitle.setOnClickListener { openSourceVideo(track) }
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Couldn't prepare audio")
-                        .setMessage("This video may be unavailable for background audio in Nexus. You can try opening the original video in YouTube or your browser.")
-                        .setPositiveButton("Open video") { _, _ -> openSourceVideo(track) }
-                        .setNegativeButton("Cancel", null)
-                        .show()
+                    val nextPlaylistTrack = if (homePlaylistTitle != null) homePlaylistQueue.pollFirst() else null
+                    if (nextPlaylistTrack != null) {
+                        Toast.makeText(this@MainActivity, "Skipping an unavailable track…", Toast.LENGTH_SHORT).show()
+                        progressHandler.post {
+                            if (!isFinishing && !isDestroyed && homePlaylistTitle != null) {
+                                resolveTrack(nextPlaylistTrack)
+                            }
+                        }
+                    } else {
+                        homePlaylistTitle = null
+                        playerSubtitle.text = "Unavailable here · Open on YouTube"
+                        playerSubtitle.setOnClickListener { openSourceVideo(track) }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Couldn't prepare audio")
+                            .setMessage("This video may be unavailable for background audio in Nexus. You can try opening the original video in YouTube or your browser.")
+                            .setPositiveButton("Open video") { _, _ -> openSourceVideo(track) }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
                 }
             } finally {
                 if (selection == playbackSelectionGeneration) {
