@@ -29,7 +29,10 @@ object NexusCatalog {
 
     fun searchSources(context: Context, scope: YoutubeSearchScope): List<SearchSource> {
         val repository = repository(context)
-        val sources = mutableListOf<SearchSource>(RepositorySearchSource(repository))
+        val newPipe = sharedSearchAdapters.firstOrNull { it.provider == StreamProvider.NEWPIPE }
+        val sources = mutableListOf<SearchSource>(
+            newPipe?.let(::AdapterSearchSource) ?: RepositorySearchSource(repository)
+        )
         val apiKey = BuildConfig.YOUTUBE_DATA_API_KEY.trim()
         if (apiKey.isNotEmpty()) sources += YoutubeDataApiSearchSource(apiKey)
         sharedSearchAdapters.filterIsInstance<JsonApiStreamProviderAdapter>()
