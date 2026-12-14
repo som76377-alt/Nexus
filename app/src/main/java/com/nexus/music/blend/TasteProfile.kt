@@ -79,6 +79,27 @@ object BlendGenerator {
 }
 
 /**
+ * Builds the search seed for a personal mood mix. Search results are new recommendations;
+ * source tracks from the listening window are excluded by the caller.
+ */
+object TasteMixQueryBuilder {
+    fun build(
+        profile: TasteProfile,
+        fallbackArtists: List<String> = emptyList(),
+        limit: Int = 4
+    ): String? {
+        if (limit <= 0) return null
+        val artists = (profile.artists.map { it.artist } + fallbackArtists)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinctBy { it.lowercase() }
+            .take(limit)
+        return artists.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", prefix = "songs similar to ")
+    }
+}
+
+/**
  * Sharing is intentionally unavailable until the pair-scoped Supabase table and RLS
  * migration are approved. Only TasteProfile is accepted at this boundary, never history.
  */

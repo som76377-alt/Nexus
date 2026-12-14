@@ -35,6 +35,7 @@ import androidx.media3.common.Player
 import coil3.load
 import com.nexus.music.catalog.CatalogTrack
 import com.nexus.music.blend.TasteProfileComputer
+import com.nexus.music.blend.TasteMixQueryBuilder
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
 import com.nexus.music.ui.NexusUi
@@ -71,6 +72,7 @@ import com.nexus.music.catalog.HomeShelfSpec
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
+import com.nexus.music.playback.PlaybackService
 import com.nexus.music.playback.PlaybackSnapshot
 import com.nexus.music.playback.CachedAudioResolver
 import com.nexus.music.playback.PersistentAudioCacheLookup
@@ -160,6 +162,9 @@ class MainActivity : Activity() {
     private lateinit var updateProgressContainer: LinearLayout
     private lateinit var updateProgressText: TextView
     private lateinit var updateProgressBar: ProgressBar
+    private lateinit var playlistButton: ImageButton
+    private lateinit var elapsedLabel: TextView
+    private lateinit var durationLabel: TextView
     private lateinit var playerArtwork: ImageView
     private lateinit var playerTitle: TextView
     private lateinit var playerSubtitle: TextView
@@ -235,6 +240,12 @@ class MainActivity : Activity() {
     private var homePlaylistTitle: String? = null
     private var homePlaylistLastEndedSourceId: String? = null
     private var pendingAutoPlayPlaylistTitle: String? = null
+    private var pendingHomePlaylistExcludedUrls: Set<String> = emptySet()
+    private val homePlaylistSeenUrls = linkedSetOf<String>()
+    private var homePlaylistExcludedUrls: Set<String> = emptySet()
+    private var homePlaylistWaitingForNext = false
+    private var homePlaylistNeedsInitialTrack = false
+    private var homePlaylistAllowUnknownDuration = false
     private lateinit var homeDiscoveryView: com.nexus.music.ui.HomeDiscoveryView
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
 
@@ -787,28 +798,196 @@ class MainActivity : Activity() {
     }
 
     private fun playHistoryMix(title: String, windowMs: Long) {
-        val tracks = HomeMixSelector.select(
-            events = libraryStore.playHistory(),
-            nowMs = System.currentTimeMillis(),
-            windowMs = windowMs,
-            limit = 50
-        )
-        if (tracks.isEmpty()) {
+        val now = System.currentTimeMillis()
+        val events = libraryStore.playHistory()
+        val recentEvents = events.filter { it.playedAtMs in (now - windowMs).coerceAtLeast(0L)..now }
+        val seeds = HomeMixSelector.select(recentEvents, now, windowMs, limit = 50)
+        if (seeds.isEmpty()) {
             Toast.makeText(this, "Play a few tracks first to build this mix.", Toast.LENGTH_LONG).show()
             return
         }
-        startHomePlaylist(title, tracks)
+
+        val fallbackArtists = seeds.mapNotNull { it.artist?.trim()?.takeIf(String::isNotBlank) }
+            .distinct().take(4)
+        val query = TasteMixQueryBuilder.build(
+            profile = TasteProfileComputer.compute(recentEvents, now),
+            fallbackArtists = fallbackArtists
+        )
+        if (query == null) {
+            Toast.makeText(this, "Your recent tracks need artist information to build recommendations.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        pendingAutoPlayPlaylistTitle = title
+        pendingHomePlaylistExcludedUrls = seeds.map { it.url }.toSet()
+        ensureSearchContent()
+        selectedScope = YoutubeSearchScope.MUSIC_SONGS
+        searchPanel.setSelectedScope(YoutubeSearchScope.MUSIC_SONGS)
+        searchPanel.queryInput.setText(query)
+        searchPanel.queryInput.setSelection(searchPanel.queryInput.text.length)
+        showSearch()
+        performSearch()
     }
 
-    private fun startHomePlaylist(title: String, tracks: List<CatalogTrack>) {
-        val playlist = tracks.distinctBy { it.url }.take(30)
-        if (playlist.isEmpty()) return
+    private fun startHomePlaylist(
+        title: String,
+        tracks: List<CatalogTrack>,
+        excludedUrls: Set<String> = emptySet(),
+        keepSearchSession: Boolean = false
+    ) {
+        if (!keepSearchSession) {
+            searchJob?.cancel()
+            searchSessionManager?.cancelActive()
+            searchJob = null
+            activeSearchSession = null
+            searchLoadMoreJob?.cancel()
+            searchLoadMoreJob = null
+        }
         homePlaylistQueue.clear()
-        playlist.drop(1).forEach(homePlaylistQueue::addLast)
+        homePlaylistSeenUrls.clear()
+        homePlaylistExcludedUrls = excludedUrls
         homePlaylistTitle = title
         homePlaylistLastEndedSourceId = lastPlaybackSnapshot.sourceId
-        Toast.makeText(this, "Playing $title · ${playlist.size} tracks", Toast.LENGTH_SHORT).show()
-        resolveTrack(playlist.first())
+        homePlaylistWaitingForNext = false
+        homePlaylistNeedsInitialTrack = true
+        homePlaylistAllowUnknownDuration = title == "Blend Playlist"
+
+        val candidates = filterPlaylistCandidates(tracks, homePlaylistAllowUnknownDuration)
+            .filterNot { it.url in homePlaylistExcludedUrls }
+        val first = candidates.firstOrNull()
+        if (first == null) {
+            enqueueHomePlaylistTracks(tracks)
+            updateNowPlayingQueue()
+            if (activeSearchSession?.state?.value?.hasMore == true) {
+                maybeLoadMoreHomePlaylist()
+            } else if (homePlaylistQueue.isEmpty()) {
+                homePlaylistTitle = null
+                homePlaylistNeedsInitialTrack = false
+                updateNowPlayingQueue()
+                Toast.makeText(this, "No suitable single-track results were found.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+
+        homePlaylistSeenUrls += first.url
+        homePlaylistNeedsInitialTrack = false
+        candidates.drop(1).take(HOME_PLAYLIST_MAX_QUEUE).forEach { candidate ->
+            if (homePlaylistSeenUrls.add(candidate.url)) homePlaylistQueue.addLast(candidate)
+        }
+        Toast.makeText(this, "Playing $title · ${homePlaylistQueue.size + 1} tracks queued", Toast.LENGTH_SHORT).show()
+        updateNowPlayingQueue()
+        resolveTrack(first)
+        maybeLoadMoreHomePlaylist()
+    }
+
+    private fun filterPlaylistCandidates(
+        tracks: List<CatalogTrack>,
+        allowUnknownDuration: Boolean = false
+    ): List<CatalogTrack> {
+        val rejectedTerms = listOf(
+            "full album", "album playlist", "compilation", "continuous mix", "nonstop",
+            "non stop", "1 hour", "2 hour", "3 hour", "30 minutes", "karaoke",
+            "top hits", "best of", "mega mix", "mashup", "dj mix", "playlist",
+            "reaction", "review", "tutorial", "how to", "interview", "podcast",
+            "lyrics video", "fan made", "visualizer compilation"
+        )
+        return tracks.asSequence()
+            .filter { track ->
+                val title = track.title.trim()
+                val lower = title.lowercase()
+                val duration = track.durationSeconds
+                val durationAllowed = if (duration == null) {
+                    allowUnknownDuration
+                } else {
+                    duration in 45L..720L
+                }
+                title.length >= 2 &&
+                    durationAllowed &&
+                    track.url.startsWith("https://") &&
+                    rejectedTerms.none(lower::contains)
+            }
+            .distinctBy { it.url }
+            .toList()
+    }
+
+    private fun enqueueHomePlaylistTracks(tracks: List<CatalogTrack>) {
+        if (homePlaylistTitle == null) return
+        filterPlaylistCandidates(tracks, homePlaylistAllowUnknownDuration).forEach { track ->
+            if (homePlaylistQueue.size < HOME_PLAYLIST_MAX_QUEUE &&
+                track.url !in homePlaylistExcludedUrls &&
+                homePlaylistSeenUrls.add(track.url)
+            ) {
+                homePlaylistQueue.addLast(track)
+            }
+        }
+        updateNowPlayingQueue()
+        if (homePlaylistNeedsInitialTrack && homePlaylistQueue.isNotEmpty()) {
+            val first = homePlaylistQueue.pollFirst()
+            homePlaylistNeedsInitialTrack = false
+            updateNowPlayingQueue()
+            if (first != null) resolveTrack(first)
+        } else if (homePlaylistWaitingForNext && homePlaylistQueue.isNotEmpty()) {
+            playNextHomePlaylistTrack()
+        }
+    }
+
+    private fun maybeLoadMoreHomePlaylist() {
+        val session = activeSearchSession ?: return
+        if (homePlaylistTitle == null ||
+            homePlaylistQueue.size >= HOME_PLAYLIST_PREFETCH_TARGET ||
+            searchLoadMoreJob?.isActive == true
+        ) return
+        val snapshot = session.state.value
+        if (!snapshot.hasMore || snapshot.isLoadingFirstPage || snapshot.isLoadingMore) return
+        searchLoadMoreJob = activityScope.launch {
+            try {
+                session.loadMore()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The current queue remains playable even when a provider page fails.
+            } finally {
+                searchLoadMoreJob = null
+            }
+        }
+    }
+
+    private fun playNextHomePlaylistTrack() {
+        val next = homePlaylistQueue.pollFirst()
+        if (next == null) {
+            val snapshot = activeSearchSession?.state?.value
+            if (snapshot?.hasMore == true) {
+                homePlaylistWaitingForNext = true
+                updateNowPlayingQueue()
+                maybeLoadMoreHomePlaylist()
+                return
+            }
+            if (snapshot?.isLoadingMore == true) {
+                homePlaylistWaitingForNext = true
+                updateNowPlayingQueue()
+                return
+            }
+            homePlaylistTitle = null
+            homePlaylistWaitingForNext = false
+            homePlaylistNeedsInitialTrack = false
+            updateNowPlayingQueue()
+            return
+        }
+
+        homePlaylistWaitingForNext = false
+        updateNowPlayingQueue()
+        playerSubtitle.text = "Next up · ${next.title}"
+        progressHandler.post {
+            if (!isFinishing && !isDestroyed && homePlaylistTitle != null) {
+                resolveTrack(next)
+            }
+        }
+    }
+
+    private fun updateNowPlayingQueue() {
+        if (::nowPlayingView.isInitialized) {
+            nowPlayingView.setQueue(homePlaylistTitle, homePlaylistQueue.toList())
+        }
     }
 
     private fun advanceHomePlaylistIfNeeded(snapshot: PlaybackSnapshot) {
@@ -819,427 +998,58 @@ class MainActivity : Activity() {
         if (homePlaylistTitle == null || snapshot.sourceId.isBlank() ||
             snapshot.sourceId == homePlaylistLastEndedSourceId
         ) return
-
         homePlaylistLastEndedSourceId = snapshot.sourceId
-        val next = homePlaylistQueue.pollFirst()
-        if (next == null) {
-            homePlaylistTitle = null
-            return
-        }
-        playerSubtitle.text = "Next up · ${next.title}"
-        progressHandler.post {
-            if (!isFinishing && !isDestroyed && homePlaylistTitle != null) {
-                resolveTrack(next)
-            }
-        }
+        playNextHomePlaylistTrack()
     }
 
     private fun skipHomePlaylistNext(): Boolean {
         if (homePlaylistTitle == null) return false
-        val next = homePlaylistQueue.pollFirst() ?: return false
+        val next = homePlaylistQueue.pollFirst() ?: run {
+            maybeLoadMoreHomePlaylist()
+            return false
+        }
         homePlaylistLastEndedSourceId = lastPlaybackSnapshot.sourceId
+        updateNowPlayingQueue()
         resolveTrack(next)
         return true
     }
 
     private fun showBlend() {
-        Toast.makeText(
-            this,
-            "Blend is not ready yet. Partner taste profiles are not synced in this version.",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
-    private fun showYou() {
-        if (!::mainScroll.isInitialized) return
-        youRenderGeneration++
-        (updatePanel.parent as? ViewGroup)?.removeView(updatePanel)
-        val youContent = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(screenBackground)
-        }
-        youContent.addView(
-            YouView(
-                context = this,
-                partnerStatus = "Not connected",
-                roomStatus = "Open Rooms to connect",
-                reduceEffects = experienceSettings.reduceEffects || experienceSettings.effectsShouldBeReduced(),
-                hapticsEnabled = experienceSettings.hapticsEnabled,
-                onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
-                onHapticsChanged = { experienceSettings.hapticsEnabled = it },
-                onAbout = ::showAboutNexus
-            ),
-            LinearLayout.LayoutParams(-1, -2)
-        )
-        youContent.addView(updatePanel, LinearLayout.LayoutParams(-1, -2).apply {
-            setMargins(dp(22), dp(10), dp(22), dp(24))
-        })
-        displayContent(youContent, "you")
-        renderBottomNavigation(NexusUi.NavigationTab.YOU)
-    }
-
-    private fun showAboutNexus() {
-        AlertDialog.Builder(this)
-            .setTitle("Nexus")
-            .setMessage("Music discovery and listening rooms.\n\nOfficial project: github.com/som76377-alt/Nexus")
-            .setPositiveButton("Close", null)
-            .show()
-    }
-
-    private fun openRoomPage() {
-        youRenderGeneration++
-        val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
-        if (isActivityStarted) screen.onHostStart()
-        displayContent(screen, "rooms")
-        renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
-    }
-
-    /**
-     * Android 15+ enforces edge-to-edge for apps targeting API 35+.
-     * Keep the background behind system bars while keeping interactive content inside them.
-     */
-    private fun applySystemBarInsets(root: LinearLayout) {
-        root.setOnApplyWindowInsetsListener { view, insets ->
-            val safeLeft: Int
-            val safeTop: Int
-            val safeRight: Int
-            val safeBottom: Int
-            var imeBottom = 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val safeInsets = insets.getInsets(
-                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-                )
-                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
-                safeLeft = safeInsets.left
-                safeTop = safeInsets.top
-                safeRight = safeInsets.right
-                safeBottom = BottomLayoutGeometry.bottomInset(safeInsets.bottom, imeBottom)
-            } else {
-                safeLeft = insets.systemWindowInsetLeft
-                safeTop = insets.systemWindowInsetTop
-                safeRight = insets.systemWindowInsetRight
-                safeBottom = insets.systemWindowInsetBottom
-            }
-            // The content root owns only the top/side safe area. The bottom coordinator
-            // owns the one and only bottom system-bar offset.
-            imeBottomInsetPx = imeBottom.coerceAtLeast(0)
-            // Edge-to-edge keeps the window behind the IME. Reduce this content host's
-            // actual child viewport to the keyboard's top edge instead of merely moving
-            // the floating dock and letting the Rooms panel extend behind the keyboard.
-            view.setPadding(safeLeft, safeTop, safeRight, imeBottomInsetPx)
-            navigationBottomInsetPx = safeBottom
-            navigationLeftInsetPx = safeLeft
-            navigationRightInsetPx = safeRight
-            val controlsParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
-            if (controlsParams != null) {
-                controlsParams.bottomMargin =
-                    navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
-                bottomControlsHost.layoutParams = controlsParams
-            }
-            updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
-            updateMainScrollBottomPadding()
-            insets
-        }
-        root.requestApplyInsets()
-    }
-
-
-    /** Checks the latest stable GitHub release every time Nexus is opened. */
-    private fun checkForUpdates() {
-        if (updateCheckJob?.isActive == true || downloadJob?.isActive == true) return
-
-        pendingUpdate = null
-        updatePanel.visibility = View.VISIBLE
-        updateStatusText.text = "Checking for updates…"
-        updateStatusText.setTextColor(secondaryText)
-        updateButton.visibility = View.GONE
-        updateProgressContainer.visibility = View.GONE
-
-        updateCheckJob = activityScope.launch {
-            try {
-                when (val result = updateChecker.checkForUpdate(this@MainActivity)) {
-                    is UpdateCheckResult.UnverifiedInstallation -> {
-                        pendingUpdate = null
-                        requiresCleanInstall = true
-                        updateStatusText.text = result.message
-                            ?: "Signing identity UNKNOWN · official update compatibility is not verified"
-                        updateStatusText.setTextColor(Color.rgb(255, 190, 130))
-                        updateButton.text = "Install official build"
-                        updateButton.isEnabled = true
-                        updateButton.visibility = View.VISIBLE
-                    }
-
-                    is UpdateCheckResult.UpToDate -> {
-                        requiresCleanInstall = false
-                        pendingUpdate = null
-                        updateStatusText.text = "You're up to date · ${result.installedVersion}"
-                        updateStatusText.setTextColor(accent)
-                        updateButton.visibility = View.GONE
-                        updatePanel.visibility = View.GONE
-                    }
-
-                    is UpdateCheckResult.Available -> {
-                        requiresCleanInstall = false
-                        pendingUpdate = result.update
-                        updateStatusText.text = "Update available · ${result.update.versionName}"
-                        updateStatusText.setTextColor(primaryText)
-                        updateButton.text = "Download"
-                        updateButton.isEnabled = true
-                        updateButton.visibility = View.VISIBLE
-                    }
-
-                    is UpdateCheckResult.InstalledBuildAhead -> {
-                        requiresCleanInstall = false
-                        pendingUpdate = null
-                        updateStatusText.text =
-                            "Preview build · ${result.installedVersion} · latest public release ${result.latestReleaseVersion}"
-                        updateStatusText.setTextColor(secondaryText)
-                        updateButton.visibility = View.GONE
-                        updatePanel.visibility = View.GONE
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                updateStatusText.text =
-                    "Update check failed · Retry"
-                updateStatusText.setTextColor(Color.rgb(255, 170, 120))
-                updateButton.text = "Retry"
-                updateButton.isEnabled = true
-                updateButton.visibility = View.VISIBLE
-            } finally {
-                if (!isFinishing && !isDestroyed) updateCheckJob = null
-            }
-        }
-    }
-
-    private fun showCleanInstallInstructions() {
-        AlertDialog.Builder(this)
-            .setTitle("Install the official Nexus build")
-            .setMessage(
-                "This installation's signing identity is UNKNOWN to the updater; it is not verified against " +
-                    "the official release certificate. Android may reject an in-place update. Open " +
-                    "the official release page first; if Android refuses the update, back up anything " +
-                    "important, then uninstall this copy and install the official build. Uninstalling " +
-                    "can erase this device's saved anonymous room identity."
-            )
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Open official release") { _, _ ->
-                startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/som76377-alt/Nexus/releases/latest")
-                    )
-                )
-            }
-            .show()
-    }
-
-    private fun installUpdate(update: NexusUpdate) {
-        if (downloadJob?.isActive == true) return
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !packageManager.canRequestPackageInstalls()
-        ) {
-            updateStatusText.text = "Android needs permission to install Nexus updates."
-            AlertDialog.Builder(this)
-                .setTitle("Allow Nexus to install updates")
-                .setMessage("Android needs you to allow installs from Nexus. This is a one-time Android setting.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Open settings") { _, _ ->
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:$packageName")
-                        )
-                    )
-                }
-                .show()
-            return
-        }
-
-        updateButton.isEnabled = false
-        updateButton.text = "Downloading…"
-        updateProgressContainer.visibility = View.VISIBLE
-        updateProgressBar.isIndeterminate = false
-        updateProgressBar.progress = 0
-        updateProgressText.text = "Connecting to GitHub…"
-        updateStatusText.text = "Downloading Nexus ${update.versionName}…"
-
-        downloadJob = activityScope.launch {
-            var installerOpened = false
-            try {
-                val cachedApk = withContext(Dispatchers.IO) {
-                    runCatching {
-                        updateChecker.findVerifiedCachedUpdate(this@MainActivity, update)
-                    }.getOrNull()
-                }
-                val apk = cachedApk ?: updateChecker.downloadAndVerify(
-                    this@MainActivity,
-                    update
-                ) { downloadedBytes, totalBytes ->
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            if (totalBytes > 0L) {
-                                val percent = ((downloadedBytes * 100L) / totalBytes)
-                                    .toInt().coerceIn(0, 100)
-                                updateProgressBar.isIndeterminate = false
-                                updateProgressBar.progress = percent
-                                updateProgressText.text =
-                                    "${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)} · $percent%"
-                            } else {
-                                updateProgressBar.isIndeterminate = true
-                                updateProgressText.text =
-                                    "${formatBytes(downloadedBytes)} downloaded"
-                            }
-                        }
-                    }
-                }
-
-                updateProgressBar.isIndeterminate = false
-                updateProgressBar.progress = 100
-                updateProgressText.text = if (cachedApk != null) {
-                    "Previously downloaded APK verified."
-                } else {
-                    "Download complete · APK integrity and signing verified."
-                }
-                updateStatusText.text = "Verified · opening Android installer…"
-                updateButton.text = "Opening installer…"
-
-                NexusUpdateInstaller.install(this@MainActivity, apk)
-                installerOpened = true
-                updateStatusText.text = "Android installer opened · approve the update to finish."
-                updateButton.text = "Install again"
+        activityScope.launch {
+            val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
+            if (roomId.isNullOrBlank()) {
                 Toast.makeText(
                     this@MainActivity,
-                    "Approve the update in Android's installer to finish.",
+                    "Join a Listening Room with your partner first.",
                     Toast.LENGTH_LONG
                 ).show()
+                return@launch
+            }
+            try {
+                val sharedTracks = PlaybackService.awaitRoomsApi().loadRoomTrackHistory(roomId)
+                if (sharedTracks.isEmpty()) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Play a few tracks together in this room to build Blend.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                startHomePlaylist(
+                    title = "Blend Playlist",
+                    tracks = sharedTracks,
+                    keepSearchSession = false
+                )
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: InstallPermissionRequiredException) {
-                updateStatusText.text = "Allow installs from Nexus in Android settings, then retry."
-                updateButton.text = "Download"
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Android install permission needed")
-                    .setMessage("Allow Nexus to install updates in Android settings, then retry.")
-                    .setPositiveButton("Open settings") { _, _ ->
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:$packageName")
-                            )
-                        )
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
             } catch (error: Exception) {
-                updateStatusText.text = "Download failed · Retry"
-                updateProgressText.text = "The update was not installed. Tap Retry to try again."
-                updateButton.text = "Retry download"
-                updateButton.visibility = View.VISIBLE
-            } finally {
-                if (!isFinishing && !isDestroyed) {
-                    downloadJob = null
-                    updateButton.isEnabled = true
-                    if (installerOpened) {
-                        updateButton.text = "Install again"
-                        updateButton.visibility = View.VISIBLE
-                    }
-                }
+                Toast.makeText(
+                    this@MainActivity,
+                    error.message ?: "Couldn't load shared room listens.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
-    }
-
-    private fun buildPlayerPanel(): LinearLayout {
-        val player = NexusUi.miniPlayer(
-            context = this,
-            onTogglePlayback = {
-                if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
-                playbackConnection?.togglePlayback()
-            },
-            onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
-            onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
-            onPreviousTrack = { playbackConnection?.skipToPrevious() },
-            onNextTrack = { if (!skipHomePlaylistNext()) playbackConnection?.skipToNext() },
-            onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
-            onSeekStarted = {
-                isSeeking = true
-                pendingSeekPositionMs = null
-            },
-            onSeekChanged = { progress ->
-                isSeeking = true
-                val duration = lastPlaybackSnapshot.durationMs
-                if (duration > 0L) {
-                    elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
-                }
-            },
-            onSeekFinished = { progress ->
-                val duration = lastPlaybackSnapshot.durationMs
-                if (duration > 0L) {
-                    val target = duration * progress.toLong() / playbackProgress.max
-                    pendingSeekPositionMs = target
-                    elapsedLabel.text = formatPlayerTime(target)
-                    NexusHaptics.seekStep(playbackProgress, experienceSettings)
-                    playbackConnection?.seekTo(target)
-                }
-                isSeeking = false
-            }
-        )
-        player.container.setOnClickListener {
-            val nowPlaying = ensureNowPlayingView()
-            nowPlaying.setArtwork(lastPlaybackSnapshot.artworkUrl)
-            nowPlaying.render(lastPlaybackSnapshot)
-            nowPlaying.visibility = View.VISIBLE
-        }
-        playbackProgress = player.progress
-        playerArtwork = player.artwork
-        playerTitle = player.title
-        playerSubtitle = player.subtitle
-        playPauseButton = player.playPause
-        playlistButton = player.playlist
-        elapsedLabel = player.elapsed
-        durationLabel = player.duration
-        return player.container
-    }
-
-        private lateinit var playlistButton: ImageButton
-    private lateinit var elapsedLabel: TextView
-    private lateinit var durationLabel: TextView
-
-    private fun showCurrentTrackPlaylistChooser() {
-        val snapshot = lastPlaybackSnapshot
-        if (snapshot.sourceId.isBlank() || snapshot.title.isBlank()) return
-        val track = CatalogTrack(
-            url = snapshot.sourceId,
-            title = snapshot.title,
-            artist = snapshot.artist.takeIf(String::isNotBlank),
-            thumbnailUrl = snapshot.artworkUrl,
-            durationSeconds = snapshot.durationMs.takeIf { it > 0L }?.div(1000L),
-            viewCount = null
-        )
-        NexusHaptics.confirm(playlistButton, experienceSettings)
-        showPlaylistChooser(track)
-    }
-
-    private fun formatPlayerTime(ms: Long): String {
-        val total=(ms.coerceAtLeast(0L)/1000L)
-        return if(total>=3600) String.format(java.util.Locale.ROOT,"%d:%02d:%02d",total/3600,(total%3600)/60,total%60)
-        else String.format(java.util.Locale.ROOT,"%d:%02d",total/60,total%60)
-    }
-
-    private fun connectPlaybackService() {
-        playbackConnection = PlaybackConnection(
-            context = this,
-            onReady = {
-                updatePlaybackUi(playbackConnection?.snapshot() ?: PlaybackSnapshot(connected = false))
-            },
-            onStateChanged = ::updatePlaybackUi,
-            onError = {
-                playerSubtitle.text = "Playback unavailable"
-                Toast.makeText(this, "Playback could not start. Please retry.", Toast.LENGTH_LONG).show()
-            }
-        )
     }
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
@@ -1250,6 +1060,7 @@ class MainActivity : Activity() {
         }
         if (::nowPlayingView.isInitialized) {
             nowPlayingView.setArtwork(snapshot.artworkUrl)
+            nowPlayingView.setQueue(homePlaylistTitle, homePlaylistQueue.toList())
             if (nowPlayingView.visibility == View.VISIBLE) nowPlayingView.render(snapshot)
         }
         scheduleProgressTicker(snapshot)
@@ -1309,6 +1120,7 @@ class MainActivity : Activity() {
 
     private fun openDiscoveryCategory(bucket: HomeDiscoveryCategory) {
         pendingAutoPlayPlaylistTitle = bucket.label
+        pendingHomePlaylistExcludedUrls = emptySet()
         ensureSearchContent()
         selectedScope = bucket.scope
         searchPanel.setSelectedScope(bucket.scope)
@@ -1322,6 +1134,7 @@ class MainActivity : Activity() {
         val query = searchPanel.queryInput.text.toString().trim()
         if (query.isEmpty()) {
             pendingAutoPlayPlaylistTitle = null
+            pendingHomePlaylistExcludedUrls = emptySet()
             audioPrefetch.cancelSpeculation()
             searchGeneration++
             searchJob?.cancel()
@@ -1348,7 +1161,9 @@ class MainActivity : Activity() {
         audioPrefetch.cancelSpeculation()
         searchPanel.queryInput.error = null
         val autoPlayTitle = pendingAutoPlayPlaylistTitle
+        val autoPlaylistExcludedUrls = pendingHomePlaylistExcludedUrls
         pendingAutoPlayPlaylistTitle = null
+        pendingHomePlaylistExcludedUrls = emptySet()
         val requestGeneration = ++searchGeneration
         val requestScope = selectedScope
         val cacheKey = "${requestScope.name}:${query.lowercase()}"
@@ -1434,11 +1249,36 @@ class MainActivity : Activity() {
                         }
                     }
 
-                    if (autoPlayTitle != null && !autoPlaylistStarted &&
-                        !snapshot.isLoadingFirstPage && snapshot.items.isNotEmpty()
-                    ) {
+                    if (autoPlayTitle != null && !autoPlaylistStarted && !snapshot.isLoadingFirstPage) {
                         autoPlaylistStarted = true
-                        startHomePlaylist(autoPlayTitle, snapshot.items)
+                        startHomePlaylist(
+                            title = autoPlayTitle,
+                            tracks = snapshot.items,
+                            excludedUrls = autoPlaylistExcludedUrls,
+                            keepSearchSession = true
+                        )
+                    }
+                    if (autoPlaylistStarted && homePlaylistTitle == autoPlayTitle) {
+                        enqueueHomePlaylistTracks(snapshot.items)
+                        maybeLoadMoreHomePlaylist()
+                        if (homePlaylistWaitingForNext &&
+                            (homePlaylistQueue.isNotEmpty() ||
+                                (!snapshot.hasMore && !snapshot.isLoadingMore))
+                        ) {
+                            playNextHomePlaylistTrack()
+                        }
+                        if (homePlaylistNeedsInitialTrack && homePlaylistQueue.isEmpty() &&
+                            !snapshot.hasMore && !snapshot.isLoadingMore
+                        ) {
+                            homePlaylistNeedsInitialTrack = false
+                            homePlaylistTitle = null
+                            updateNowPlayingQueue()
+                            Toast.makeText(
+                                this@MainActivity,
+                                "No suitable single-track results were found.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
 
                     if (!snapshot.isLoadingFirstPage && !traceFinished) {
@@ -1795,32 +1635,38 @@ class MainActivity : Activity() {
         val longForm = bucket.id in setOf("study", "ambient", "nature") ||
             (bucket.id.startsWith("explore-") && (bucket.query.contains("long mix", ignoreCase = true) ||
                 bucket.query.contains("long duration", ignoreCase = true)))
-        // Category queries already constrain the search. Do not require a second "official"
-        // marker here: that discarded ordinary catalogue results and left only Nature ambience.
-        // Keep real single-track results, including lyrics, covers and remixes.
+        // Presets are song queues, not album/playlist/compilation search results.
+        // Keep this filter conservative enough to retain ordinary live performances,
+        // covers and remixes while rejecting obvious multi-track uploads.
         val multiTrackTerms = listOf(
-            "full album",
-            "full albums",
-            "album playlist",
-            "playlist",
-            "compilation",
-            "continuous mix",
-            "karaoke"
+            "full album", "full albums", "album playlist", "playlist",
+            "compilation", "continuous mix", "non stop", "nonstop mix",
+            "1 hour", "2 hour", "3 hour", "30 minutes", "karaoke",
+            "top hits", "best of", "mega mix", "mashup mix", "dj mix",
+            "slowed reverb mix", "lofi mix", "mix songs"
         )
-        return tracks.filter { track ->
-            val title = track.title.trim()
-            val normalizedTitle = title.lowercase()
-            val duration = track.durationSeconds ?: return@filter false
-            val durationOk = if (longForm) {
-                duration >= 8L * 60L
-            } else {
-                duration in 45L..900L
+        val nonMusicTerms = listOf(
+            "reaction", "review", "tutorial", "how to", "interview",
+            "podcast", "lyrics video", "fan made", "visualizer compilation"
+        )
+        return tracks.asSequence()
+            .filter { track ->
+                val title = track.title.trim()
+                val normalizedTitle = title.lowercase()
+                val duration = track.durationSeconds ?: return@filter false
+                val durationOk = if (longForm) {
+                    duration >= 8L * 60L
+                } else {
+                    duration in 45L..720L
+                }
+                title.length >= 2 &&
+                    durationOk &&
+                    multiTrackTerms.none(normalizedTitle::contains) &&
+                    nonMusicTerms.none(normalizedTitle::contains) &&
+                    track.url.startsWith("https://")
             }
-            title.length >= 2 &&
-                durationOk &&
-                multiTrackTerms.none(normalizedTitle::contains) &&
-                track.url.startsWith("https://")
-        }
+            .distinctBy { it.url }
+            .toList()
     }
 
     private fun rememberDisplayedRecommendations(tracks: List<CatalogTrack>) {
@@ -2220,14 +2066,23 @@ class MainActivity : Activity() {
         homePlaylistQueue.clear()
         homePlaylistTitle = null
         homePlaylistLastEndedSourceId = null
+        homePlaylistWaitingForNext = false
+        homePlaylistNeedsInitialTrack = false
+        homePlaylistAllowUnknownDuration = false
+        homePlaylistSeenUrls.clear()
+        homePlaylistExcludedUrls = emptySet()
+        updateNowPlayingQueue()
         resolveTrack(track)
     }
 
     private fun resolveTrack(track: CatalogTrack) {
         playerSubtitle.setOnClickListener(null)
-        searchJob?.cancel()
-        searchSessionManager?.cancelActive()
-        searchJob = null
+        if (homePlaylistTitle == null) {
+            searchJob?.cancel()
+            searchSessionManager?.cancelActive()
+            searchJob = null
+            activeSearchSession = null
+        }
         // The Home supervisor survives; only its active background extraction is preempted.
         playbackResolutionJob?.cancel()
         playbackResolutionJob = null
@@ -2263,13 +2118,23 @@ class MainActivity : Activity() {
                     val nextPlaylistTrack = if (homePlaylistTitle != null) homePlaylistQueue.pollFirst() else null
                     if (nextPlaylistTrack != null) {
                         Toast.makeText(this@MainActivity, "Skipping an unavailable track…", Toast.LENGTH_SHORT).show()
+                        updateNowPlayingQueue()
                         progressHandler.post {
                             if (!isFinishing && !isDestroyed && homePlaylistTitle != null) {
                                 resolveTrack(nextPlaylistTrack)
                             }
                         }
+                    } else if (homePlaylistTitle != null &&
+                        activeSearchSession?.state?.value?.hasMore == true
+                    ) {
+                        homePlaylistWaitingForNext = true
+                        playerSubtitle.text = "Finding the next track…"
+                        updateNowPlayingQueue()
+                        maybeLoadMoreHomePlaylist()
                     } else {
                         homePlaylistTitle = null
+                        homePlaylistWaitingForNext = false
+                        updateNowPlayingQueue()
                         playerSubtitle.text = "Unavailable here · Open on YouTube"
                         playerSubtitle.setOnClickListener { openSourceVideo(track) }
                         AlertDialog.Builder(this@MainActivity)
@@ -2424,11 +2289,397 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+
+    // Restored activity actions and player wiring retained from the last complete working shell.
+    private fun showYou() {
+        if (!::mainScroll.isInitialized) return
+        youRenderGeneration++
+        (updatePanel.parent as? ViewGroup)?.removeView(updatePanel)
+        val youContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(screenBackground)
+        }
+        youContent.addView(
+            YouView(
+                context = this,
+                partnerStatus = "Not connected",
+                roomStatus = "Open Rooms to connect",
+                reduceEffects = experienceSettings.reduceEffects || experienceSettings.effectsShouldBeReduced(),
+                hapticsEnabled = experienceSettings.hapticsEnabled,
+                onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
+                onHapticsChanged = { experienceSettings.hapticsEnabled = it },
+                onAbout = ::showAboutNexus
+            ),
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        youContent.addView(updatePanel, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(22), dp(10), dp(22), dp(24))
+        })
+        displayContent(youContent, "you")
+        renderBottomNavigation(NexusUi.NavigationTab.YOU)
+    }
+
+    private fun showAboutNexus() {
+        AlertDialog.Builder(this)
+            .setTitle("Nexus")
+            .setMessage("Music discovery and listening rooms.\n\nOfficial project: github.com/som76377-alt/Nexus")
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun openRoomPage() {
+        youRenderGeneration++
+        val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
+        if (isActivityStarted) screen.onHostStart()
+        displayContent(screen, "rooms")
+        renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
+    }
+
+    private fun applySystemBarInsets(root: LinearLayout) {
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val safeLeft: Int
+            val safeTop: Int
+            val safeRight: Int
+            val safeBottom: Int
+            var imeBottom = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val safeInsets = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                safeLeft = safeInsets.left
+                safeTop = safeInsets.top
+                safeRight = safeInsets.right
+                safeBottom = BottomLayoutGeometry.bottomInset(safeInsets.bottom, imeBottom)
+            } else {
+                safeLeft = insets.systemWindowInsetLeft
+                safeTop = insets.systemWindowInsetTop
+                safeRight = insets.systemWindowInsetRight
+                safeBottom = insets.systemWindowInsetBottom
+            }
+            // The content root owns only the top/side safe area. The bottom coordinator
+            // owns the one and only bottom system-bar offset.
+            imeBottomInsetPx = imeBottom.coerceAtLeast(0)
+            // Edge-to-edge keeps the window behind the IME. Reduce this content host's
+            // actual child viewport to the keyboard's top edge instead of merely moving
+            // the floating dock and letting the Rooms panel extend behind the keyboard.
+            view.setPadding(safeLeft, safeTop, safeRight, imeBottomInsetPx)
+            navigationBottomInsetPx = safeBottom
+            navigationLeftInsetPx = safeLeft
+            navigationRightInsetPx = safeRight
+            val controlsParams = bottomControlsHost.layoutParams as? FrameLayout.LayoutParams
+            if (controlsParams != null) {
+                controlsParams.bottomMargin =
+                    navigationBottomInsetPx + dp(NexusUi.Spacing.bottomControlsEdgeInset)
+                bottomControlsHost.layoutParams = controlsParams
+            }
+            updateAdaptiveNavigationBounds(navigationLeftInsetPx, navigationRightInsetPx)
+            updateMainScrollBottomPadding()
+            insets
+        }
+        root.requestApplyInsets()
+    }
+
+    private fun checkForUpdates() {
+        if (updateCheckJob?.isActive == true || downloadJob?.isActive == true) return
+
+        pendingUpdate = null
+        updatePanel.visibility = View.VISIBLE
+        updateStatusText.text = "Checking for updates…"
+        updateStatusText.setTextColor(secondaryText)
+        updateButton.visibility = View.GONE
+        updateProgressContainer.visibility = View.GONE
+
+        updateCheckJob = activityScope.launch {
+            try {
+                when (val result = updateChecker.checkForUpdate(this@MainActivity)) {
+                    is UpdateCheckResult.UnverifiedInstallation -> {
+                        pendingUpdate = null
+                        requiresCleanInstall = true
+                        updateStatusText.text = result.message
+                            ?: "Signing identity UNKNOWN · official update compatibility is not verified"
+                        updateStatusText.setTextColor(Color.rgb(255, 190, 130))
+                        updateButton.text = "Install official build"
+                        updateButton.isEnabled = true
+                        updateButton.visibility = View.VISIBLE
+                    }
+
+                    is UpdateCheckResult.UpToDate -> {
+                        requiresCleanInstall = false
+                        pendingUpdate = null
+                        updateStatusText.text = "You're up to date · ${result.installedVersion}"
+                        updateStatusText.setTextColor(accent)
+                        updateButton.visibility = View.GONE
+                        updatePanel.visibility = View.GONE
+                    }
+
+                    is UpdateCheckResult.Available -> {
+                        requiresCleanInstall = false
+                        pendingUpdate = result.update
+                        updateStatusText.text = "Update available · ${result.update.versionName}"
+                        updateStatusText.setTextColor(primaryText)
+                        updateButton.text = "Download"
+                        updateButton.isEnabled = true
+                        updateButton.visibility = View.VISIBLE
+                    }
+
+                    is UpdateCheckResult.InstalledBuildAhead -> {
+                        requiresCleanInstall = false
+                        pendingUpdate = null
+                        updateStatusText.text =
+                            "Preview build · ${result.installedVersion} · latest public release ${result.latestReleaseVersion}"
+                        updateStatusText.setTextColor(secondaryText)
+                        updateButton.visibility = View.GONE
+                        updatePanel.visibility = View.GONE
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                updateStatusText.text =
+                    "Update check failed · Retry"
+                updateStatusText.setTextColor(Color.rgb(255, 170, 120))
+                updateButton.text = "Retry"
+                updateButton.isEnabled = true
+                updateButton.visibility = View.VISIBLE
+            } finally {
+                if (!isFinishing && !isDestroyed) updateCheckJob = null
+            }
+        }
+    }
+
+    private fun showCleanInstallInstructions() {
+        AlertDialog.Builder(this)
+            .setTitle("Install the official Nexus build")
+            .setMessage(
+                "This installation's signing identity is UNKNOWN to the updater; it is not verified against " +
+                    "the official release certificate. Android may reject an in-place update. Open " +
+                    "the official release page first; if Android refuses the update, back up anything " +
+                    "important, then uninstall this copy and install the official build. Uninstalling " +
+                    "can erase this device's saved anonymous room identity."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Open official release") { _, _ ->
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/som76377-alt/Nexus/releases/latest")
+                    )
+                )
+            }
+            .show()
+    }
+
+    private fun installUpdate(update: NexusUpdate) {
+        if (downloadJob?.isActive == true) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            updateStatusText.text = "Android needs permission to install Nexus updates."
+            AlertDialog.Builder(this)
+                .setTitle("Allow Nexus to install updates")
+                .setMessage("Android needs you to allow installs from Nexus. This is a one-time Android setting.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open settings") { _, _ ->
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+                .show()
+            return
+        }
+
+        updateButton.isEnabled = false
+        updateButton.text = "Downloading…"
+        updateProgressContainer.visibility = View.VISIBLE
+        updateProgressBar.isIndeterminate = false
+        updateProgressBar.progress = 0
+        updateProgressText.text = "Connecting to GitHub…"
+        updateStatusText.text = "Downloading Nexus ${update.versionName}…"
+
+        downloadJob = activityScope.launch {
+            var installerOpened = false
+            try {
+                val cachedApk = withContext(Dispatchers.IO) {
+                    runCatching {
+                        updateChecker.findVerifiedCachedUpdate(this@MainActivity, update)
+                    }.getOrNull()
+                }
+                val apk = cachedApk ?: updateChecker.downloadAndVerify(
+                    this@MainActivity,
+                    update
+                ) { downloadedBytes, totalBytes ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            if (totalBytes > 0L) {
+                                val percent = ((downloadedBytes * 100L) / totalBytes)
+                                    .toInt().coerceIn(0, 100)
+                                updateProgressBar.isIndeterminate = false
+                                updateProgressBar.progress = percent
+                                updateProgressText.text =
+                                    "${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)} · $percent%"
+                            } else {
+                                updateProgressBar.isIndeterminate = true
+                                updateProgressText.text =
+                                    "${formatBytes(downloadedBytes)} downloaded"
+                            }
+                        }
+                    }
+                }
+
+                updateProgressBar.isIndeterminate = false
+                updateProgressBar.progress = 100
+                updateProgressText.text = if (cachedApk != null) {
+                    "Previously downloaded APK verified."
+                } else {
+                    "Download complete · APK integrity and signing verified."
+                }
+                updateStatusText.text = "Verified · opening Android installer…"
+                updateButton.text = "Opening installer…"
+
+                NexusUpdateInstaller.install(this@MainActivity, apk)
+                installerOpened = true
+                updateStatusText.text = "Android installer opened · approve the update to finish."
+                updateButton.text = "Install again"
+                Toast.makeText(
+                    this@MainActivity,
+                    "Approve the update in Android's installer to finish.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: InstallPermissionRequiredException) {
+                updateStatusText.text = "Allow installs from Nexus in Android settings, then retry."
+                updateButton.text = "Download"
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Android install permission needed")
+                    .setMessage("Allow Nexus to install updates in Android settings, then retry.")
+                    .setPositiveButton("Open settings") { _, _ ->
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } catch (error: Exception) {
+                updateStatusText.text = "Download failed · Retry"
+                updateProgressText.text = "The update was not installed. Tap Retry to try again."
+                updateButton.text = "Retry download"
+                updateButton.visibility = View.VISIBLE
+            } finally {
+                if (!isFinishing && !isDestroyed) {
+                    downloadJob = null
+                    updateButton.isEnabled = true
+                    if (installerOpened) {
+                        updateButton.text = "Install again"
+                        updateButton.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildPlayerPanel(): LinearLayout {
+        val player = NexusUi.miniPlayer(
+            context = this,
+            onTogglePlayback = {
+                if (::playPauseButton.isInitialized) NexusHaptics.confirm(playPauseButton, experienceSettings)
+                playbackConnection?.togglePlayback()
+            },
+            onRewindTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs - 10_000L).coerceAtLeast(0L)) },
+            onForwardTen = { playbackConnection?.seekTo((lastPlaybackSnapshot.positionMs + 10_000L).coerceAtMost(lastPlaybackSnapshot.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)) },
+            onPreviousTrack = { playbackConnection?.skipToPrevious() },
+            onNextTrack = { if (!skipHomePlaylistNext()) playbackConnection?.skipToNext() },
+            onAddToPlaylist = { showCurrentTrackPlaylistChooser() },
+            onSeekStarted = {
+                isSeeking = true
+                pendingSeekPositionMs = null
+            },
+            onSeekChanged = { progress ->
+                isSeeking = true
+                val duration = lastPlaybackSnapshot.durationMs
+                if (duration > 0L) {
+                    elapsedLabel.text = formatPlayerTime(duration * progress.toLong() / playbackProgress.max)
+                }
+            },
+            onSeekFinished = { progress ->
+                val duration = lastPlaybackSnapshot.durationMs
+                if (duration > 0L) {
+                    val target = duration * progress.toLong() / playbackProgress.max
+                    pendingSeekPositionMs = target
+                    elapsedLabel.text = formatPlayerTime(target)
+                    NexusHaptics.seekStep(playbackProgress, experienceSettings)
+                    playbackConnection?.seekTo(target)
+                }
+                isSeeking = false
+            }
+        )
+        player.container.setOnClickListener {
+            val nowPlaying = ensureNowPlayingView()
+            nowPlaying.setArtwork(lastPlaybackSnapshot.artworkUrl)
+            nowPlaying.render(lastPlaybackSnapshot)
+            nowPlaying.visibility = View.VISIBLE
+        }
+        playbackProgress = player.progress
+        playerArtwork = player.artwork
+        playerTitle = player.title
+        playerSubtitle = player.subtitle
+        playPauseButton = player.playPause
+        playlistButton = player.playlist
+        elapsedLabel = player.elapsed
+        durationLabel = player.duration
+        return player.container
+    }
+
+    private fun showCurrentTrackPlaylistChooser() {
+        val snapshot = lastPlaybackSnapshot
+        if (snapshot.sourceId.isBlank() || snapshot.title.isBlank()) return
+        val track = CatalogTrack(
+            url = snapshot.sourceId,
+            title = snapshot.title,
+            artist = snapshot.artist.takeIf(String::isNotBlank),
+            thumbnailUrl = snapshot.artworkUrl,
+            durationSeconds = snapshot.durationMs.takeIf { it > 0L }?.div(1000L),
+            viewCount = null
+        )
+        NexusHaptics.confirm(playlistButton, experienceSettings)
+        showPlaylistChooser(track)
+    }
+
+    private fun formatPlayerTime(ms: Long): String {
+        val total=(ms.coerceAtLeast(0L)/1000L)
+        return if(total>=3600) String.format(java.util.Locale.ROOT,"%d:%02d:%02d",total/3600,(total%3600)/60,total%60)
+        else String.format(java.util.Locale.ROOT,"%d:%02d",total/60,total%60)
+    }
+
+    private fun connectPlaybackService() {
+        playbackConnection = PlaybackConnection(
+            context = this,
+            onReady = {
+                updatePlaybackUi(playbackConnection?.snapshot() ?: PlaybackSnapshot(connected = false))
+            },
+            onStateChanged = ::updatePlaybackUi,
+            onError = {
+                playerSubtitle.text = "Playback unavailable"
+                Toast.makeText(this, "Playback could not start. Please retry.", Toast.LENGTH_LONG).show()
+            }
+        )
+    }
+
     companion object {
         private const val HOME_SHELF_TIMEOUT_MS = 6_000L
         private const val HOME_POOL_LIMIT = 40
         private const val HOME_SHELF_VISIBLE_LIMIT = 8
         private const val HOME_HISTORY_LIMIT = 120
+        private const val HOME_PLAYLIST_MAX_QUEUE = 60
+        private const val HOME_PLAYLIST_PREFETCH_TARGET = 30
         private const val HOME_CACHE_TTL_MS = 6 * 60 * 60 * 1_000L
         const val EXTRA_OPEN_LIBRARY = "com.nexus.music.extra.OPEN_LIBRARY"
         const val EXTRA_OPEN_SEARCH = "com.nexus.music.extra.OPEN_SEARCH"

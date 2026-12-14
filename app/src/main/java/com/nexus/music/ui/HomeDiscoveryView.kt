@@ -27,7 +27,7 @@ data class HomeDiscoveryGroup(
     val id: String = title
 )
 
-/** Focused Home: library shortcuts, history-based mixes, and deliberate music presets. */
+/** Focused Home: library shortcuts, colorful genre presets, and listening-based mixes. */
 class HomeDiscoveryView(
     context: Context,
     private val onHistory: () -> Unit,
@@ -45,6 +45,8 @@ class HomeDiscoveryView(
     private val boldTypeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
     private val dailySubtitle = TextView(context)
     private val weeklySubtitle = TextView(context)
+    private var dailyCard: View? = null
+    private var weeklyCard: View? = null
 
     init {
         orientation = VERTICAL
@@ -77,52 +79,6 @@ class HomeDiscoveryView(
         shortcuts.addView(shortcut("Playlists", "Your collections", onPlaylists), LayoutParams(0, dp(62), 1f))
         addView(shortcuts, LayoutParams(-1, -2))
 
-        addSectionHeading("YOUR MIXES", "Built from what you have been playing")
-        val mixScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, 0, dp(6), 0)
-        }
-        val mixRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        mixRow.addView(
-            mixCard(
-                title = "Daily Mood Playlist",
-                kicker = "LAST 24 HOURS",
-                subtitle = countText("day", dailyCount),
-                start = Color.rgb(132, 51, 86),
-                end = Color.rgb(205, 91, 104),
-                subtitleView = dailySubtitle,
-                action = onDailyMix
-            ),
-            LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) }
-        )
-        mixRow.addView(
-            mixCard(
-                title = "Weekly Playlist",
-                kicker = "LAST 7 DAYS",
-                subtitle = countText("week", weeklyCount),
-                start = Color.rgb(35, 91, 111),
-                end = Color.rgb(63, 151, 148),
-                subtitleView = weeklySubtitle,
-                action = onWeeklyMix
-            ),
-            LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) }
-        )
-        mixRow.addView(
-            mixCard(
-                title = "Blend Playlist",
-                kicker = "TWO LISTENING TASTES",
-                subtitle = "Partner taste sync is not ready yet",
-                start = Color.rgb(83, 59, 124),
-                end = Color.rgb(137, 89, 165),
-                action = onBlend
-            ),
-            LayoutParams(dp(252), dp(126))
-        )
-        mixScroll.addView(mixRow)
-        addView(mixScroll, LayoutParams(-1, dp(134)))
-
         addSectionHeading("CHOOSE A SOUND", "Tap a preset to start a related mix")
         categories.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply {
@@ -145,12 +101,56 @@ class HomeDiscoveryView(
             })
         }
 
+        addSectionHeading("YOUR MIXES", "Built from what you have been playing")
+        val mixScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setPadding(0, 0, dp(6), 0)
+        }
+        val mixRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        dailyCard = mixCard(
+                title = "Daily Mood Playlist",
+                kicker = "LAST 24 HOURS",
+                subtitle = countText("day", dailyCount),
+                start = Color.rgb(132, 51, 86),
+                end = Color.rgb(205, 91, 104),
+                subtitleView = dailySubtitle,
+                action = onDailyMix
+            )
+        mixRow.addView(dailyCard, LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) })
+        weeklyCard = mixCard(
+                title = "Weekly Playlist",
+                kicker = "LAST 7 DAYS",
+                subtitle = countText("week", weeklyCount),
+                start = Color.rgb(35, 91, 111),
+                end = Color.rgb(63, 151, 148),
+                subtitleView = weeklySubtitle,
+                action = onWeeklyMix
+            )
+        mixRow.addView(weeklyCard, LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) })
+        mixRow.addView(
+            mixCard(
+                title = "Blend Playlist",
+                kicker = "TWO LISTENING TASTES",
+                subtitle = "Songs played together in your room",
+                start = Color.rgb(83, 59, 124),
+                end = Color.rgb(137, 89, 165),
+                action = onBlend
+            ),
+            LayoutParams(dp(252), dp(126))
+        )
+        mixScroll.addView(mixRow)
+        addView(mixScroll, LayoutParams(-1, dp(134)))
+
         updateMixCounts(dailyCount, weeklyCount)
     }
 
     fun updateMixCounts(dailyCount: Int, weeklyCount: Int) {
         dailySubtitle.text = countText("day", dailyCount)
         weeklySubtitle.text = countText("week", weeklyCount)
+        dailyCard?.visibility = if (dailyCount > 0) View.VISIBLE else View.GONE
+        weeklyCard?.visibility = if (weeklyCount > 0) View.VISIBLE else View.GONE
     }
 
     private fun countText(period: String, count: Int): String =

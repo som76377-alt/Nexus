@@ -224,6 +224,49 @@ class RoomsApi(context: Context) {
         }.asReversed()
     }
 
+    /**
+     * Returns canonical tracks selected during this room's shared playback sessions.
+     * Access is authenticated and filtered by the room-membership RLS policy.
+     */
+    suspend fun loadRoomTrackHistory(roomId: String, limit: Int = 120): List<com.nexus.music.catalog.CatalogTrack> =
+        withContext(Dispatchers.IO) {
+            if (!roomId.matches(Regex("[0-9a-fA-F-]{36}"))) {
+                throw IOException("The active room ID is invalid.")
+            }
+            val safeLimit = limit.coerceIn(1, 200)
+            val rows = JSONArray(
+                apiRequest(
+                    "GET",
+                    "/rest/v1/room_track_history?select=source_url,title,artist" +
+                        "&room_id=eq.$roomId&order=played_at.desc&limit=$safeLimit",
+                    null
+                )
+            )
+            buildList {
+                for (index in 0 until rows.length()) {
+                    val row = rows.getJSONObject(index)
+                    val url = row.optString("source_url").trim()
+                    val host = runCatching { android.net.Uri.parse(url).host.orEmpty().lowercase() }
+                        .getOrDefault("")
+                    val title = row.optString("title").trim()
+                    if (!url.startsWith("https://") ||
+                        host !in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be") ||
+                        title.isBlank()
+                    ) continue
+                    add(
+                        com.nexus.music.catalog.CatalogTrack(
+                            url = url,
+                            title = title,
+                            artist = row.optString("artist").takeIf { it.isNotBlank() && it != "null" },
+                            thumbnailUrl = null,
+                            durationSeconds = null,
+                            viewCount = null
+                        )
+                    )
+                }
+            }.distinctBy { it.url }
+        }
+
     suspend fun setTyping(roomId: String, isTyping: Boolean) = withContext(Dispatchers.IO) {
         apiRequest(
             "POST",
