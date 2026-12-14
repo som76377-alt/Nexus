@@ -78,3 +78,5 @@ after insert or update of action_id, action_type on public.room_playback
 for each row execute function public.record_room_track_history();
 
 revoke all on function public.record_room_track_history() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
