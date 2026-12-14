@@ -153,7 +153,7 @@ object NexusUi {
             NavigationTab.YOU
         )
         private val selectedSurface = View(context)
-        private val iconButtons = LinkedHashMap<NavigationTab, ImageButton>()
+        private val iconButtons = LinkedHashMap<NavigationTab, LinearLayout>()
         private val iconRow = LinearLayout(context)
         private var selectedDestination = selected
 
@@ -177,22 +177,39 @@ object NexusUi {
             addView(iconRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
             destinations.forEach { destination ->
-                val button = ImageButton(context).apply {
-                    setImageDrawable(NavigationGlyphDrawable(context, destination))
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setPadding(0, 0, 0, 0)
-                    minimumWidth = 0
-                    minimumHeight = NexusUi.dp(context, 40)
+                val (labelText, iconResource) = when (destination) {
+                    NavigationTab.HOME -> "Home" to R.drawable.oxygen_user_home
+                    NavigationTab.SEARCH -> "Search" to R.drawable.oxygen_edit_find
+                    NavigationTab.ROOMS -> "Rooms" to R.drawable.oxygen_kopete
+                    NavigationTab.YOU -> "You" to R.drawable.oxygen_user_identity
+                }
+                val button = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(NexusUi.dp(context, 2), 0, NexusUi.dp(context, 2), 0)
                     isFocusable = true
                     isClickable = true
                     background = RippleDrawable(
-                        ColorStateList.valueOf(Color.argb(24, 255, 255, 255)),
+                        ColorStateList.valueOf(Color.argb(40, 255, 255, 255)),
                         null,
                         GradientDrawable().apply {
                             setColor(Color.WHITE)
-                            cornerRadius = NexusUi.dp(context, 20).toFloat()
+                            cornerRadius = NexusUi.dp(context, 18).toFloat()
                         }
                     )
+                    addView(ImageView(context).apply {
+                        setImageResource(iconResource)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        contentDescription = null
+                    }, LinearLayout.LayoutParams(NexusUi.dp(context, 25), NexusUi.dp(context, 25)))
+                    addView(TextView(context).apply {
+                        text = labelText
+                        textSize = 9.5f
+                        typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        setPadding(0, NexusUi.dp(context, 1), 0, 0)
+                    }, LinearLayout.LayoutParams(-2, NexusUi.dp(context, 14)))
                     setOnClickListener {
                         val navigate: () -> Unit = {
                             when (destination) {
@@ -232,9 +249,15 @@ object NexusUi {
         private fun syncIconStates() {
             iconButtons.forEach { (destination, button) ->
                 val selected = destination == selectedDestination
-                button.setColorFilter(
-                    if (selected) Color.WHITE else Colors.muted
-                )
+                (button.getChildAt(1) as? TextView)?.apply {
+                    setTextColor(if (selected) Color.WHITE else Colors.foreground)
+                    setShadowLayer(
+                        NexusUi.dp(context, 1).toFloat(),
+                        0f,
+                        NexusUi.dp(context, 1).toFloat(),
+                        if (selected) Color.argb(150, 0, 45, 90) else Color.argb(120, 255, 255, 255)
+                    )
+                }
                 button.isSelected = selected
                 button.contentDescription = when (destination) {
                     NavigationTab.HOME -> "Home"
@@ -276,98 +299,6 @@ object NexusUi {
                 onAnimationEnd?.invoke()
             }
         }
-    }
-
-    /** Fine-line, purpose-drawn navigation glyphs with a consistent optical weight. */
-    private class NavigationGlyphDrawable(
-        context: Context,
-        private val destination: NavigationTab
-    ) : Drawable() {
-        private val density = context.resources.displayMetrics.density
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 0.9f * density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-
-        override fun draw(canvas: Canvas) {
-            val bounds = bounds
-            val size = minOf(bounds.width(), bounds.height()).toFloat() * 0.78f
-            val left = bounds.left + (bounds.width() - size) / 2f
-            val top = bounds.top + (bounds.height() - size) / 2f
-            canvas.save()
-            canvas.translate(left, top)
-            canvas.scale(size / 24f, size / 24f)
-            when (destination) {
-                NavigationTab.HOME -> drawHome(canvas)
-                NavigationTab.SEARCH -> drawSearch(canvas)
-                NavigationTab.ROOMS -> drawRooms(canvas)
-                NavigationTab.YOU -> drawYou(canvas)
-            }
-            canvas.restore()
-        }
-
-        private fun drawHome(canvas: Canvas) {
-            val path = Path().apply {
-                moveTo(3.5f, 10.5f)
-                lineTo(12f, 3.8f)
-                lineTo(20.5f, 10.5f)
-                moveTo(5.8f, 9.4f)
-                lineTo(5.8f, 20.2f)
-                lineTo(18.2f, 20.2f)
-                lineTo(18.2f, 9.4f)
-                moveTo(10f, 20.2f)
-                lineTo(10f, 14.2f)
-                lineTo(14f, 14.2f)
-                lineTo(14f, 20.2f)
-            }
-            canvas.drawPath(path, stroke)
-        }
-
-        private fun drawSearch(canvas: Canvas) {
-            canvas.drawCircle(10.5f, 10.5f, 6.4f, stroke)
-            canvas.drawLine(15.3f, 15.3f, 20.8f, 20.8f, stroke)
-        }
-
-        private fun drawRooms(canvas: Canvas) {
-            canvas.drawRoundRect(4.2f, 4.2f, 19.8f, 18f, 4f, 4f, stroke)
-            val tail = Path().apply {
-                moveTo(8f, 18f)
-                lineTo(7f, 21f)
-                lineTo(12f, 18f)
-                moveTo(8f, 9.5f)
-                lineTo(16f, 9.5f)
-                moveTo(8f, 13f)
-                lineTo(14f, 13f)
-            }
-            canvas.drawPath(tail, stroke)
-        }
-
-        private fun drawYou(canvas: Canvas) {
-            canvas.drawCircle(12f, 8f, 3.2f, stroke)
-            val shoulders = Path().apply {
-                moveTo(4.2f, 20.5f)
-                cubicTo(4.8f, 16.4f, 7.7f, 14.4f, 12f, 14.4f)
-                cubicTo(16.3f, 14.4f, 19.2f, 16.4f, 19.8f, 20.5f)
-            }
-            canvas.drawPath(shoulders, stroke)
-        }
-
-        override fun setAlpha(alpha: Int) {
-            stroke.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-            stroke.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Android graphics API")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-
-        override fun getIntrinsicWidth(): Int = (24 * density).toInt()
-        override fun getIntrinsicHeight(): Int = (24 * density).toInt()
     }
 
     fun miniPlayer(
@@ -480,7 +411,7 @@ object NexusUi {
                 null
             )
             setImageResource(iconResource)
-            imageTintList = ColorStateList.valueOf(ink)
+            imageTintList = null
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(0, 0, 0, 0)
             minimumWidth = dp(context, 48)
@@ -491,7 +422,7 @@ object NexusUi {
 
         val playlist = iconButton(
             "Add current track to playlist",
-            R.drawable.ic_mini_playlist_add_24,
+            R.drawable.oxygen_folder_music,
             onAddToPlaylist
         )
 
@@ -504,15 +435,15 @@ object NexusUi {
 
         // These are the solid media transport shapes from the Android notification reference.
         // Their actions remain the requested ±10-second seeks, not track changes.
-        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_skip_previous_24) {
+        val rewind = iconButton("Rewind 10 seconds", R.drawable.oxygen_media_skip_backward) {
             onRewindTen()
         }
-        val playPause = iconButton("Play", R.drawable.ic_mini_play_arrow_24) {
+        val playPause = iconButton("Play", R.drawable.oxygen_media_playback_start) {
             onTogglePlayback()
         }.apply {
             isEnabled = false
         }
-        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_skip_next_24) {
+        val forward = iconButton("Forward 10 seconds", R.drawable.oxygen_media_skip_forward) {
             onForwardTen()
         }
 
