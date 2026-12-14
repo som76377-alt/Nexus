@@ -172,25 +172,33 @@ class NowPlayingView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val back = button("−15", 14f, ink).apply {
-            background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 32)
-            contentDescription = "Seek backward 15 seconds"
+        fun transportImage(resource: Int, description: String, seekAction: () -> Unit): ImageButton =
+            ImageButton(context).apply {
+                setImageResource(resource)
+                imageTintList = null
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(13), dp(13), dp(13), dp(13))
+                contentDescription = description
+                background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 32)
+                elevation = dp(3).toFloat()
+                setOnClickListener { seekAction() }
+            }
+        val back = transportImage(R.drawable.oxygen_media_skip_backward, "Seek backward 15 seconds") {
+            if (durationMs > 0L) onSeek((lastPositionMs - 15_000L).coerceAtLeast(0L))
         }
         controls.addView(back, LayoutParams(dp(64), dp(64)))
         play.apply {
             background = NexusDesignSystem.Materials.button(
                 context, primary = true, radiusDp = 38, oval = true
             )
-            setImageDrawable(TransportGlyph(context, false))
             contentDescription = "Play"
             setOnClickListener { onToggle() }
         }
         controls.addView(play, LayoutParams(dp(76), dp(76)).apply {
             marginStart = dp(18); marginEnd = dp(18)
         })
-        val forward = button("+15", 14f, ink).apply {
-            background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 32)
-            contentDescription = "Seek forward 15 seconds"
+        val forward = transportImage(R.drawable.oxygen_media_skip_forward, "Seek forward 15 seconds") {
+            if (durationMs > 0L) onSeek((lastPositionMs + 15_000L).coerceAtMost(durationMs))
         }
         controls.addView(forward, LayoutParams(dp(64), dp(64)))
         addView(controls, LayoutParams(-1, dp(88)).apply { topMargin = dp(10) })
@@ -212,7 +220,7 @@ class NowPlayingView(
         remaining.text = if (durationMs > 0L) "−${clock((durationMs - snapshot.positionMs).coerceAtLeast(0L))}" else "—:—"
         if (!isSeeking) seek.progress = if (durationMs > 0L) ((snapshot.positionMs * 1000L) / durationMs).toInt().coerceIn(0, 1000) else 0
         seek.isEnabled = durationMs > 0L
-        play.setImageDrawable(TransportGlyph(context, snapshot.playWhenReady))
+        play.setImageResource(if (snapshot.playWhenReady) R.drawable.oxygen_media_playback_pause else R.drawable.oxygen_media_playback_start)
         play.contentDescription = if (snapshot.playWhenReady) "Pause" else "Play"
 
         val playing = snapshot.title.isNotBlank() && snapshot.playWhenReady
@@ -567,24 +575,6 @@ class NowPlayingView(
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    private class TransportGlyph(context: Context, private val playing: Boolean) : android.graphics.drawable.Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = NexusDesignSystem.Palette.metalForeground }
-        override fun draw(canvas: Canvas) {
-            val b = bounds; val s = minOf(b.width(), b.height()) * .38f
-            val l = b.centerX() - s / 2f; val t = b.centerY() - s / 2f
-            if (playing) {
-                canvas.drawRect(l, t, l + s * .3f, t + s, paint)
-                canvas.drawRect(l + s * .65f, t, l + s, t + s, paint)
-            } else {
-                val path = Path().apply { moveTo(l, t); lineTo(l + s, b.centerY().toFloat()); lineTo(l, t + s); close() }
-                canvas.drawPath(path, paint)
-            }
-        }
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Android graphics API") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-    }
 
     private companion object {
         const val DISC_SIZE_DP = 286
