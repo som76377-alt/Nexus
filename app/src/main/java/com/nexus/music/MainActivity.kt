@@ -819,7 +819,7 @@ class MainActivity : Activity() {
         ensureSearchContent()
         selectedScope = YoutubeSearchScope.MUSIC_SONGS
         searchPanel.setSelectedScope(YoutubeSearchScope.MUSIC_SONGS)
-        searchPanel.queryInput.setText("songs similar to " + artists.joinToString(", "))
+        searchPanel.queryInput.setText(query)
         searchPanel.queryInput.setSelection(searchPanel.queryInput.text.length)
         showSearch()
         performSearch()
