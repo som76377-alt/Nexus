@@ -1257,8 +1257,23 @@ class MainActivity : Activity() {
                     if (autoPlaylistStarted && homePlaylistTitle == autoPlayTitle) {
                         enqueueHomePlaylistTracks(snapshot.items)
                         maybeLoadMoreHomePlaylist()
-                        if (homePlaylistWaitingForNext && homePlaylistQueue.isNotEmpty()) {
+                        if (homePlaylistWaitingForNext &&
+                            (homePlaylistQueue.isNotEmpty() ||
+                                (!snapshot.hasMore && !snapshot.isLoadingMore))
+                        ) {
                             playNextHomePlaylistTrack()
+                        }
+                        if (homePlaylistNeedsInitialTrack && homePlaylistQueue.isEmpty() &&
+                            !snapshot.hasMore && !snapshot.isLoadingMore
+                        ) {
+                            homePlaylistNeedsInitialTrack = false
+                            homePlaylistTitle = null
+                            updateNowPlayingQueue()
+                            Toast.makeText(
+                                this@MainActivity,
+                                "No suitable single-track results were found.",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
 
