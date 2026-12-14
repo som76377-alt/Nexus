@@ -209,3 +209,14 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Glass and reflection layers are native Android gradients, not AI-generated art or procedural bitmap textures. No new third-party image or font binary is included.
 - Android lint, JVM tests, debug APK build and phone-side visual validation: pending on the exact experiment head.
 - The experiment remains unmerged and reversible by returning to `main` at the baseline SHA above.
+
+## Windows Aero / Aqua skeuomorphic pass — 2026-12-14
+
+- Tightened the reversible `experiment/frutiger-aero` branch into a 2007–2011 portal/media-player interpretation: hard-stop 0/49/50/100% glossy button shaders, dark outer edges, inset white bevels, static top reflections and recessed wells for chat, search results and library tracklists.
+- Replaced the fine-line tab and player transport artwork with full-colour KDE Oxygen PNG icons. Added the upstream COPYING text and an attribution/source notice alongside the assets.
+- Replaced the former floating bottom-navigation dock with a titlebar containing working minimize, Now Playing and close controls, a Settings icon, and labelled top portal tabs. A desktop-style status strip occupies the old navigation row so the mini-player outer geometry and vertical location remain fixed.
+- Added a lightweight static native-vector Aero landscape (blue sky, sun glow, clouds, aqua water ribbons, droplets and green horizon). It is drawn with native Canvas paths and gradients, not an AI-generated image or runtime bitmap effect.
+- Android has no CSS `backdrop-filter` equivalent for these native View backgrounds; the glass is therefore a translucent layered simulation, not actual per-panel blur.
+- App behavior callbacks and data owners were kept in their existing paths. No playback, provider, room-state, Supabase, signing or release workflow code was intentionally changed.
+- CI and physical-device visual verification: pending on the exact updated head.
+- Production `main` remains unchanged; PR #153 remains an isolated draft experiment.
