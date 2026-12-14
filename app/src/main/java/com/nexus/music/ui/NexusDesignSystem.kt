@@ -88,7 +88,7 @@ object NexusDesignSystem {
             }
             val insetRim = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
-                cornerRadius = (radius - dp(context, 1)).coerceAtLeast(0).toFloat()
+                cornerRadius = (radius - dp(context, 1)).coerceAtLeast(0f)
                 setStroke(dp(context, 1), Color.argb(155, 255, 255, 255))
             }
             val topShadow = GradientDrawable(
