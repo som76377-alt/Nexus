@@ -20,6 +20,17 @@ import org.junit.Test
 import kotlin.random.Random
 
 class HomeShelfRecoveryTest {
+    @Test
+    fun progressiveHomeRowsAreAcceptedIndividuallyAndOnlyOnce() {
+        val state = HomeDiscoveryRenderState()
+        state.beginGeneration(11L)
+
+        assertEquals(listOf("row-1"), state.acceptPage(11L, listOf("row-1")))
+        assertEquals(listOf("row-2"), state.acceptPage(11L, listOf("row-2", "row-2")))
+        assertTrue(state.acceptPage(11L, listOf("row-1")).isEmpty())
+        assertTrue(state.acceptPage(10L, listOf("late-row")).isEmpty())
+    }
+
     @Test fun rerollPrefersUnseenTracksBeforeRepeatingHistory() {
         val pool = (1..18).map(::track)
         val history = pool.take(10).map { it.url }
@@ -218,6 +229,27 @@ class HomeShelfRecoveryTest {
             onResult = { shelf, _ -> rendered += shelf.id }
         )
         assertEquals(listOf("b", "a", "b"), rendered)
+    }
+
+    @Test
+    fun homeFeedPagesAppendOnlyAndDoNotReacceptExistingShelves() {
+        val state = HomeDiscoveryRenderState()
+        state.beginGeneration(7L)
+
+        assertEquals(listOf("first", "second"), state.acceptPage(7L, listOf("first", "second")))
+        assertEquals(listOf("third"), state.acceptPage(7L, listOf("second", "third", "third")))
+        assertTrue(state.acceptPage(6L, listOf("late-result")).isEmpty())
+    }
+
+    @Test
+    fun newHomeGenerationResetsTheFeedForAnExplicitReroll() {
+        val state = HomeDiscoveryRenderState()
+        state.beginGeneration(1L)
+        assertEquals(listOf("shared-id"), state.acceptPage(1L, listOf("shared-id")))
+
+        state.beginGeneration(2L)
+        assertTrue(state.acceptPage(1L, listOf("stale-page")).isEmpty())
+        assertEquals(listOf("shared-id"), state.acceptPage(2L, listOf("shared-id")))
     }
 
     private fun track(id: Int) = CatalogTrack(

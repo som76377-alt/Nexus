@@ -1,5 +1,12 @@
 # Nexus integration work log
 
+## Home feed continuity — 2026-12-04
+
+| Task | Status | Branch | CI | Learning |
+|---|---|---|---|---|
+| Stop Home shelf responses from rebuilding the feed; keep one recommendation seed per start/reroll; append paginated shelves without replacing existing views; prevent stationary scroll from cascading into repeated page requests; gate duplicate/late shelf renders by feed generation | IMPLEMENTED — Android CI PASS | `fix/home-feed-continuity` | [Android CI #1123](https://github.com/som76377-alt/Nexus/actions/runs/47256957583) — lint, JVM tests, debug APK assembly and artifact upload passed | Root cause was a full `removeAllViews()` render and a new For You seed after each serial shelf response, followed by forced scroll restoration. Home renders the initial page once, shows complete cache immediately with silent refresh, appends later pages, and only replaces the feed on app start or explicit Reroll. SPEC.md, playback, rooms, providers and the approved redesign are unchanged. Physical-device smoothness remains UNVERIFIED until retested. |
+
+
 ## Stream resolver resilience baseline (R0)
 | Task | Status | Squash commit | CI run | Learning |
 |---|---|---|---|---|

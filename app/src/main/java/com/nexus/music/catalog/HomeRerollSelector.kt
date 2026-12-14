@@ -60,3 +60,28 @@ internal fun refreshedHomeShelfSnapshot(
         history = history
     )
 }
+
+/**
+ * Tracks shelf IDs already attached to the current Home generation.
+ *
+ * A page can be accepted only once, and late results from an older start/reroll are ignored.
+ * The UI uses the returned IDs to append views instead of rebuilding the existing feed.
+ */
+internal class HomeDiscoveryRenderState {
+    private var activeGeneration = Long.MIN_VALUE
+    private val renderedShelfIds = LinkedHashSet<String>()
+
+    fun beginGeneration(generation: Long) {
+        activeGeneration = generation
+        renderedShelfIds.clear()
+    }
+
+    fun acceptPage(generation: Long, shelfIds: List<String>): List<String> {
+        if (generation != activeGeneration) return emptyList()
+        return shelfIds.asSequence()
+            .filter(String::isNotBlank)
+            .distinct()
+            .filter(renderedShelfIds::add)
+            .toList()
+    }
+}
