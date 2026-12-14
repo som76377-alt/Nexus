@@ -1,0 +1,8 @@
+Oxygen Icon Theme artwork
+
+Copyright (C) 2007 Nuno Pinheiro, David Vignoni, David Miller, Johann Ollivier Lapeyre, Kenneth Wimer, Riccardo Iaconelli, and others.
+
+Source: https://github.com/KDE/oxygen-icons
+Assets copied from the upstream 32x32 PNG artwork and renamed oxygen_*.png for use in Nexus.
+
+License: GNU Lesser General Public License, version 3 or (at your option) any later version. The original upstream COPYING file is included as OXYGEN_ICONS_LICENSE.txt. The PNG artwork is unmodified.
