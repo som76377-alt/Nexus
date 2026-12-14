@@ -38,6 +38,8 @@ class LibraryView(
             text = "‹"
             textSize = 30f
             setTextColor(ink)
+            setShadowLayer(dp(1).toFloat(), 0f, dp(1).toFloat(), android.graphics.Color.argb(110, 255, 255, 255))
+            background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 22)
             gravity = Gravity.CENTER
             contentDescription = "Back to Home"
             isClickable = true
@@ -82,6 +84,7 @@ class LibraryView(
             isClickable = true
             isFocusable = true
             background = NexusDesignSystem.Materials.panel(context, 14)
+            elevation = dp(3).toFloat()
             setOnClickListener { onPlay(track) }
             contentDescription = "Play " + track.title
         }
