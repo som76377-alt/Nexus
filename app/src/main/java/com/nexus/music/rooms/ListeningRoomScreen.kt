@@ -256,7 +256,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomPanel.addView(playbackFailureRow, params(8))
 
         val chatFrame = FrameLayout(host).apply {
-            background = rounded(surface, 18)
+            background = NexusDesignSystem.Materials.recessed(host, 18)
+            elevation = dp(3).toFloat()
             clipChildren = true
             clipToPadding = true
         }
@@ -282,7 +283,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         }
         messagesBox = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(8))
+            setPadding(dp(12), dp(14), dp(12), dp(12))
         }
         chatScrollView.addView(messagesBox, LinearLayout.LayoutParams(-1, -2))
         chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
