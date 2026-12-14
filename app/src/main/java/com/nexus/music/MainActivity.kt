@@ -172,6 +172,7 @@ class MainActivity : Activity() {
     private lateinit var bottomControlsHost: LinearLayout
     private lateinit var bottomNavigationHost: LinearLayout
     private lateinit var bottomNavigation: NexusUi.BottomNavigation
+    private lateinit var classicStatusStrip: LinearLayout
     private var roomScreen: ListeningRoomScreen? = null
     private var jankMonitor: DebugJankMonitor? = null
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
@@ -284,6 +285,28 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = NexusDesignSystem.Materials.canvas(this@MainActivity)
         }
+
+        // Classic window chrome and portal tabs replace the modern bottom navigation dock.
+        base.addView(buildAeroTitleBar(), LinearLayout.LayoutParams(-1, dp(62)).apply {
+            setMargins(dp(10), dp(7), dp(10), dp(4))
+        })
+        bottomNavigationHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+            background = NexusDesignSystem.Materials.panel(this@MainActivity, 18)
+            elevation = dp(3).toFloat()
+            setPadding(dp(3), dp(2), dp(3), dp(2))
+        }
+        bottomNavigation = buildBottomNavigation()
+        bottomNavigationHost.addView(
+            bottomNavigation,
+            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
+        )
+        base.addView(bottomNavigationHost, LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight + 4)).apply {
+            setMargins(dp(10), 0, dp(10), dp(7))
+        })
         val scroll = RoomPageScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -405,18 +428,6 @@ class MainActivity : Activity() {
         }
         base.addView(roomViewport, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
-        bottomNavigationHost = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            clipChildren = false
-            clipToPadding = false
-            background = null
-        }
-        bottomNavigation = buildBottomNavigation()
-        bottomNavigationHost.addView(
-            bottomNavigation,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
-        )
         bottomControlsHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -431,8 +442,21 @@ class MainActivity : Activity() {
             bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         }
         bottomControlsHost.addView(miniPlayerContainer)
+
+        // A desktop-style status bar fills the former navigation row, preserving the
+        // mini-player's approved outer position and the existing scroll clearance.
+        classicStatusStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = NexusDesignSystem.Materials.panel(this@MainActivity, 12)
+            elevation = dp(2).toFloat()
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(NexusUi.text(this@MainActivity, "NEXUS MEDIA PLAYER", 10f, primaryText, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(NexusUi.text(this@MainActivity, "AERO DESKTOP", 9f, secondaryText, bold = true))
+        }
         bottomControlsHost.addView(
-            bottomNavigationHost,
+            classicStatusStrip,
             LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
         )
         bottomControlsHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -531,7 +555,7 @@ class MainActivity : Activity() {
 
         val dockParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
             ?: return
-        dockParams.width = dockWidth
+        dockParams.width = -1
         dockParams.height = dp(NexusUi.Spacing.navigationHeight)
         dockParams.gravity = Gravity.CENTER
         dockParams.leftMargin = 0
@@ -570,6 +594,53 @@ class MainActivity : Activity() {
         if (::roomViewport.isInitialized && roomViewport.paddingBottom != desiredPadding) {
             roomViewport.setPadding(0, 0, 0, desiredPadding)
         }
+    }
+
+    private fun buildAeroTitleBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = NexusDesignSystem.Materials.panel(this@MainActivity, 16)
+            elevation = dp(4).toFloat()
+            setPadding(dp(11), dp(5), dp(7), dp(5))
+        }
+        bar.addView(ImageView(this).apply {
+            setImageResource(R.drawable.oxygen_audio_generic)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Nexus music"
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, 0)
+            addView(NexusUi.text(this@MainActivity, "NEXUS", 17f, primaryText, bold = true))
+            addView(NexusUi.text(this@MainActivity, "Internet music and listening rooms", 10f, secondaryText))
+        }
+        bar.addView(heading, LinearLayout.LayoutParams(0, -1, 1f))
+
+        fun windowControl(glyph: String, description: String, action: () -> Unit): TextView =
+            TextView(this).apply {
+                text = glyph
+                textSize = 17f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(primaryText)
+                typeface = Typeface.create("tahoma", Typeface.BOLD)
+                background = NexusDesignSystem.Materials.button(this@MainActivity, primary = false, radiusDp = 7)
+                elevation = dp(2).toFloat()
+                contentDescription = description
+                isFocusable = true
+                isClickable = true
+                setOnClickListener { action() }
+            }
+        bar.addView(windowControl("−", "Minimize Nexus", { moveTaskToBack(true) }),
+            LinearLayout.LayoutParams(dp(35), dp(34)).apply { marginStart = dp(3) })
+        bar.addView(windowControl("□", "Open Now Playing window", {
+            ensureNowPlayingView().visibility = View.VISIBLE
+        }), LinearLayout.LayoutParams(dp(35), dp(34)).apply { marginStart = dp(3) })
+        bar.addView(windowControl("×", "Close Nexus", { finish() }),
+            LinearLayout.LayoutParams(dp(35), dp(34)).apply { marginStart = dp(3) })
+        return bar
     }
 
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
