@@ -139,7 +139,7 @@ object NexusDesignSystem {
             }
             val inner = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
-                cornerRadius = (radius - dp(context, 1)).coerceAtLeast(0).toFloat()
+                cornerRadius = (radius - dp(context, 1)).coerceAtLeast(0f)
                 setStroke(dp(context, 1), Color.argb(248, 255, 255, 255))
             }
             val gloss = GradientDrawable(
