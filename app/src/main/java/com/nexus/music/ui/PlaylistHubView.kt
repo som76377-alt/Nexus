@@ -1,6 +1,7 @@
 package com.nexus.music.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -17,7 +18,7 @@ class PlaylistHubView(
 ) : LinearLayout(context) {
     init {
         orientation = VERTICAL
-        setBackgroundColor(NexusDesignSystem.Palette.canvas)
+        background = MaterialSurface.background(context, MaterialSurface.Role.CANVAS)
 
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -29,6 +30,7 @@ class PlaylistHubView(
             textSize = 30f
             gravity = Gravity.CENTER
             setTextColor(NexusDesignSystem.Palette.foreground)
+            background = NexusDesignSystem.Materials.control(context, 24)
             contentDescription = "Back to Home"
             isClickable = true
             setOnClickListener { onBack() }
@@ -43,7 +45,8 @@ class PlaylistHubView(
             text = "＋"
             textSize = 25f
             gravity = Gravity.CENTER
-            setTextColor(NexusDesignSystem.Palette.foreground)
+            setTextColor(Color.WHITE)
+            background = NexusDesignSystem.Materials.button(context, primary = true, radiusDp = 24)
             contentDescription = "Create playlist"
             minWidth = dp(48)
             minHeight = dp(48)
@@ -52,9 +55,15 @@ class PlaylistHubView(
         })
         addView(header)
 
-        addView(playlistRow("Watch later", watchLaterCount), LayoutParams(-1, dp(68)))
+        addView(playlistRow("Watch later", watchLaterCount), LayoutParams(-1, dp(68)).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(4)
+        })
         playlists.forEach { (name, count) ->
-            addView(playlistRow(name, count), LayoutParams(-1, dp(68)))
+            addView(playlistRow(name, count), LayoutParams(-1, dp(68)).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            })
         }
         if (watchLaterCount == 0 && playlists.isEmpty()) {
             addView(TextView(context).apply {
@@ -70,6 +79,7 @@ class PlaylistHubView(
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(22), 0, dp(22), 0)
+        background = NexusDesignSystem.Materials.panel(context, 16)
         isClickable = true
         isFocusable = true
         contentDescription = "Open " + name

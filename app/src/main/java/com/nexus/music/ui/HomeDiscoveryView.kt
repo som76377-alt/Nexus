@@ -116,8 +116,8 @@ class HomeDiscoveryView(
                     isClickable = true
                     isFocusable = true
                     background = RippleDrawable(
-                        ColorStateList.valueOf(Color.argb(28, 255, 255, 255)),
-                        null,
+                        ColorStateList.valueOf(Color.argb(48, 0, 116, 171)),
+                        NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 18),
                         null
                     )
                     setOnClickListener { onCategorySelected(category) }
@@ -140,10 +140,11 @@ class HomeDiscoveryView(
         minHeight = dp(48)
         isClickable = true
         isFocusable = true
-        background = GradientDrawable().apply {
-            setColor(NexusDesignSystem.Palette.surface)
-            cornerRadius = dp(NexusDesignSystem.Shape.control).toFloat()
-        }
+        background = NexusDesignSystem.Materials.button(
+            context,
+            primary = false,
+            radiusDp = NexusDesignSystem.Shape.control + 4
+        )
         setPadding(dp(14), 0, dp(14), 0)
         setOnClickListener { action() }
     }

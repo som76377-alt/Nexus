@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -98,6 +99,7 @@ class NowPlayingView(
             gravity = Gravity.CENTER_VERTICAL
         }
         val close = button("⌄", 28f, ink).apply {
+            background = NexusDesignSystem.Materials.control(context, 24)
             contentDescription = "Close Now Playing"
             setOnClickListener { onClose() }
         }
@@ -151,8 +153,9 @@ class NowPlayingView(
         remaining.apply { textSize = 11f; setTextColor(muted); typeface = Typeface.MONOSPACE; gravity = Gravity.END }
         timeline.addView(elapsed, LayoutParams(dp(48), -2))
         seek.max = 1000
-        seek.progressTintList = android.content.res.ColorStateList.valueOf(muted)
-        seek.thumbTintList = android.content.res.ColorStateList.valueOf(muted)
+        seek.progressTintList = android.content.res.ColorStateList.valueOf(NexusDesignSystem.Palette.metal)
+        seek.thumbTintList = android.content.res.ColorStateList.valueOf(NexusDesignSystem.Palette.metal)
+        seek.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(82, 45, 127, 160))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { if (fromUser) isSeeking = true }
             override fun onStartTrackingTouch(bar: SeekBar?) { isSeeking = true }
@@ -169,13 +172,15 @@ class NowPlayingView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val back = button("−15", 14f, ink).apply { contentDescription = "Seek backward 15 seconds" }
+        val back = button("−15", 14f, ink).apply {
+            background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 32)
+            contentDescription = "Seek backward 15 seconds"
+        }
         controls.addView(back, LayoutParams(dp(64), dp(64)))
         play.apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(NexusDesignSystem.Palette.metal)
-            }
+            background = NexusDesignSystem.Materials.button(
+                context, primary = true, radiusDp = 38, oval = true
+            )
             setImageDrawable(TransportGlyph(context, false))
             contentDescription = "Play"
             setOnClickListener { onToggle() }
@@ -184,6 +189,7 @@ class NowPlayingView(
             marginStart = dp(18); marginEnd = dp(18)
         })
         val forward = button("+15", 14f, ink).apply {
+            background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 32)
             contentDescription = "Seek forward 15 seconds"
         }
         controls.addView(forward, LayoutParams(dp(64), dp(64)))

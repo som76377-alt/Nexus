@@ -258,14 +258,23 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = screenBackground
         window.navigationBarColor = screenBackground
+        val lightSystemBarFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            } else {
+                0
+            }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = lightSystemBarFlags
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility =
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                     View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    lightSystemBarFlags
         }
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
@@ -273,7 +282,7 @@ class MainActivity : Activity() {
         rootContainer = root
         val base = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(screenBackground)
+            background = NexusDesignSystem.Materials.canvas(this@MainActivity)
         }
         val scroll = RoomPageScrollView(this).apply {
             isFillViewport = true
@@ -588,11 +597,7 @@ class MainActivity : Activity() {
         }
         val headingPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(6, 7, 8))
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(150, 218, 222, 226))
-            }
+            background = NexusDesignSystem.Materials.panel(this@MainActivity, 28)
             setPadding(dp(18), dp(13), dp(18), dp(13))
             addView(text("Search", 23f, primaryText, bold = true))
         }
@@ -1990,11 +1995,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(18, 20, 22))
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(125, 218, 222, 226))
-            }
+            background = NexusDesignSystem.Materials.panel(this@MainActivity, 22)
             setPadding(dp(10), dp(9), dp(6), dp(9))
             isClickable = true
             isFocusable = true
@@ -2214,14 +2215,20 @@ class MainActivity : Activity() {
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        setColor(color)
+    private fun rounded(
+        color: Int,
+        radiusDp: Int
+    ): android.graphics.drawable.Drawable {
         val token = when {
             radiusDp <= 6 -> NexusDesignSystem.Shape.media
             radiusDp <= 12 -> NexusDesignSystem.Shape.control
             else -> NexusDesignSystem.Shape.large
         }
-        cornerRadius = dp(token).toFloat()
+        return when (color) {
+            NexusDesignSystem.Palette.surface -> NexusDesignSystem.Materials.panel(this, token)
+            NexusDesignSystem.Palette.raised -> NexusDesignSystem.Materials.control(this, token)
+            else -> NexusDesignSystem.Materials.solid(this, color, token)
+        }
     }
 
     private fun verticalParams(top: Int) =

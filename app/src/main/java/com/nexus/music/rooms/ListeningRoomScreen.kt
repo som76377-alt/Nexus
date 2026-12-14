@@ -301,7 +301,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         typingIndicator = label("typing…", 10f, muted).apply {
             includeFontPadding = false
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = rounded(Color.rgb(18, 20, 22), 12)
+            background = NexusDesignSystem.Materials.panel(host, 12)
             visibility = View.GONE
             elevation = dp(5).toFloat()
         }
@@ -309,11 +309,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginStart = dp(8)
             bottomMargin = dp(6)
         })
-        newMessageBadge = label("↓  New message", 10f, Color.rgb(8, 9, 10), true).apply {
+        newMessageBadge = label("↓  New message", 10f, Color.WHITE, true).apply {
             includeFontPadding = false
             gravity = Gravity.CENTER
             setPadding(dp(11), dp(6), dp(11), dp(6))
-            background = rounded(Color.rgb(232, 235, 238), 16)
+            background = NexusDesignSystem.Materials.button(host, primary = true, radiusDp = 16)
             elevation = dp(7).toFloat()
             visibility = View.GONE
             setOnClickListener {
@@ -852,13 +852,17 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun createMessageRow(message: RoomMessage): View {
         val mine = message.senderId == userId
-        val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
-        val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
+        val bubbleText = if (mine) Color.WHITE else foreground
+        val bubbleMeta = if (mine) Color.rgb(224, 247, 255) else muted
         val maxBubbleWidth = ((chatScrollView.width.takeIf { it > 0 }
             ?: resources.displayMetrics.widthPixels) * 0.52f).toInt().coerceAtLeast(dp(112))
         val bubble = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(if (mine) Color.rgb(232, 235, 238) else raised, 17)
+            background = if (mine) {
+                NexusDesignSystem.Materials.button(host, primary = true, radiusDp = 17)
+            } else {
+                NexusDesignSystem.Materials.panel(host, 17)
+            }
             setPadding(dp(11), dp(8), dp(11), dp(7))
         }
         // No sender label inside the bubble: alignment already distinguishes the sender.
@@ -882,7 +886,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             val seen = sentAt > 0L && peerReadAtMillis >= sentAt
             val tick = ImageView(host).apply {
                 setImageResource(if (seen) R.drawable.ic_chat_check_double else R.drawable.ic_chat_check_single)
-                setColorFilter(if (seen) Color.rgb(60, 145, 205) else bubbleMeta)
+                setColorFilter(if (seen) NexusDesignSystem.Palette.metal else bubbleMeta)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = if (seen) "Seen" else "Sent"
             }
@@ -1056,12 +1060,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         if (!::memberBadgesRow.isInitialized) return
         memberBadgesRow.removeAllViews()
         fun addMemberBadge(text: String, first: Boolean) {
-            val badge = label(text, 8f, Color.rgb(8, 9, 10), true).apply {
+            val badge = label(text, 8f, foreground, true).apply {
                 includeFontPadding = false
                 gravity = Gravity.CENTER
                 letterSpacing = 0.02f
                 setPadding(dp(6), 0, dp(6), 0)
-                background = rounded(Color.rgb(232, 235, 238), 9)
+                background = NexusDesignSystem.Materials.control(host, 9)
             }
             memberBadgesRow.addView(badge, LinearLayout.LayoutParams(-2, dp(16)).apply {
                 if (!first) marginStart = dp(4)
@@ -1217,30 +1221,29 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 else NexusDesignSystem.Type.interfaceText(host)
         }
 
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
-    }
+    private fun rounded(color: Int, radius: Int): android.graphics.drawable.Drawable =
+        when (color) {
+            NexusDesignSystem.Palette.surface -> NexusDesignSystem.Materials.panel(host, radius)
+            NexusDesignSystem.Palette.raised -> NexusDesignSystem.Materials.control(host, radius)
+            else -> NexusDesignSystem.Materials.solid(host, color, radius)
+        }
 
     private fun roomActionButton(
         value: String,
         iconResource: Int,
         primary: Boolean
     ): Pair<LinearLayout, TextView> {
-        val textColor = if (primary) Color.rgb(8, 9, 10) else foreground
+        val textColor = if (primary) Color.WHITE else foreground
         val container = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(8), 0, dp(8), 0)
-            background = if (primary) {
-                rounded(Color.rgb(232, 235, 238), 26)
-            } else {
-                GradientDrawable().apply {
-                    setColor(Color.rgb(18, 20, 22))
-                    cornerRadius = dp(26).toFloat()
-                    setStroke(dp(1), Color.argb(180, 218, 222, 226))
-                }
-            }
+            background = NexusDesignSystem.Materials.button(
+                host,
+                primary = primary,
+                radiusDp = 26
+            )
+            elevation = dp(2).toFloat()
             isClickable = true
             isFocusable = true
         }
@@ -1270,11 +1273,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         return container to caption
     }
 
-    private fun outlinedPanel(radius: Int) = GradientDrawable().apply {
-        setColor(Color.rgb(6, 7, 8))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(150, 218, 222, 226))
-    }
+    private fun outlinedPanel(radius: Int): android.graphics.drawable.Drawable =
+        NexusDesignSystem.Materials.panel(host, radius)
 
     private fun actionButton(value: String, primary: Boolean) = Button(host).apply {
         text = value
@@ -1285,17 +1285,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         minHeight = dp(52)
         minimumHeight = dp(52)
         setPadding(dp(14), 0, dp(14), 0)
-        setTextColor(if (primary) Color.rgb(8, 9, 10) else this@ListeningRoomScreen.foreground)
+        setTextColor(if (primary) Color.WHITE else this@ListeningRoomScreen.foreground)
         typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
-        background = if (primary) {
-            rounded(Color.rgb(232, 235, 238), 28)
-        } else {
-            GradientDrawable().apply {
-                setColor(Color.rgb(18, 20, 22))
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(180, 218, 222, 226))
-            }
-        }
+        background = NexusDesignSystem.Materials.button(host, primary = primary, radiusDp = 28)
+        elevation = dp(2).toFloat()
     }
 
     private fun params(top: Int) = LinearLayout.LayoutParams(-1, -2).apply {

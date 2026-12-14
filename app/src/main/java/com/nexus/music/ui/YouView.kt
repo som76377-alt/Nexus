@@ -1,6 +1,8 @@
 package com.nexus.music.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -23,7 +25,7 @@ class YouView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(NexusDesignSystem.Palette.canvas)
+        background = MaterialSurface.background(context, MaterialSurface.Role.CANVAS)
         setPadding(dp(22), dp(24), dp(22), dp(32))
 
         addView(TextView(context).apply {
@@ -37,8 +39,8 @@ class YouView(
             topMargin = dp(28)
             bottomMargin = dp(8)
         })
-        addView(statusRow("Partner", partnerStatus))
-        addView(statusRow("Room", roomStatus))
+        addView(statusRow("Partner", partnerStatus), LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        addView(statusRow("Room", roomStatus), LayoutParams(-1, -2))
 
         addView(sectionTitle("Appearance and response"), LayoutParams(-1, -2).apply {
             topMargin = dp(28)
@@ -58,6 +60,8 @@ class YouView(
         addView(statusRow("Version", version))
         addView(TextView(context).apply {
             text = "About Nexus"
+            background = NexusDesignSystem.Materials.button(context, primary = false, radiusDp = 14)
+            setPadding(dp(14), 0, dp(14), 0)
             textSize = 14f
             setTextColor(ink)
             gravity = Gravity.CENTER_VERTICAL
@@ -78,7 +82,9 @@ class YouView(
     private fun statusRow(label: String, value: String) = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setMinimumHeight(dp(48))
+        setMinimumHeight(dp(56))
+        setPadding(dp(14), 0, dp(14), 0)
+        background = NexusDesignSystem.Materials.panel(context, 14)
         addView(TextView(context).apply {
             text = label
             textSize = 14f
@@ -100,7 +106,9 @@ class YouView(
     ) = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setMinimumHeight(dp(64))
+        setMinimumHeight(dp(68))
+        setPadding(dp(14), 0, dp(14), 0)
+        background = NexusDesignSystem.Materials.panel(context, 14)
         val labels = LinearLayout(context).apply { orientation = VERTICAL }
         labels.addView(TextView(context).apply {
             text = title
@@ -116,6 +124,8 @@ class YouView(
         addView(labels, LayoutParams(0, -2, 1f))
         addView(Switch(context).apply {
             isChecked = enabled
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            trackTintList = ColorStateList.valueOf(Color.argb(175, 45, 158, 198))
             contentDescription = title
             setOnCheckedChangeListener { _, checked -> onChanged(checked) }
         }, LayoutParams(-2, -2))

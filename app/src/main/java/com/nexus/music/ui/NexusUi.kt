@@ -112,9 +112,9 @@ object NexusUi {
         minHeight = dp(context, Spacing.controlHeight)
         minimumHeight = dp(context, Spacing.controlHeight)
         setPadding(dp(context, 12), 0, dp(context, 12), 0)
-        setTextColor(Colors.foreground)
+        setTextColor(if (primary) Colors.accentForeground else Colors.foreground)
         typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
-        background = rounded(context, Colors.raised, NexusDesignSystem.Shape.control)
+        background = NexusDesignSystem.Materials.button(context, primary, NexusDesignSystem.Shape.control)
     }
 
     fun bottomNavigation(
@@ -158,23 +158,15 @@ object NexusUi {
         private var selectedDestination = selected
 
         init {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = NexusUi.dp(context, NexusUi.Spacing.navigationHeight / 2).toFloat()
-                setColor(Color.rgb(6, 7, 8))
-                setStroke(NexusUi.dp(context, 1), Color.argb(150, 218, 222, 226))
-            }
+            background = NexusDesignSystem.Materials.panel(context, NexusUi.Spacing.navigationHeight / 2)
             setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5), NexusUi.dp(context, 5))
             clipChildren = true
             clipToPadding = true
             contentDescription = "Main navigation"
 
-            selectedSurface.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = NexusUi.dp(context, (NexusUi.Spacing.navigationHeight - 10) / 2).toFloat()
-                setColor(Color.rgb(232, 235, 238))
-                setStroke(NexusUi.dp(context, 1), Color.WHITE)
-            }
+            selectedSurface.background = NexusDesignSystem.Materials.button(
+                context, primary = true, radiusDp = (NexusUi.Spacing.navigationHeight - 10) / 2
+            )
             addView(
                 selectedSurface,
                 LayoutParams(0, LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.START)
@@ -241,7 +233,7 @@ object NexusUi {
             iconButtons.forEach { (destination, button) ->
                 val selected = destination == selectedDestination
                 button.setColorFilter(
-                    if (selected) Color.rgb(8, 9, 10) else Color.rgb(238, 240, 242)
+                    if (selected) Color.WHITE else Colors.muted
                 )
                 button.isSelected = selected
                 button.contentDescription = when (destination) {
@@ -392,18 +384,13 @@ object NexusUi {
     ): MiniPlayerViews {
         // Compact horizontal capsule: artwork and track details on the left, three
         // reference-style transport glyphs on the right, and one scrub row below.
-        val white = Color.rgb(255, 255, 255)
-        val timeGrey = Color.rgb(164, 167, 171)
+        val ink = Colors.foreground
+        val timeGrey = Colors.muted
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, 22).toFloat()
-                setColor(Color.rgb(6, 7, 8))
-                setStroke(dp(context, 1), Color.argb(150, 218, 222, 226))
-            }
+            background = NexusDesignSystem.Materials.panel(context, 22)
             setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 4))
             clipToOutline = true
             clipChildren = true
@@ -419,12 +406,12 @@ object NexusUi {
             thumbOffset = dp(context, 6)
             thumb = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(white)
+                setColor(Colors.accent)
                 setSize(dp(context, 12), dp(context, 12))
             }
-            progressTintList = ColorStateList.valueOf(white)
-            thumbTintList = ColorStateList.valueOf(white)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(82, 255, 255, 255))
+            progressTintList = ColorStateList.valueOf(Colors.accent)
+            thumbTintList = ColorStateList.valueOf(Colors.accent)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(100, 52, 135, 169))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) onSeekChanged(value)
@@ -451,9 +438,9 @@ object NexusUi {
         val artworkFrame = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(24, 25, 27))
+                setColor(Colors.raised)
                 cornerRadius = dp(context, 14).toFloat()
-                setStroke(dp(context, 1), Color.argb(58, 255, 255, 255))
+                setStroke(dp(context, 1), Color.argb(225, 255, 255, 255))
             }
             setPadding(dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1))
             clipToOutline = true
@@ -484,7 +471,7 @@ object NexusUi {
         ): ImageButton = ImageButton(context).apply {
             contentDescription = description
             background = RippleDrawable(
-                ColorStateList.valueOf(Color.argb(38, 255, 255, 255)),
+                ColorStateList.valueOf(Color.argb(55, 0, 115, 171)),
                 GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(context, 10).toFloat()
@@ -493,7 +480,7 @@ object NexusUi {
                 null
             )
             setImageResource(iconResource)
-            imageTintList = ColorStateList.valueOf(white)
+            imageTintList = ColorStateList.valueOf(ink)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(0, 0, 0, 0)
             minimumWidth = dp(context, 48)
@@ -581,9 +568,15 @@ object NexusUi {
     fun setSaved(context: Context, button: ImageButton, saved: Boolean) {
         button.contentDescription = if (saved) "Remove from saved tracks" else "Save track"
         button.setImageDrawable(SimpleGlyphDrawable(context, if (saved) "bookmark-filled" else "bookmark-outline"))
-        button.background = if (saved) rounded(context, Color.WHITE, 20) else RippleDrawable(
-            ColorStateList.valueOf(Color.argb(35,255,255,255)), rounded(context, Color.TRANSPARENT,20), null
-        )
+        button.background = if (saved) {
+            NexusDesignSystem.Materials.button(context, primary = true, radiusDp = 20)
+        } else {
+            RippleDrawable(
+                ColorStateList.valueOf(Color.argb(45, 0, 118, 174)),
+                NexusDesignSystem.Materials.control(context, 20),
+                null
+            )
+        }
     }
 
     private class SimpleGlyphDrawable(context: Context, private val glyph: String) : Drawable() {
@@ -668,7 +661,7 @@ object NexusUi {
             if (playing) R.drawable.ic_mini_pause_24 else R.drawable.ic_mini_play_arrow_24
         )
         // Match the notification reference: a plain white transport glyph, not a white disc.
-        button.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        button.imageTintList = ColorStateList.valueOf(Colors.foreground)
         button.setPadding(0, 0, 0, 0)
     }
 

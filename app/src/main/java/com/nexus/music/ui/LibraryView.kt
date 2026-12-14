@@ -27,7 +27,7 @@ class LibraryView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(NexusDesignSystem.Palette.canvas)
+        background = MaterialSurface.background(context, MaterialSurface.Role.CANVAS)
 
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -66,7 +66,10 @@ class LibraryView(
             }, LayoutParams(-1, -2))
         } else {
             tracks.forEach { item ->
-                addView(trackRow(item, onRemove), LayoutParams(-1, -2))
+                addView(trackRow(item, onRemove), LayoutParams(-1, -2).apply {
+                    topMargin = dp(4)
+                    bottomMargin = dp(4)
+                })
             }
         }
     }
@@ -78,6 +81,7 @@ class LibraryView(
             setPadding(dp(22), dp(8), dp(16), dp(8))
             isClickable = true
             isFocusable = true
+            background = NexusDesignSystem.Materials.panel(context, 14)
             setOnClickListener { onPlay(track) }
             contentDescription = "Play " + track.title
         }
@@ -86,6 +90,7 @@ class LibraryView(
             background = GradientDrawable().apply {
                 setColor(NexusDesignSystem.Palette.raised)
                 cornerRadius = dp(NexusDesignSystem.Shape.media).toFloat()
+                setStroke(dp(1), NexusDesignSystem.Palette.glassEdge)
             }
             clipToOutline = true
             contentDescription = "Artwork for " + track.title
@@ -124,6 +129,7 @@ class LibraryView(
                 gravity = Gravity.CENTER
                 minWidth = dp(48)
                 minHeight = dp(48)
+                background = NexusDesignSystem.Materials.control(context, 22)
                 contentDescription = "Remove " + track.title
                 setOnClickListener { remove(track) }
             }, LayoutParams(dp(48), dp(48)))
@@ -136,6 +142,7 @@ class LibraryView(
                 gravity = Gravity.CENTER
                 minWidth = dp(48)
                 minHeight = dp(48)
+                background = NexusDesignSystem.Materials.control(context, 22)
                 contentDescription = "More actions for " + track.title
                 setOnClickListener { onMore.invoke(this, track) }
             }, LayoutParams(dp(48), dp(48)))
