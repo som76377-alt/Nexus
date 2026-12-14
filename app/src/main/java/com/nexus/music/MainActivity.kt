@@ -239,6 +239,8 @@ class MainActivity : Activity() {
     private val homePlaylistSeenUrls = linkedSetOf<String>()
     private var homePlaylistExcludedUrls: Set<String> = emptySet()
     private var homePlaylistWaitingForNext = false
+    private var homePlaylistNeedsInitialTrack = false
+    private var homePlaylistAllowUnknownDuration = false
     private lateinit var homeDiscoveryView: com.nexus.music.ui.HomeDiscoveryView
     private var backInvokedCallback: android.window.OnBackInvokedCallback? = null
 
@@ -791,17 +793,34 @@ class MainActivity : Activity() {
     }
 
     private fun playHistoryMix(title: String, windowMs: Long) {
-        val tracks = HomeMixSelector.select(
-            events = libraryStore.playHistory(),
-            nowMs = System.currentTimeMillis(),
-            windowMs = windowMs,
-            limit = 50
-        )
-        if (tracks.isEmpty()) {
+        val now = System.currentTimeMillis()
+        val events = libraryStore.playHistory()
+        val recentEvents = events.filter { it.playedAtMs in (now - windowMs).coerceAtLeast(0L)..now }
+        val seeds = HomeMixSelector.select(recentEvents, now, windowMs, limit = 50)
+        if (seeds.isEmpty()) {
             Toast.makeText(this, "Play a few tracks first to build this mix.", Toast.LENGTH_LONG).show()
             return
         }
-        startHomePlaylist(title, tracks)
+
+        val topArtists = TasteProfileComputer.compute(recentEvents, now)
+            .artists.take(4).map { it.artist }
+        val fallbackArtists = seeds.mapNotNull { it.artist?.trim()?.takeIf(String::isNotBlank) }
+            .distinct().take(4)
+        val artists = (topArtists.ifEmpty { fallbackArtists }).distinct()
+        if (artists.isEmpty()) {
+            Toast.makeText(this, "Your recent tracks need artist information to build recommendations.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        pendingAutoPlayPlaylistTitle = title
+        pendingHomePlaylistExcludedUrls = seeds.map { it.url }.toSet()
+        ensureSearchContent()
+        selectedScope = YoutubeSearchScope.MUSIC_SONGS
+        searchPanel.setSelectedScope(YoutubeSearchScope.MUSIC_SONGS)
+        searchPanel.queryInput.setText("songs similar to " + artists.joinToString(", "))
+        searchPanel.queryInput.setSelection(searchPanel.queryInput.text.length)
+        showSearch()
+        performSearch()
     }
 
     private fun startHomePlaylist(
@@ -824,8 +843,10 @@ class MainActivity : Activity() {
         homePlaylistTitle = title
         homePlaylistLastEndedSourceId = lastPlaybackSnapshot.sourceId
         homePlaylistWaitingForNext = false
+        homePlaylistNeedsInitialTrack = true
+        homePlaylistAllowUnknownDuration = title == "Blend Playlist"
 
-        val candidates = filterPlaylistCandidates(tracks)
+        val candidates = filterPlaylistCandidates(tracks, homePlaylistAllowUnknownDuration)
             .filterNot { it.url in homePlaylistExcludedUrls }
         val first = candidates.firstOrNull()
         if (first == null) {
@@ -835,6 +856,7 @@ class MainActivity : Activity() {
                 maybeLoadMoreHomePlaylist()
             } else if (homePlaylistQueue.isEmpty()) {
                 homePlaylistTitle = null
+                homePlaylistNeedsInitialTrack = false
                 updateNowPlayingQueue()
                 Toast.makeText(this, "No suitable single-track results were found.", Toast.LENGTH_LONG).show()
             }
@@ -842,6 +864,7 @@ class MainActivity : Activity() {
         }
 
         homePlaylistSeenUrls += first.url
+        homePlaylistNeedsInitialTrack = false
         candidates.drop(1).take(HOME_PLAYLIST_MAX_QUEUE).forEach { candidate ->
             if (homePlaylistSeenUrls.add(candidate.url)) homePlaylistQueue.addLast(candidate)
         }
@@ -851,7 +874,10 @@ class MainActivity : Activity() {
         maybeLoadMoreHomePlaylist()
     }
 
-    private fun filterPlaylistCandidates(tracks: List<CatalogTrack>): List<CatalogTrack> {
+    private fun filterPlaylistCandidates(
+        tracks: List<CatalogTrack>,
+        allowUnknownDuration: Boolean = false
+    ): List<CatalogTrack> {
         val rejectedTerms = listOf(
             "full album", "album playlist", "compilation", "continuous mix", "nonstop",
             "non stop", "1 hour", "2 hour", "3 hour", "30 minutes", "karaoke",
@@ -863,9 +889,14 @@ class MainActivity : Activity() {
             .filter { track ->
                 val title = track.title.trim()
                 val lower = title.lowercase()
-                val duration = track.durationSeconds ?: return@filter false
+                val duration = track.durationSeconds
+                val durationAllowed = if (duration == null) {
+                    allowUnknownDuration
+                } else {
+                    duration in 45L..720L
+                }
                 title.length >= 2 &&
-                    duration in 45L..720L &&
+                    durationAllowed &&
                     track.url.startsWith("https://") &&
                     rejectedTerms.none(lower::contains)
             }
@@ -875,7 +906,7 @@ class MainActivity : Activity() {
 
     private fun enqueueHomePlaylistTracks(tracks: List<CatalogTrack>) {
         if (homePlaylistTitle == null) return
-        filterPlaylistCandidates(tracks).forEach { track ->
+        filterPlaylistCandidates(tracks, homePlaylistAllowUnknownDuration).forEach { track ->
             if (homePlaylistQueue.size < HOME_PLAYLIST_MAX_QUEUE &&
                 track.url !in homePlaylistExcludedUrls &&
                 homePlaylistSeenUrls.add(track.url)
@@ -884,7 +915,12 @@ class MainActivity : Activity() {
             }
         }
         updateNowPlayingQueue()
-        if (homePlaylistWaitingForNext && homePlaylistQueue.isNotEmpty()) {
+        if (homePlaylistNeedsInitialTrack && homePlaylistQueue.isNotEmpty()) {
+            val first = homePlaylistQueue.pollFirst()
+            homePlaylistNeedsInitialTrack = false
+            updateNowPlayingQueue()
+            if (first != null) resolveTrack(first)
+        } else if (homePlaylistWaitingForNext && homePlaylistQueue.isNotEmpty()) {
             playNextHomePlaylistTrack()
         }
     }
@@ -927,6 +963,7 @@ class MainActivity : Activity() {
             }
             homePlaylistTitle = null
             homePlaylistWaitingForNext = false
+            homePlaylistNeedsInitialTrack = false
             updateNowPlayingQueue()
             return
         }
@@ -957,6 +994,18 @@ class MainActivity : Activity() {
         ) return
         homePlaylistLastEndedSourceId = snapshot.sourceId
         playNextHomePlaylistTrack()
+    }
+
+    private fun skipHomePlaylistNext(): Boolean {
+        if (homePlaylistTitle == null) return false
+        val next = homePlaylistQueue.pollFirst() ?: run {
+            maybeLoadMoreHomePlaylist()
+            return false
+        }
+        homePlaylistLastEndedSourceId = lastPlaybackSnapshot.sourceId
+        updateNowPlayingQueue()
+        resolveTrack(next)
+        return true
     }
 
     private fun playHistoryMix(title: String, windowMs: Long) {
@@ -2035,6 +2084,8 @@ class MainActivity : Activity() {
         homePlaylistTitle = null
         homePlaylistLastEndedSourceId = null
         homePlaylistWaitingForNext = false
+        homePlaylistNeedsInitialTrack = false
+        homePlaylistAllowUnknownDuration = false
         homePlaylistSeenUrls.clear()
         homePlaylistExcludedUrls = emptySet()
         updateNowPlayingQueue()
