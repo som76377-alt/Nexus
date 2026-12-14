@@ -1,77 +1,70 @@
-# Nexus visual system — Frutiger Aero experiment
+# Nexus visual system — Windows Aero / Aqua experiment
 
 **Status:** Reversible UI experiment on `experiment/frutiger-aero`  
 **Baseline:** `main` at `1aa49c73f1cb12e6b0d9fc2da6226fbfb211100e`  
-**Identity:** An early-web music player with clear blue glass, aqua light and optimistic desktop-media character.
+**Target period:** 2007–2011 desktop media software and Windows Vista Aero-era portals
 
-This document describes the experiment only. It does not authorize merging it into `main`. The original visual baseline remains available on `main` and is the rollback point.
+This document describes the experiment only. It does not authorize merging it into `main`. The production branch remains untouched and is the rollback point.
 
 ## Art direction
 
-The reference vocabulary is the polished desktop software of roughly 2004–2011: Windows Vista Aero glass surfaces, Windows Media Player-era media controls, rounded Windows Live-era buttons, clear blue gradients, thin light rims and a restrained upper reflection. This is an original Nexus interpretation, not a pixel copy of a proprietary app.
+The UI takes its cues from Vista Aero windows, Aqua glass surfaces, Windows Media Player-era transport controls, and the full-colour desktop icon language of KDE Oxygen. It is a Nexus interpretation, not a pixel-copy of a proprietary operating system.
 
-Principles:
-- Blue sky and water tones form the foundation; deep marine blue carries text and action meaning.
-- Panels feel like clear, cool glass: a light vertical gradient, a narrow white edge and one static reflection band at the top.
-- Primary actions use a saturated blue-to-cyan gradient; secondary controls use pale aqua glass.
-- Album artwork and track thumbnails remain the real content, never decorative overlays.
-- Use rounded edges with deliberate hierarchy. Do not turn every item into an oversized pill.
-- Avoid dark neon, random rainbow accents, excessive blur, fake lens flares and moving shimmer.
-- Keep text readable against light surfaces and retain 48dp minimum touch targets.
-- Do not use AI-generated shine, textures, photography or interface screenshots.
+- No flat design or default Material/Tailwind card styling.
+- Primary and secondary buttons use a custom four-stop vertical shader with a hard specular split at 49/50%: white highlight, pale reflection, dark blue transition, saturated aqua base.
+- Glass windows use a dark outer edge, inset white highlight, translucent layered gradients, upper reflection and a soft native elevation shadow.
+- Chat and tracklist containers are recessed dark-blue wells with inset top shadow and a bright lower edge.
+- Navigation uses a portal-style titlebar and top row of labelled tabs, not a bottom navigation dock.
+- Real full-colour Oxygen artwork replaces the fine-line navigation and transport glyphs.
+- Typography requests Tahoma through Android's system typeface resolver, with small emboss shadows for contrast.
+- Album art and video thumbnails remain actual content; they are not used as decorative texture.
 
-## Palette
+## Scenic background
 
-| Token | Hex | Role |
-|---|---|---|
-| Canvas | #DAF3FA | Cool sky-blue page foundation |
-| Surface | #F6FDFF | Clean glass-white surface |
-| Raised | #CDEDF8 | Pale aqua secondary surface |
-| Foreground | #09314E | Deep marine text |
-| Muted | #396983 | Secondary labels and metadata |
-| Action blue | #0084C3 | Primary buttons and seek progress |
-| Aqua | #35C6D8 | Supporting highlights |
-| Deep blue | #005B99 | Deepest brand / selected states |
+The canvas is a lightweight static native vector landscape: blue sky, a soft sun halo, cloud banks, aqua water/aurora ribbons, subtle water droplets, and a green horizon. It is drawn once by a native Drawable. It is not an AI-generated texture or a bundled photograph. The artwork adds colour behind the translucent panels without downloading image data or adding a decoded bitmap memory cost.
 
-The older semantic palette names remain as compatibility aliases so existing presentation code can move safely without changing behavior.
-
-## Material treatments
+## Materials
 
 | Material | Native implementation | Use |
 |---|---|---|
-| Aero canvas | Low-contrast vertical sky gradient | Main page background |
-| Glass panel | White-to-aqua vertical gradient, 1dp white rim, static top reflection | Search, room compartments, playlist/library rows |
-| Glass control | Bright aqua-white gradient and thin rim | Search field, shortcuts and secondary actions |
-| Glossy primary | Blue/cyan vertical gradient with upper white reflection | Search, create/join, play, selected navigation and room actions |
-| Content image | Existing real thumbnail or supplied artwork | Tracks and playlist art; never generated as texture |
+| Scenic canvas | Static Canvas drawing with linear/radial gradients and paths | Main Activity and Now Playing |
+| Double-bevel glass | Translucent layered gradient, dark 1dp outer edge, inset white 1dp rim, top reflection and bottom highlight | Window chrome, panels, buttons and portal controls |
+| Hard-stop glossy button | Custom LinearGradient with colour positions 0%, 49%, 50%, 100%, dark outer stroke and inner white highlight | Primary and secondary actions, selected tab |
+| Recessed well | Dark marine gradient, dark outer stroke, inset top shade and crisp white bottom edge | Search results, chat, library tracklists |
+| Content image | Existing real thumbnail or artwork | Tracks and playlists |
 
-All effects are created with Android's native `GradientDrawable` and `LayerDrawable`. No continuous animation, per-frame bitmap work or new visual dependency is added. The current experiment does not bundle a photographic wallpaper or synthetic texture; a real photograph may only be added in a later change after its exact file, licence and intended crop have been reviewed.
+The CSS `backdrop-filter: blur(12px)` rule is not directly available to a native Android View background. The implementation therefore simulates the glass through translucency, layered highlights and a scenic background; it does not claim true per-panel backdrop blur.
+
+## Icon artwork and licence
+
+The navigation and transport controls use unmodified 32×32 PNGs from the KDE Oxygen Icon Theme: Home, Search, Rooms/chat, You/profile, Settings, Music, Play, Pause, Skip Back, Skip Forward, and playlist. The copied files are under `app/src/main/res/drawable-nodpi/oxygen_*.png`.
+
+Upstream source: https://github.com/KDE/oxygen-icons  
+Upstream licence: GNU Lesser General Public License, version 3 or later. The upstream `COPYING` text is included in `OXYGEN_ICONS_LICENSE.txt`; attribution and source information are in `OXYGEN_ICONS_NOTICE.txt`. Artwork is not altered. See the upstream project for its licensing details.
 
 ## Typography
 
-Use the platform's `sans-serif`, `sans-serif-light` and `sans-serif-medium` faces to approximate the clear Segoe-style hierarchy of that desktop era without bundling Microsoft's proprietary fonts. Durations and technical codes retain a monospace face. Script-specific fallbacks remain a separate coverage concern.
+The app requests the system Tahoma face. Devices that do not provide Tahoma will resolve a platform fallback; no proprietary Segoe UI font is bundled. Small white/dark shadows provide the era-appropriate embossed edge. Technical durations retain a monospace face.
 
-## Component rules
+## Component rules and behavior boundaries
 
-- Navigation keeps its existing four destinations, touch targets, selection motion and callbacks; only its surface and ink colours change.
-- The mini-player keeps its measured outer dimensions, position, margins, artwork geometry, seek behavior and playback callbacks.
-- Search keeps the same query, paging, result identity and selection pathways.
-- Home keeps its current shortcuts, category data and click actions.
-- Library, playlist and settings rows gain glass surfaces without changing persistence or action ownership.
-- Now Playing keeps the existing vinyl/tonearm assets, sensor rules, animation lifecycle, seek behavior and Media3 callbacks.
-- Rooms keeps the same bounded viewport, chat ownership, room synchronization, message layout logic, actions and accessibility descriptions; only its visual tokens and static surfaces change.
-- The updater remains functionally untouched.
+- The titlebar buttons perform real actions: minimize Nexus, open Now Playing, and close the Activity. The Settings icon opens the existing You/settings destination.
+- The four portal tabs retain the existing Home, Search, Rooms and You navigation callbacks.
+- A desktop-style status strip occupies the former bottom-navigation row. This keeps the approved mini-player outer size, bottom-stack height and on-screen vertical position unchanged.
+- The mini-player retains its 84dp outer height, width calculation, margins, artwork geometry, seek behavior and playback callbacks.
+- Search retains its existing query, paging, result identity and selection pathways.
+- Home retains its existing shortcuts, category data and click actions.
+- Library, playlist and settings rows keep their existing persistence and action ownership.
+- Now Playing keeps its vinyl/tonearm assets, sensor rules, animation lifecycle, seek behavior and Media3 callbacks; only the transport artwork and surfaces change.
+- Rooms keeps the same bounded viewport, chat ownership, room synchronization, message layout logic, actions and accessibility descriptions. Only its static visual treatment changes.
+- The updater retains its existing update and installation flow.
 
 ## Boundaries and rollback
 
-The experiment changes presentation-only files and this design note. It must not change `SPEC.md`, playback services, stream resolution, catalog/network logic, RoomController state, Supabase schemas, update installation, signing or release workflows.
+The experiment is limited to UI presentation, visual assets, design notes and the work log. It must not change `SPEC.md`, playback services, stream resolution, catalog/network logic, RoomController state, Supabase schemas, update installation, signing or release workflows.
 
-To return to the exact current app, use `main` at the baseline SHA above. The experiment is isolated on its own branch and is not merged automatically.
-
-## Asset and licence rules
-
-Do not commit an unlicensed asset or a generated imitation of glass, bubbles, grass, water or a proprietary UI. Any future photographic asset must include its original source, author, licence and attribution requirements in the repository. Keep photo backgrounds rare and away from dense text; do not ship a large master decoded at screen size.
+To return to the exact production app, use `main` at the baseline SHA above. The experiment is isolated on its own branch and is not merged automatically.
 
 ## Verification
 
-Run Android lint, JVM unit tests and debug APK assembly on the exact experiment head. A green CI build verifies compilation and tests, not the visual result on a physical phone. Real-device inspection of layout, brightness, touch, data usage and playback remains a separate check.
+Run Android lint, JVM unit tests, debug APK assembly and the separate Web Room Test against the exact experiment head. CI verifies build and test tasks, not the visual result on a physical phone. Device inspection of layout, brightness, touch, playback and data use remains separate.
