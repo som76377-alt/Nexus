@@ -447,7 +447,7 @@ object NexusUi {
             addView(artwork, FrameLayout.LayoutParams(-1, -1))
         }
 
-        val title = text(context, "Nothing playing", 14f, ink, bold = true, maxLines = 1).apply {
+        val title = text(context, "Nothing playing", 14f, white, bold = true, maxLines = 1).apply {
             includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
         }

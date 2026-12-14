@@ -43,9 +43,20 @@ object NexusDesignSystem {
         val plum = Color.rgb(128, 101, 167)
         val petrol = Color.rgb(31, 135, 151)
         val saffron = Color.rgb(224, 178, 62)
-        val nightBackground get() = canvas
-        val nightSurface get() = surface
-        val nightRaised get() = raised
+
+        // Compatibility with the original semantic token API used across older UI components.
+        val nightBackground: Int get() = canvas
+        val nightSurface: Int get() = surface
+        val nightElevated: Int get() = raised
+        val nightText: Int get() = foreground
+        val nightMuted: Int get() = muted
+        val nightGreen: Int get() = metal
+        val nightCopper: Int get() = metal
+        val nightPlum: Int get() = muted
+        val nightGold: Int get() = metal
+        val background: Int get() = canvas
+        val accent: Int get() = metal
+        val accentForeground: Int get() = metalForeground
     }
 
     /**
@@ -153,5 +164,8 @@ object NexusDesignSystem {
         const val media = 8
         const val control = 12
         const val large = 22
+        const val artworkCorner = media
+        const val controlCorner = control
+        const val panelCorner = large
     }
 }
