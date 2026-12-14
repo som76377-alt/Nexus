@@ -633,6 +633,16 @@ class MainActivity : Activity() {
                 isClickable = true
                 setOnClickListener { action() }
             }
+        bar.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.oxygen_configure)
+            imageTintList = null
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = NexusDesignSystem.Materials.button(this@MainActivity, primary = false, radiusDp = 8)
+            elevation = dp(2).toFloat()
+            contentDescription = "Open settings"
+            setOnClickListener { showYou() }
+        }, LinearLayout.LayoutParams(dp(38), dp(36)).apply { marginEnd = dp(3) })
         bar.addView(windowControl("−", "Minimize Nexus", { moveTaskToBack(true) }),
             LinearLayout.LayoutParams(dp(35), dp(34)).apply { marginStart = dp(3) })
         bar.addView(windowControl("□", "Open Now Playing window", {
