@@ -35,6 +35,7 @@ import androidx.media3.common.Player
 import coil3.load
 import com.nexus.music.catalog.CatalogTrack
 import com.nexus.music.blend.TasteProfileComputer
+import com.nexus.music.blend.TasteMixQueryBuilder
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
 import com.nexus.music.ui.NexusUi
@@ -802,12 +803,13 @@ class MainActivity : Activity() {
             return
         }
 
-        val topArtists = TasteProfileComputer.compute(recentEvents, now)
-            .artists.take(4).map { it.artist }
         val fallbackArtists = seeds.mapNotNull { it.artist?.trim()?.takeIf(String::isNotBlank) }
             .distinct().take(4)
-        val artists = (topArtists.ifEmpty { fallbackArtists }).distinct()
-        if (artists.isEmpty()) {
+        val query = TasteMixQueryBuilder.build(
+            profile = TasteProfileComputer.compute(recentEvents, now),
+            fallbackArtists = fallbackArtists
+        )
+        if (query == null) {
             Toast.makeText(this, "Your recent tracks need artist information to build recommendations.", Toast.LENGTH_LONG).show()
             return
         }
