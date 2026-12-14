@@ -67,12 +67,21 @@ class LibraryView(
                 setPadding(dp(22), dp(24), dp(22), dp(24))
             }, LayoutParams(-1, -2))
         } else {
+            val trackWell = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = NexusDesignSystem.Materials.recessed(context, 16)
+                elevation = dp(2).toFloat()
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+            }
             tracks.forEach { item ->
-                addView(trackRow(item, onRemove), LayoutParams(-1, -2).apply {
-                    topMargin = dp(4)
-                    bottomMargin = dp(4)
+                trackWell.addView(trackRow(item, onRemove), LayoutParams(-1, -2).apply {
+                    topMargin = dp(3)
+                    bottomMargin = dp(3)
                 })
             }
+            addView(trackWell, LayoutParams(-1, -2).apply {
+                setMargins(dp(8), dp(4), dp(8), dp(8))
+            })
         }
     }
 
