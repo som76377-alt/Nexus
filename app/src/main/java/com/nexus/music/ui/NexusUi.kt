@@ -589,10 +589,10 @@ object NexusUi {
     fun setPlaying(context: Context, button: ImageButton, playing: Boolean) {
         button.contentDescription = if (playing) "Pause" else "Play"
         button.setImageResource(
-            if (playing) R.drawable.ic_mini_pause_24 else R.drawable.ic_mini_play_arrow_24
+            if (playing) R.drawable.oxygen_media_playback_pause else R.drawable.oxygen_media_playback_start
         )
-        // Match the notification reference: a plain white transport glyph, not a white disc.
-        button.imageTintList = ColorStateList.valueOf(Colors.foreground)
+        // Keep the original full-colour desktop-era Oxygen artwork.
+        button.imageTintList = null
         button.setPadding(0, 0, 0, 0)
     }
 
