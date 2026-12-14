@@ -95,6 +95,7 @@ object NexusUi {
         textSize = sizeSp
         setTextColor(color)
         typeface = if (bold) NexusDesignSystem.Type.interfaceText(context).let { Typeface.create(it, Typeface.BOLD) } else NexusDesignSystem.Type.interfaceText(context)
+        setShadowLayer(dp(context, 1).toFloat(), 0f, dp(context, 1).toFloat(), if (color == Color.WHITE) Color.argb(160, 0, 38, 76) else Color.argb(110, 255, 255, 255))
         this.maxLines = maxLines
         ellipsize = TextUtils.TruncateAt.END
     }
@@ -113,6 +114,7 @@ object NexusUi {
         minimumHeight = dp(context, Spacing.controlHeight)
         setPadding(dp(context, 12), 0, dp(context, 12), 0)
         setTextColor(if (primary) Colors.accentForeground else Colors.foreground)
+        setShadowLayer(dp(context, 1).toFloat(), 0f, dp(context, 1).toFloat(), if (primary) Color.argb(165, 0, 42, 76) else Color.argb(115, 255, 255, 255))
         typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
         background = NexusDesignSystem.Materials.button(context, primary, NexusDesignSystem.Shape.control)
     }
