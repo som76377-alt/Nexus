@@ -359,7 +359,8 @@ class MainActivity : Activity() {
 
         updatePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(surface, NexusDesignSystem.Shape.large)
+            background = NexusDesignSystem.Materials.panel(this@MainActivity, NexusDesignSystem.Shape.large)
+            elevation = dp(3).toFloat()
             setPadding(dp(12), dp(10), dp(12), dp(10))
             visibility = View.GONE
         }
@@ -377,7 +378,8 @@ class MainActivity : Activity() {
             minimumWidth = 0
             setTextColor(primaryText)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(surfaceRaised, NexusDesignSystem.Shape.control)
+            background = NexusDesignSystem.Materials.button(this@MainActivity, primary = false, radiusDp = NexusDesignSystem.Shape.control)
+            elevation = dp(2).toFloat()
             setPadding(dp(12), 0, dp(12), 0)
             visibility = View.GONE
             setOnClickListener {
