@@ -37,6 +37,9 @@ class SearchPanel(
 
     val resultsContainer = LinearLayout(context).apply {
         orientation = VERTICAL
+        background = NexusDesignSystem.Materials.recessed(context, 16)
+        setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 6), NexusUi.dp(context, 5), NexusUi.dp(context, 6))
+        elevation = NexusUi.dp(context, 1).toFloat()
     }
 
 
