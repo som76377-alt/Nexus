@@ -1795,32 +1795,38 @@ class MainActivity : Activity() {
         val longForm = bucket.id in setOf("study", "ambient", "nature") ||
             (bucket.id.startsWith("explore-") && (bucket.query.contains("long mix", ignoreCase = true) ||
                 bucket.query.contains("long duration", ignoreCase = true)))
-        // Category queries already constrain the search. Do not require a second "official"
-        // marker here: that discarded ordinary catalogue results and left only Nature ambience.
-        // Keep real single-track results, including lyrics, covers and remixes.
+        // Presets are song queues, not album/playlist/compilation search results.
+        // Keep this filter conservative enough to retain ordinary live performances,
+        // covers and remixes while rejecting obvious multi-track uploads.
         val multiTrackTerms = listOf(
-            "full album",
-            "full albums",
-            "album playlist",
-            "playlist",
-            "compilation",
-            "continuous mix",
-            "karaoke"
+            "full album", "full albums", "album playlist", "playlist",
+            "compilation", "continuous mix", "non stop", "nonstop mix",
+            "1 hour", "2 hour", "3 hour", "30 minutes", "karaoke",
+            "top hits", "best of", "mega mix", "mashup mix", "dj mix",
+            "slowed reverb mix", "lofi mix", "mix songs"
         )
-        return tracks.filter { track ->
-            val title = track.title.trim()
-            val normalizedTitle = title.lowercase()
-            val duration = track.durationSeconds ?: return@filter false
-            val durationOk = if (longForm) {
-                duration >= 8L * 60L
-            } else {
-                duration in 45L..900L
+        val nonMusicTerms = listOf(
+            "reaction", "review", "tutorial", "how to", "interview",
+            "podcast", "lyrics video", "fan made", "visualizer compilation"
+        )
+        return tracks.asSequence()
+            .filter { track ->
+                val title = track.title.trim()
+                val normalizedTitle = title.lowercase()
+                val duration = track.durationSeconds ?: return@filter false
+                val durationOk = if (longForm) {
+                    duration >= 8L * 60L
+                } else {
+                    duration in 45L..720L
+                }
+                title.length >= 2 &&
+                    durationOk &&
+                    multiTrackTerms.none(normalizedTitle::contains) &&
+                    nonMusicTerms.none(normalizedTitle::contains) &&
+                    track.url.startsWith("https://")
             }
-            title.length >= 2 &&
-                durationOk &&
-                multiTrackTerms.none(normalizedTitle::contains) &&
-                track.url.startsWith("https://")
-        }
+            .distinctBy { it.url }
+            .toList()
     }
 
     private fun rememberDisplayedRecommendations(tracks: List<CatalogTrack>) {
