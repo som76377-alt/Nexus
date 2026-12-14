@@ -1010,44 +1010,6 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun playHistoryMix(title: String, windowMs: Long) {
-        val now = System.currentTimeMillis()
-        val events = libraryStore.playHistory()
-        val start = (now - windowMs).coerceAtLeast(0L)
-        val recentEvents = events.filter { it.playedAtMs in start..now }
-        val seeds = HomeMixSelector.select(
-            events = recentEvents,
-            nowMs = now,
-            windowMs = windowMs,
-            limit = 50
-        )
-        if (seeds.isEmpty()) {
-            Toast.makeText(this, "Play a few tracks first to build this mix.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val artistAnchors = TasteProfileComputer.compute(recentEvents, now)
-            .artists.take(4).map { it.artist }
-        val fallbackAnchors = seeds.mapNotNull { it.artist?.trim()?.takeIf(String::isNotBlank) }
-            .distinct().take(4)
-        val anchors = (artistAnchors.ifEmpty { fallbackAnchors }).distinct()
-        if (anchors.isEmpty()) {
-            Toast.makeText(this, "Your recent tracks need artist information to build recommendations.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val query = "songs similar to " + anchors.joinToString(", ")
-        pendingAutoPlayPlaylistTitle = title
-        pendingHomePlaylistExcludedUrls = seeds.map { it.url }.toSet()
-        ensureSearchContent()
-        selectedScope = YoutubeSearchScope.MUSIC_SONGS
-        searchPanel.setSelectedScope(YoutubeSearchScope.MUSIC_SONGS)
-        searchPanel.queryInput.setText(query)
-        searchPanel.queryInput.setSelection(searchPanel.queryInput.text.length)
-        showSearch()
-        performSearch()
-    }
-
     private fun showBlend() {
         activityScope.launch {
             val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
