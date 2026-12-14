@@ -27,7 +27,7 @@ data class HomeDiscoveryGroup(
     val id: String = title
 )
 
-/** Focused Home: library shortcuts, history-based mixes, and deliberate music presets. */
+/** Focused Home: library shortcuts, colorful genre presets, and listening-based mixes. */
 class HomeDiscoveryView(
     context: Context,
     private val onHistory: () -> Unit,
@@ -79,6 +79,28 @@ class HomeDiscoveryView(
         shortcuts.addView(shortcut("Playlists", "Your collections", onPlaylists), LayoutParams(0, dp(62), 1f))
         addView(shortcuts, LayoutParams(-1, -2))
 
+        addSectionHeading("CHOOSE A SOUND", "Tap a preset to start a related mix")
+        categories.chunked(2).forEach { pair ->
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            pair.forEachIndexed { index, category ->
+                row.addView(
+                    presetCard(category),
+                    LayoutParams(0, dp(104), 1f).apply {
+                        if (index == 0) marginEnd = dp(9)
+                    }
+                )
+            }
+            if (pair.size == 1) {
+                row.addView(TextView(context), LayoutParams(0, dp(104), 1f))
+            }
+            addView(row, LayoutParams(-1, dp(104)).apply {
+                bottomMargin = dp(9)
+            })
+        }
+
         addSectionHeading("YOUR MIXES", "Built from what you have been playing")
         val mixScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -111,7 +133,7 @@ class HomeDiscoveryView(
             mixCard(
                 title = "Blend Playlist",
                 kicker = "TWO LISTENING TASTES",
-                subtitle = "Partner taste sync is not ready yet",
+                subtitle = "Songs played together in your room",
                 start = Color.rgb(83, 59, 124),
                 end = Color.rgb(137, 89, 165),
                 action = onBlend
@@ -120,28 +142,6 @@ class HomeDiscoveryView(
         )
         mixScroll.addView(mixRow)
         addView(mixScroll, LayoutParams(-1, dp(134)))
-
-        addSectionHeading("CHOOSE A SOUND", "Tap a preset to start a related mix")
-        categories.chunked(2).forEach { pair ->
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            pair.forEachIndexed { index, category ->
-                row.addView(
-                    presetCard(category),
-                    LayoutParams(0, dp(104), 1f).apply {
-                        if (index == 0) marginEnd = dp(9)
-                    }
-                )
-            }
-            if (pair.size == 1) {
-                row.addView(TextView(context), LayoutParams(0, dp(104), 1f))
-            }
-            addView(row, LayoutParams(-1, dp(104)).apply {
-                bottomMargin = dp(9)
-            })
-        }
 
         updateMixCounts(dailyCount, weeklyCount)
     }
