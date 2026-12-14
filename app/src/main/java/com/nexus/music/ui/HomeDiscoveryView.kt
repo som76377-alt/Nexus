@@ -45,6 +45,8 @@ class HomeDiscoveryView(
     private val boldTypeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
     private val dailySubtitle = TextView(context)
     private val weeklySubtitle = TextView(context)
+    private var dailyCard: View? = null
+    private var weeklyCard: View? = null
 
     init {
         orientation = VERTICAL
@@ -85,8 +87,7 @@ class HomeDiscoveryView(
             setPadding(0, 0, dp(6), 0)
         }
         val mixRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        mixRow.addView(
-            mixCard(
+        dailyCard = mixCard(
                 title = "Daily Mood Playlist",
                 kicker = "LAST 24 HOURS",
                 subtitle = countText("day", dailyCount),
@@ -94,11 +95,9 @@ class HomeDiscoveryView(
                 end = Color.rgb(205, 91, 104),
                 subtitleView = dailySubtitle,
                 action = onDailyMix
-            ),
-            LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) }
-        )
-        mixRow.addView(
-            mixCard(
+            )
+        mixRow.addView(dailyCard, LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) })
+        weeklyCard = mixCard(
                 title = "Weekly Playlist",
                 kicker = "LAST 7 DAYS",
                 subtitle = countText("week", weeklyCount),
@@ -106,9 +105,8 @@ class HomeDiscoveryView(
                 end = Color.rgb(63, 151, 148),
                 subtitleView = weeklySubtitle,
                 action = onWeeklyMix
-            ),
-            LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) }
-        )
+            )
+        mixRow.addView(weeklyCard, LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) })
         mixRow.addView(
             mixCard(
                 title = "Blend Playlist",
@@ -151,6 +149,8 @@ class HomeDiscoveryView(
     fun updateMixCounts(dailyCount: Int, weeklyCount: Int) {
         dailySubtitle.text = countText("day", dailyCount)
         weeklySubtitle.text = countText("week", weeklyCount)
+        dailyCard?.visibility = if (dailyCount > 0) View.VISIBLE else View.GONE
+        weeklyCard?.visibility = if (weeklyCount > 0) View.VISIBLE else View.GONE
     }
 
     private fun countText(period: String, count: Int): String =
