@@ -4,15 +4,13 @@ import android.graphics.Color
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.graphics.drawable.GradientDrawable
+import com.nexus.music.R
 import com.nexus.music.catalog.YoutubeSearchScope
 
 /**
- * Home search controls and their presentation containers.
- *
- * Search execution and result rendering remain owned by MainActivity; this view only reports
- * search and scope intents and exposes the status/results slots for the Activity to populate.
+ * Search controls and result slots. Query execution, scope and paging remain Activity-owned.
  */
 class SearchPanel(
     context: android.content.Context,
@@ -22,15 +20,12 @@ class SearchPanel(
 ) : LinearLayout(context) {
     val queryInput: EditText
     val statusText = NexusUi.text(
-        context,
-        "",
-        13f,
-        NexusUi.Colors.muted
+        context, "", 12f, NexusUi.Colors.muted
     ).apply {
         visibility = GONE
-        minHeight = NexusUi.dp(context, 48)
+        minHeight = NexusUi.dp(context, 40)
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, NexusUi.dp(context, 8), 0, NexusUi.dp(context, 8))
+        setPadding(NexusUi.dp(context, 5), NexusUi.dp(context, 5), 0, NexusUi.dp(context, 5))
         isFocusable = true
         setOnClickListener { onSearchRequested() }
     }
@@ -39,21 +34,16 @@ class SearchPanel(
         orientation = VERTICAL
     }
 
-
     init {
         orientation = VERTICAL
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(6, 7, 8))
-            cornerRadius = NexusUi.dp(context, 28).toFloat()
-            setStroke(NexusUi.dp(context, 1), Color.argb(150, 218, 222, 226))
-        }
-        setPadding(NexusUi.dp(context, 13), NexusUi.dp(context, 13), NexusUi.dp(context, 13), NexusUi.dp(context, 12))
+        background = NexusDesignSystem.Materials.panel(context)
+        setPadding(NexusUi.dp(context, 8), NexusUi.dp(context, 8), NexusUi.dp(context, 8), NexusUi.dp(context, 8))
 
         val searchRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = NexusUi.rounded(context, NexusUi.Colors.surface, 16)
-            setPadding(NexusUi.dp(context, 14), 0, NexusUi.dp(context, 6), 0)
+            background = NexusDesignSystem.Materials.recessed(context, NexusDesignSystem.Palette.document)
+            setPadding(NexusUi.dp(context, 7), 0, NexusUi.dp(context, 5), 0)
         }
 
         queryInput = EditText(context).apply {
@@ -63,38 +53,46 @@ class SearchPanel(
             textSize = 15f
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setBackgroundColor(Color.TRANSPARENT)
-            setPadding(0, NexusUi.dp(context, 15), 0, NexusUi.dp(context, 15))
+            background = null
+            minHeight = NexusUi.dp(context, 44)
+            setPadding(NexusUi.dp(context, 6), 0, NexusUi.dp(context, 4), 0)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                     onSearchRequested()
                     true
-                } else {
-                    false
-                }
+                } else false
             }
         }
+        searchRow.addView(queryInput, LayoutParams(0, NexusUi.dp(context, 46), 1f))
 
-        searchRow.addView(queryInput, LayoutParams(0, NexusUi.dp(context, 54), 1f))
-        val searchButton = NexusUi.text(context, "Search", 13f, NexusUi.Colors.accentForeground, true).apply {
+        val searchButton = LinearLayout(context).apply {
+            orientation = HORIZONTAL
             gravity = Gravity.CENTER
-            minWidth = NexusUi.dp(context, 72)
-            minHeight = NexusUi.dp(context, 44)
+            minimumWidth = NexusUi.dp(context, 82)
+            minimumHeight = NexusUi.dp(context, 42)
+            setPadding(NexusUi.dp(context, 7), 0, NexusUi.dp(context, 7), 0)
+            background = NexusDesignSystem.Materials.button(context, primary = true)
             isClickable = true
             isFocusable = true
-            background = NexusUi.rounded(context, NexusUi.Colors.accent, 24)
-            setPadding(NexusUi.dp(context, 12), 0, NexusUi.dp(context, 12), 0)
+            contentDescription = "Search"
             setOnClickListener { onSearchRequested() }
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_nexus_search)
+                imageTintList = android.content.res.ColorStateList.valueOf(NexusUi.Colors.foreground)
+            }, LayoutParams(NexusUi.dp(context, 18), NexusUi.dp(context, 18)))
+            addView(NexusUi.text(context, "Search", 12f, NexusUi.Colors.foreground, true).apply {
+                setPadding(NexusUi.dp(context, 4), 0, 0, 0)
+            })
         }
-        searchRow.addView(searchButton, LayoutParams(-2, NexusUi.dp(context, 44)))
+        searchRow.addView(searchButton, LayoutParams(-2, NexusUi.dp(context, 42)))
         addView(searchRow, LayoutParams(-1, -2).apply {
-            bottomMargin = NexusUi.dp(context, 8)
+            bottomMargin = NexusUi.dp(context, 5)
         })
         addView(statusText, LayoutParams(-1, -2))
         addView(resultsContainer, LayoutParams(-1, -2))
     }
 
     fun setSelectedScope(scope: YoutubeSearchScope) {
-        // Search remains in the global All scope.
+        // Nexus search uses the global All scope.
     }
 }
