@@ -2,17 +2,18 @@ package com.nexus.music.ui
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import coil3.load
+import com.nexus.music.R
 import com.nexus.music.catalog.CatalogTrack
 import com.nexus.music.CatalogFormatting
 
-/** Flat list presentation shared by Saved, History, Watch later and individual playlists. */
+/** Track-list presentation shared by History, Watch Later and individual playlists. */
 class LibraryView(
     context: Context,
     title: String,
@@ -27,79 +28,88 @@ class LibraryView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(NexusDesignSystem.Palette.canvas)
+        background = NexusDesignSystem.Materials.document(context)
+        setPadding(dp(8), dp(8), dp(8), dp(12))
 
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(18), dp(22), dp(12))
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        val back = TextView(context).apply {
-            text = "‹"
-            textSize = 30f
-            setTextColor(ink)
-            gravity = Gravity.CENTER
-            contentDescription = "Back to Home"
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onBack() }
-        }
-        header.addView(back, LayoutParams(dp(48), dp(48)))
+        header.addView(iconButton(R.drawable.ic_nexus_back, "Back to Home", onBack),
+            LayoutParams(dp(42), dp(42)))
         header.addView(TextView(context).apply {
             text = title
-            textSize = 28f
+            textSize = 19f
             setTextColor(ink)
-            typeface = NexusDesignSystem.Type.display(context)
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+            setPadding(dp(7), 0, 0, 0)
         }, LayoutParams(0, -2, 1f))
-        addView(header)
+        addView(header, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
         if (tracks.isEmpty()) {
-            addView(TextView(context).apply {
-                text = when (title) {
-                    "History" -> "Tracks you play will appear here."
-                    "Watch later" -> "Nothing saved to Watch later yet."
-                    else -> "This list is empty."
+            addView(NexusDesignSystem.Materials.recessed(context, NexusDesignSystem.Palette.document).let { surface ->
+                TextView(context).apply {
+                    text = when (title) {
+                        "History" -> "Tracks you play will appear here."
+                        "Watch Later" -> "Nothing saved to Watch Later yet."
+                        else -> "This list is empty."
+                    }
+                    textSize = 13f
+                    setTextColor(muted)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(12), dp(10), dp(12))
+                    background = surface
                 }
-                textSize = 14f
-                setTextColor(muted)
-                setPadding(dp(22), dp(24), dp(22), dp(24))
             }, LayoutParams(-1, -2))
         } else {
-            tracks.forEach { item ->
-                addView(trackRow(item, onRemove), LayoutParams(-1, -2))
+            tracks.forEachIndexed { index, item ->
+                addView(trackRow(item, onRemove), LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(if (index == tracks.lastIndex) 0 else 4)
+                })
             }
         }
     }
+
+    private fun iconButton(resource: Int, description: String, action: () -> Unit) =
+        ImageButton(context).apply {
+            setImageResource(resource)
+            imageTintList = android.content.res.ColorStateList.valueOf(ink)
+            contentDescription = description
+            background = NexusDesignSystem.Materials.button(context)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setOnClickListener { action() }
+        }
 
     private fun trackRow(track: CatalogTrack, remove: ((CatalogTrack) -> Unit)?): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(8), dp(16), dp(8))
+            setPadding(dp(7), dp(6), dp(5), dp(6))
+            background = NexusDesignSystem.Materials.panel(context)
             isClickable = true
             isFocusable = true
             setOnClickListener { onPlay(track) }
-            contentDescription = "Play " + track.title
+            contentDescription = "Play ${track.title}"
         }
         val art = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = GradientDrawable().apply {
-                setColor(NexusDesignSystem.Palette.raised)
-                cornerRadius = dp(NexusDesignSystem.Shape.media).toFloat()
-            }
+            background = NexusDesignSystem.Materials.recessed(context, NexusDesignSystem.Palette.surface)
             clipToOutline = true
-            contentDescription = "Artwork for " + track.title
+            contentDescription = "Artwork for ${track.title}"
         }
         track.thumbnailUrl?.let { art.load(it) }
-        row.addView(art, LayoutParams(dp(58), dp(58)))
+        row.addView(art, LayoutParams(dp(52), dp(52)))
 
         val labels = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(12), 0, dp(8), 0)
+            setPadding(dp(9), 0, dp(5), 0)
         }
         labels.addView(TextView(context).apply {
             text = track.title.ifBlank { "Untitled" }
-            textSize = 14f
+            textSize = 13.5f
             setTextColor(ink)
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
             maxLines = 2
@@ -109,36 +119,21 @@ class LibraryView(
                 append(track.artist ?: "Unknown artist")
                 track.durationSeconds?.let { append(" · ").append(CatalogFormatting.duration(it)) }
             }
-            textSize = 12f
+            textSize = 11.5f
             setTextColor(muted)
             maxLines = 1
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(3), 0, 0)
         })
         row.addView(labels, LayoutParams(0, -2, 1f))
 
         if (remove != null) {
-            row.addView(TextView(context).apply {
-                text = "×"
-                textSize = 22f
-                setTextColor(muted)
-                gravity = Gravity.CENTER
-                minWidth = dp(48)
-                minHeight = dp(48)
-                contentDescription = "Remove " + track.title
-                setOnClickListener { remove(track) }
-            }, LayoutParams(dp(48), dp(48)))
+            row.addView(iconButton(R.drawable.ic_nexus_close, "Remove ${track.title}") { remove(track) },
+                LayoutParams(dp(40), dp(44)))
         }
         if (onMore != null) {
-            row.addView(TextView(context).apply {
-                text = "⋮"
-                textSize = 20f
-                setTextColor(muted)
-                gravity = Gravity.CENTER
-                minWidth = dp(48)
-                minHeight = dp(48)
-                contentDescription = "More actions for " + track.title
-                setOnClickListener { onMore.invoke(this, track) }
-            }, LayoutParams(dp(48), dp(48)))
+            row.addView(iconButton(R.drawable.ic_nexus_more, "More actions for ${track.title}") {
+                onMore.invoke(this, track)
+            }, LayoutParams(dp(40), dp(44)))
         }
         return row
     }
