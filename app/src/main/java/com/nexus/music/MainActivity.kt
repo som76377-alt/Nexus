@@ -417,9 +417,23 @@ class MainActivity : Activity() {
         updatePanel.addView(updateProgressContainer)
         base.addView(
             buildClassicTitleBar(),
-            LinearLayout.LayoutParams(-1, dp(42)).apply {
-                setMargins(dp(7), dp(6), dp(7), dp(4))
+            LinearLayout.LayoutParams(-1, dp(34)).apply {
+                setMargins(dp(7), dp(4), dp(7), dp(3))
             }
+        )
+        bottomNavigationHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = null
+            setPadding(dp(7), 0, dp(7), dp(2))
+        }
+        bottomNavigation = buildBottomNavigation()
+        bottomNavigationHost.addView(
+            bottomNavigation,
+            LinearLayout.LayoutParams(-1, dp(44))
+        )
+        base.addView(
+            bottomNavigationHost,
+            LinearLayout.LayoutParams(-1, dp(46))
         )
         scroll.setBackgroundColor(NexusDesignSystem.Palette.canvas)
         scroll.addView(content)
@@ -435,18 +449,6 @@ class MainActivity : Activity() {
         }
         base.addView(roomViewport, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
-        bottomNavigationHost = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            clipChildren = false
-            clipToPadding = false
-            background = null
-        }
-        bottomNavigation = buildBottomNavigation()
-        bottomNavigationHost.addView(
-            bottomNavigation,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
-        )
         bottomControlsHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -461,10 +463,6 @@ class MainActivity : Activity() {
             bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         }
         bottomControlsHost.addView(miniPlayerContainer)
-        bottomControlsHost.addView(
-            bottomNavigationHost,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
-        )
         bottomControlsHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateMainScrollBottomPadding()
         }
@@ -527,6 +525,10 @@ class MainActivity : Activity() {
      * Size both floating controls from the same safe window width.
      * Their vertical relationship is owned by bottomControlsHost, not separate bottom offsets.
      */
+    /**
+     * Size the bottom player from the safe window width. Navigation now lives
+     * in the top command toolbar, so it spans the available application width.
+     */
     private fun updateAdaptiveNavigationBounds(
         safeLeft: Int = navigationLeftInsetPx,
         safeRight: Int = navigationRightInsetPx
@@ -551,21 +553,25 @@ class MainActivity : Activity() {
         playerParams.bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         miniPlayerContainer.layoutParams = playerParams
 
+        bottomNavigationHost.setPadding(
+            dp(7) + safeLeft,
+            0,
+            dp(7) + safeRight,
+            dp(2)
+        )
         val navigationHostParams = bottomNavigationHost.layoutParams as? LinearLayout.LayoutParams
             ?: return
         navigationHostParams.width = -1
-        navigationHostParams.height = dp(NexusUi.Spacing.navigationHeight)
-        navigationHostParams.gravity = Gravity.CENTER_HORIZONTAL
+        navigationHostParams.height = dp(46)
         bottomNavigationHost.layoutParams = navigationHostParams
 
-        val dockParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
+        val navigationParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
             ?: return
-        dockParams.width = dockWidth
-        dockParams.height = dp(NexusUi.Spacing.navigationHeight)
-        dockParams.gravity = Gravity.CENTER
-        dockParams.leftMargin = 0
-        dockParams.rightMargin = 0
-        bottomNavigation.layoutParams = dockParams
+        navigationParams.width = -1
+        navigationParams.height = dp(44)
+        navigationParams.leftMargin = 0
+        navigationParams.rightMargin = 0
+        bottomNavigation.layoutParams = navigationParams
         updateMainScrollBottomPadding()
     }
 
@@ -601,29 +607,22 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Compact title chrome; actions lead to real app destinations. */
-    private fun buildClassicTitleBar(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    /** Document-style title strip: app icon, centered product title and settings command. */
+    private fun buildClassicTitleBar(): FrameLayout = FrameLayout(this).apply {
         background = NexusDesignSystem.Materials.panel(this@MainActivity)
-        setPadding(dp(7), dp(2), dp(4), dp(2))
-        addView(TextView(this@MainActivity).apply {
-            text = "Nexus"
-            textSize = 18f
-            setTextColor(primaryText)
-            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(this@MainActivity), Typeface.BOLD)
+        val title = text("Nexus Music", 16f, primaryText, bold = true).apply {
+            gravity = Gravity.CENTER
             includeFontPadding = false
-        }, LinearLayout.LayoutParams(-2, -2))
-        addView(TextView(this@MainActivity).apply {
-            text = "Music"
-            textSize = 11f
-            setTextColor(secondaryText)
-            setPadding(dp(7), dp(2), 0, 0)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(classicTitleButton(R.drawable.ic_nexus_search, "Open Search", ::showSearch),
-            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(3) })
-        addView(classicTitleButton(R.drawable.ic_nexus_settings, "Open Settings", ::showYou),
-            LinearLayout.LayoutParams(dp(36), dp(36)))
+        }
+        addView(title, FrameLayout.LayoutParams(-1, -1))
+        addView(classicTitleButton(R.drawable.ic_nexus_home, "Home", ::showHome),
+            FrameLayout.LayoutParams(dp(30), dp(28), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = dp(3)
+            })
+        addView(classicTitleButton(R.drawable.ic_nexus_settings, "Settings", ::showYou),
+            FrameLayout.LayoutParams(dp(30), dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = dp(3)
+            })
     }
 
     private fun classicTitleButton(resource: Int, description: String, action: () -> Unit): ImageButton =
@@ -633,7 +632,7 @@ class MainActivity : Activity() {
             contentDescription = description
             background = NexusDesignSystem.Materials.button(this@MainActivity)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(5), dp(5), dp(5), dp(5))
             setOnClickListener { action() }
         }
 
