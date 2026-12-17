@@ -21,8 +21,8 @@ The visual language is built from:
 
 Use a shared palette instead of screen-specific guesses:
 - App chrome: classic neutral grey (approx. #C6C6C6).
-- Raised face: #E5E5E5; pressed/recessed face: #AFAFAF.
-- Highlight edge: #FFFFFF; mid edge: #777777; deep edge: #333333.
+- Main panel face: #E0E0E0; raised control face: #D4D4D4; pressed face: #B8B8B8.
+- Highlight edge: #FFFFFF; mid edge: #707070; deep edge: #303030.
 - Document surface: warm pale ivory (approx. #FFFCCB), with near-black text.
 - Selection/focus: restrained classic blue; use only for selected items, keyboard focus, and active progress.
 - Secondary surfaces: neutral light grey, not unrelated gradients or saturated accent cards.
@@ -31,16 +31,16 @@ Bevels must be deterministic: a dark outer edge, a light top/left highlight, and
 
 ## Typography and text
 
-- Use one real, legible UI sans-serif family throughout, with a restrained bold face for titles and toolbar labels.
+- Use the platform sans-serif family throughout, with a restrained bold face for titles and toolbar labels. Do not ship a font that imitates a proprietary OS face.
 - Use a monospaced face only for technical values such as elapsed time, duration, room codes, and status data.
-- Establish a documented type scale and line-height; do not assign ad-hoc sizes screen by screen.
+- Shared type scale: 10sp technical micro-labels, 11sp captions, 12sp supporting text, 14sp body and control labels, 15sp section headings, 18sp screen titles, and 20sp primary page headings.
 - Keep actual product terminology and concise labels. Do not invent pseudo-English, nonsense strings, decorative letter spacing, or placeholder copy.
 - Do not bundle proprietary system fonts. Prefer an existing platform face or a properly licensed open font already in the repository.
 
 ## Icons and artwork
 
 - UI action icons must come from one consistent, properly licensed icon family.
-- Prefer original SVG/vector sources or native vector drawables so they remain sharp at every density. Do not enlarge the existing 32×32 Oxygen PNGs and call them high-resolution.
+- Prefer original SVG/vector sources or native vector drawables so they remain sharp at every density. The first Nexus toolbar and action set is stored as vector drawables and attributed to Material Design Icons under Apache-2.0 in `app/src/main/assets/MATERIAL_ICONS_NOTICE.txt`. Do not enlarge the existing 32×32 Oxygen PNGs and call them high-resolution.
 - No AI-generated icon art, emoji, arbitrary Unicode glyphs, clip-art mixtures, blurry screenshots, or rasterized toolbar mockups.
 - Keep the actual album artwork and video thumbnails as supplied content; do not substitute decorative generated images.
 - Every icon must have a meaningful content description, consistent optical size, and aligned baseline.
@@ -67,6 +67,19 @@ Every app surface must share the same visual grammar. A theme change is incomple
 ## Behavior boundaries
 
 This branch is presentation-only. Preserve the current feature branch's Home/Mood/Blend behavior, search and paging behavior, playback, Media3 service, updater, provider resolution, local library persistence, room protocol, Supabase schema, signing, and release configuration. Do not edit `SPEC.md`.
+
+## Current implementation on the experiment branch
+
+The first end-to-end pass is now present on `experiment/classic-web-editor`:
+- Shared neutral-grey/ivory palette, platform typography, square geometry tokens, and a density-aware native bevel drawable with raised, pressed, focused, recessed, and document-surface states.
+- Compact application title strip with working Search and Settings destinations; labelled Home/Search/Rooms/You command strip; the mini-player keeps its existing 336dp maximum width and 84dp height.
+- Home, Search, Playlist index, Library/History, You settings, and full Now Playing have been rebuilt with compact framed panels, explicit alignment, real action labels, and native vector artwork.
+- Genre/activity presets retain their distinct color identity as restrained side markers; Daily, Weekly, and Blend are compact framed mix controls.
+- Rooms receives the shared bevel treatment while its sync, message, typing, scrolling, and viewport code paths are not intentionally changed.
+- Existing track thumbnails remain loaded from their original image URLs; the Now Playing screen now displays the real track artwork instead of an invented visualizer placeholder.
+- Media3 actions, search/session callbacks, paging triggers, Library callbacks, updater flow, and room callbacks remain in their existing owners.
+
+This describes the source changes only. Android lint, unit tests, APK assembly, and screenshot/device inspection are not marked complete until the exact branch head passes the relevant checks. No physical-device behavior is claimed.
 
 ## Verification and acceptance
 
