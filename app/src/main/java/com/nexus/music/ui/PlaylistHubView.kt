@@ -3,10 +3,13 @@ package com.nexus.music.ui
 import android.content.Context
 import android.graphics.Typeface
 import android.view.Gravity
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.nexus.music.R
 
-/** Local playlist index. It owns presentation; playlist persistence stays in LocalLibraryStore. */
+/** Playlist index. Persistence and playlist actions remain owned by LocalLibraryStore. */
 class PlaylistHubView(
     context: Context,
     watchLaterCount: Int,
@@ -15,75 +18,89 @@ class PlaylistHubView(
     private val onCreate: () -> Unit,
     private val onBack: () -> Unit
 ) : LinearLayout(context) {
+    private val ink = NexusDesignSystem.Palette.foreground
+    private val muted = NexusDesignSystem.Palette.muted
+
     init {
         orientation = VERTICAL
-        setBackgroundColor(NexusDesignSystem.Palette.canvas)
+        background = NexusDesignSystem.Materials.document(context)
+        setPadding(dp(8), dp(8), dp(8), dp(12))
 
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(18), dp(22), dp(12))
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        header.addView(TextView(context).apply {
-            text = "‹"
-            textSize = 30f
-            gravity = Gravity.CENTER
-            setTextColor(NexusDesignSystem.Palette.foreground)
-            contentDescription = "Back to Home"
-            isClickable = true
-            setOnClickListener { onBack() }
-        }, LayoutParams(dp(48), dp(48)))
+        val back = iconButton(R.drawable.ic_nexus_back, "Back to Home", onBack)
+        header.addView(back, LayoutParams(dp(42), dp(42)))
         header.addView(TextView(context).apply {
             text = "Playlists"
-            textSize = 28f
-            setTextColor(NexusDesignSystem.Palette.foreground)
-            typeface = NexusDesignSystem.Type.display(context)
+            textSize = 19f
+            setTextColor(ink)
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+            setPadding(dp(7), 0, 0, 0)
         }, LayoutParams(0, -2, 1f))
-        header.addView(TextView(context).apply {
-            text = "＋"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(NexusDesignSystem.Palette.foreground)
-            contentDescription = "Create playlist"
-            minWidth = dp(48)
-            minHeight = dp(48)
-            isClickable = true
-            setOnClickListener { onCreate() }
-        })
-        addView(header)
+        header.addView(iconButton(R.drawable.ic_nexus_add, "Create playlist", onCreate),
+            LayoutParams(dp(42), dp(42)))
+        addView(header, LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
-        addView(playlistRow("Watch later", watchLaterCount), LayoutParams(-1, dp(68)))
+        addView(playlistRow("Watch Later", watchLaterCount), LayoutParams(-1, dp(58)).apply {
+            bottomMargin = dp(5)
+        })
         playlists.forEach { (name, count) ->
-            addView(playlistRow(name, count), LayoutParams(-1, dp(68)))
+            addView(playlistRow(name, count), LayoutParams(-1, dp(58)).apply {
+                bottomMargin = dp(5)
+            })
         }
         if (watchLaterCount == 0 && playlists.isEmpty()) {
             addView(TextView(context).apply {
-                text = "Create a playlist to keep tracks together."
-                textSize = 14f
-                setTextColor(NexusDesignSystem.Palette.muted)
-                setPadding(dp(22), dp(24), dp(22), dp(24))
+                text = "No playlists yet. Create one to keep tracks together."
+                textSize = 13f
+                setTextColor(muted)
+                setPadding(dp(10), dp(14), dp(10), dp(14))
             })
         }
     }
 
+    private fun iconButton(resource: Int, description: String, action: () -> Unit) =
+        ImageButton(context).apply {
+            setImageResource(resource)
+            imageTintList = android.content.res.ColorStateList.valueOf(ink)
+            contentDescription = description
+            background = NexusDesignSystem.Materials.button(context)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setOnClickListener { action() }
+        }
+
     private fun playlistRow(name: String, count: Int) = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(22), 0, dp(22), 0)
+        setPadding(dp(9), 0, dp(10), 0)
+        background = NexusDesignSystem.Materials.button(context)
         isClickable = true
         isFocusable = true
-        contentDescription = "Open " + name
+        contentDescription = "Open $name"
         setOnClickListener { onOpen(name) }
+
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_nexus_playlist)
+            imageTintList = android.content.res.ColorStateList.valueOf(ink)
+        }, LayoutParams(dp(25), dp(25)))
         addView(TextView(context).apply {
             text = name
-            textSize = 15f
-            setTextColor(NexusDesignSystem.Palette.foreground)
+            textSize = 14f
+            setTextColor(ink)
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+            setPadding(dp(9), 0, 0, 0)
         }, LayoutParams(0, -2, 1f))
         addView(TextView(context).apply {
             text = count.toString()
-            textSize = 13f
-            setTextColor(NexusDesignSystem.Palette.muted)
+            textSize = 12f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            minWidth = dp(30)
         })
     }
 

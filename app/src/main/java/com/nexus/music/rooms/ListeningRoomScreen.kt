@@ -128,7 +128,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             setPadding(dp(18), dp(13), dp(18), dp(13))
         }
         introPanel.addView(
-            label("Create or join a room", 23f, foreground, true).apply {
+            label("Create or join a room", 18f, foreground, true).apply {
                 typeface = Typeface.create(NexusDesignSystem.Type.display(host), Typeface.BOLD)
                 includeFontPadding = false
                 letterSpacing = -0.025f
@@ -140,7 +140,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         status = label("", 12f, muted).apply {
             setPadding(dp(12), dp(11), dp(12), dp(11))
-            background = rounded(raised, 16)
+            background = rounded(raised, 0)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
@@ -256,7 +256,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         roomPanel.addView(playbackFailureRow, params(8))
 
         val chatFrame = FrameLayout(host).apply {
-            background = rounded(surface, 18)
+            background = NexusDesignSystem.Materials.recessed(host, NexusDesignSystem.Palette.document)
             clipChildren = true
             clipToPadding = true
         }
@@ -301,7 +301,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         typingIndicator = label("typing…", 10f, muted).apply {
             includeFontPadding = false
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = rounded(Color.rgb(18, 20, 22), 12)
+            background = NexusDesignSystem.Materials.panel(host)
             visibility = View.GONE
             elevation = dp(5).toFloat()
         }
@@ -313,7 +313,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             includeFontPadding = false
             gravity = Gravity.CENTER
             setPadding(dp(11), dp(6), dp(11), dp(6))
-            background = rounded(Color.rgb(232, 235, 238), 16)
+            background = NexusDesignSystem.Materials.button(host, primary = true)
             elevation = dp(7).toFloat()
             visibility = View.GONE
             setOnClickListener {
@@ -1217,64 +1217,50 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 else NexusDesignSystem.Type.interfaceText(host)
         }
 
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
-    }
+    private fun rounded(color: Int, radius: Int): android.graphics.drawable.Drawable =
+        NexusDesignSystem.Materials.raised(host, color)
 
     private fun roomActionButton(
         value: String,
         iconResource: Int,
         primary: Boolean
     ): Pair<LinearLayout, TextView> {
-        val textColor = if (primary) Color.rgb(8, 9, 10) else foreground
+        val textColor = foreground
         val container = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(8), 0, dp(8), 0)
-            background = if (primary) {
-                rounded(Color.rgb(232, 235, 238), 26)
-            } else {
-                GradientDrawable().apply {
-                    setColor(Color.rgb(18, 20, 22))
-                    cornerRadius = dp(26).toFloat()
-                    setStroke(dp(1), Color.argb(180, 218, 222, 226))
-                }
-            }
+            background = NexusDesignSystem.Materials.button(host, primary)
             isClickable = true
             isFocusable = true
         }
-        val content = FrameLayout(host)
-        val caption = label(value, 13.5f, textColor, true).apply {
-            includeFontPadding = false
-            maxLines = 1
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            translationX = -dp(2).toFloat()
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            letterSpacing = 0.005f
-            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        // Center the caption against the full button width. The icon is an
-        // independent end overlay and must not shift the text's center.
-        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
         val icon = ImageView(host).apply {
             setImageResource(iconResource)
             setColorFilter(textColor)
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        content.addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = dp(1)
+        content.addView(icon, LinearLayout.LayoutParams(dp(17), dp(17)).apply {
+            marginEnd = dp(5)
         })
+        val caption = label(value, 14f, textColor, true).apply {
+            includeFontPadding = false
+            maxLines = 1
+            gravity = Gravity.CENTER
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
+        }
+        content.addView(caption, LinearLayout.LayoutParams(-2, -2))
         container.addView(content, LinearLayout.LayoutParams(-1, -1))
         return container to caption
     }
 
-    private fun outlinedPanel(radius: Int) = GradientDrawable().apply {
-        setColor(Color.rgb(6, 7, 8))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(150, 218, 222, 226))
-    }
+    private fun outlinedPanel(radius: Int): android.graphics.drawable.Drawable =
+        NexusDesignSystem.Materials.panel(host)
 
     private fun actionButton(value: String, primary: Boolean) = Button(host).apply {
         text = value
@@ -1285,17 +1271,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         minHeight = dp(52)
         minimumHeight = dp(52)
         setPadding(dp(14), 0, dp(14), 0)
-        setTextColor(if (primary) Color.rgb(8, 9, 10) else this@ListeningRoomScreen.foreground)
+        setTextColor(this@ListeningRoomScreen.foreground)
         typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
-        background = if (primary) {
-            rounded(Color.rgb(232, 235, 238), 28)
-        } else {
-            GradientDrawable().apply {
-                setColor(Color.rgb(18, 20, 22))
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(180, 218, 222, 226))
-            }
-        }
+        background = NexusDesignSystem.Materials.button(host, primary)
     }
 
     private fun params(top: Int) = LinearLayout.LayoutParams(-1, -2).apply {

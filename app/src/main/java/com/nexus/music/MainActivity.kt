@@ -285,6 +285,9 @@ class MainActivity : Activity() {
                     View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                     View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         val root = MaterialSurface(this, MaterialSurface.Role.CANVAS)
@@ -315,7 +318,8 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(24))
+            background = NexusDesignSystem.Materials.document(this@MainActivity)
+            setPadding(dp(10), dp(10), dp(10), dp(18))
         }
         homeContent = content
 
@@ -411,6 +415,27 @@ class MainActivity : Activity() {
         }
         updateProgressContainer.addView(updateProgressBar, LinearLayout.LayoutParams(-1, dp(9)))
         updatePanel.addView(updateProgressContainer)
+        base.addView(
+            buildClassicTitleBar(),
+            LinearLayout.LayoutParams(-1, dp(34)).apply {
+                setMargins(dp(7), dp(4), dp(7), dp(3))
+            }
+        )
+        bottomNavigationHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = null
+            setPadding(dp(7), 0, dp(7), dp(2))
+        }
+        bottomNavigation = buildBottomNavigation()
+        bottomNavigationHost.addView(
+            bottomNavigation,
+            LinearLayout.LayoutParams(-1, dp(44))
+        )
+        base.addView(
+            bottomNavigationHost,
+            LinearLayout.LayoutParams(-1, dp(46))
+        )
+        scroll.setBackgroundColor(NexusDesignSystem.Palette.canvas)
         scroll.addView(content)
         base.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         // Rooms must not be a child of the outer ScrollView. ScrollView measures its
@@ -424,18 +449,6 @@ class MainActivity : Activity() {
         }
         base.addView(roomViewport, LinearLayout.LayoutParams(-1, 0, 1f))
         miniPlayerContainer = buildPlayerPanel().apply { visibility = View.GONE }
-        bottomNavigationHost = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            clipChildren = false
-            clipToPadding = false
-            background = null
-        }
-        bottomNavigation = buildBottomNavigation()
-        bottomNavigationHost.addView(
-            bottomNavigation,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
-        )
         bottomControlsHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -450,10 +463,6 @@ class MainActivity : Activity() {
             bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         }
         bottomControlsHost.addView(miniPlayerContainer)
-        bottomControlsHost.addView(
-            bottomNavigationHost,
-            LinearLayout.LayoutParams(-1, dp(NexusUi.Spacing.navigationHeight))
-        )
         bottomControlsHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateMainScrollBottomPadding()
         }
@@ -516,6 +525,10 @@ class MainActivity : Activity() {
      * Size both floating controls from the same safe window width.
      * Their vertical relationship is owned by bottomControlsHost, not separate bottom offsets.
      */
+    /**
+     * Size the bottom player from the safe window width. Navigation now lives
+     * in the top command toolbar, so it spans the available application width.
+     */
     private fun updateAdaptiveNavigationBounds(
         safeLeft: Int = navigationLeftInsetPx,
         safeRight: Int = navigationRightInsetPx
@@ -540,21 +553,25 @@ class MainActivity : Activity() {
         playerParams.bottomMargin = dp(NexusUi.Spacing.bottomControlsGap)
         miniPlayerContainer.layoutParams = playerParams
 
+        bottomNavigationHost.setPadding(
+            dp(7) + safeLeft,
+            0,
+            dp(7) + safeRight,
+            dp(2)
+        )
         val navigationHostParams = bottomNavigationHost.layoutParams as? LinearLayout.LayoutParams
             ?: return
         navigationHostParams.width = -1
-        navigationHostParams.height = dp(NexusUi.Spacing.navigationHeight)
-        navigationHostParams.gravity = Gravity.CENTER_HORIZONTAL
+        navigationHostParams.height = dp(46)
         bottomNavigationHost.layoutParams = navigationHostParams
 
-        val dockParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
+        val navigationParams = bottomNavigation.layoutParams as? LinearLayout.LayoutParams
             ?: return
-        dockParams.width = dockWidth
-        dockParams.height = dp(NexusUi.Spacing.navigationHeight)
-        dockParams.gravity = Gravity.CENTER
-        dockParams.leftMargin = 0
-        dockParams.rightMargin = 0
-        bottomNavigation.layoutParams = dockParams
+        navigationParams.width = -1
+        navigationParams.height = dp(44)
+        navigationParams.leftMargin = 0
+        navigationParams.rightMargin = 0
+        bottomNavigation.layoutParams = navigationParams
         updateMainScrollBottomPadding()
     }
 
@@ -590,6 +607,35 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Document-style title strip: app icon, centered product title and settings command. */
+    private fun buildClassicTitleBar(): FrameLayout = FrameLayout(this).apply {
+        background = NexusDesignSystem.Materials.panel(this@MainActivity)
+        val title = text("Nexus Music", 16f, primaryText, bold = true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        addView(title, FrameLayout.LayoutParams(-1, -1))
+        addView(classicTitleButton(R.drawable.ic_nexus_home, "Home", ::showHome),
+            FrameLayout.LayoutParams(dp(30), dp(28), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = dp(3)
+            })
+        addView(classicTitleButton(R.drawable.ic_nexus_settings, "Settings", ::showYou),
+            FrameLayout.LayoutParams(dp(30), dp(28), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = dp(3)
+            })
+    }
+
+    private fun classicTitleButton(resource: Int, description: String, action: () -> Unit): ImageButton =
+        ImageButton(this).apply {
+            setImageResource(resource)
+            imageTintList = ColorStateList.valueOf(primaryText)
+            contentDescription = description
+            background = NexusDesignSystem.Materials.button(this@MainActivity)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setOnClickListener { action() }
+        }
+
     private fun buildBottomNavigation(selected: NexusUi.NavigationTab = NexusUi.NavigationTab.HOME): NexusUi.BottomNavigation =
         NexusUi.bottomNavigation(
             context = this,
@@ -611,17 +657,14 @@ class MainActivity : Activity() {
         )
         searchContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(7), dp(7), dp(7), dp(24))
+            background = NexusDesignSystem.Materials.document(this@MainActivity)
+            setPadding(dp(8), dp(8), dp(8), dp(20))
         }
         val headingPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(6, 7, 8))
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(150, 218, 222, 226))
-            }
-            setPadding(dp(18), dp(13), dp(18), dp(13))
-            addView(text("Search", 23f, primaryText, bold = true))
+            background = NexusDesignSystem.Materials.panel(this@MainActivity)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+            addView(text("Search", 20f, primaryText, bold = true))
         }
         searchContent.addView(headingPanel, verticalParams(0))
         searchContent.addView(searchPanel, verticalParams(8))
@@ -1864,10 +1907,14 @@ class MainActivity : Activity() {
             loadHomeShelves(reroll = true)
             true
         }
-        val artFrame = FrameLayout(this)
+        val artFrame = FrameLayout(this).apply {
+            background = NexusDesignSystem.Materials.recessed(this@MainActivity, NexusDesignSystem.Palette.surface)
+            setPadding(dp(1), dp(1), dp(1), dp(1))
+            clipToOutline = true
+        }
         val art = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(surfaceRaised, NexusDesignSystem.Shape.media)
+            background = NexusDesignSystem.Materials.recessed(this@MainActivity, NexusDesignSystem.Palette.surface)
             clipToOutline = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -1908,16 +1955,17 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
-        detail.addView(TextView(this).apply {
-            text = "⋮"
-            textSize = 20f
-            setTextColor(secondaryText)
-            gravity = Gravity.CENTER
-            minWidth = dp(36)
-            minHeight = dp(44)
+        detail.addView(ImageButton(this).apply {
+            minimumWidth = dp(40)
+            minimumHeight = dp(40)
+            setImageResource(R.drawable.ic_nexus_more)
+            imageTintList = ColorStateList.valueOf(primaryText)
+            background = NexusDesignSystem.Materials.button(this@MainActivity)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "More actions for " + track.title
             setOnClickListener { showTrackMenu(this, track) }
-        })
+        }, LinearLayout.LayoutParams(dp(40), dp(42)))
         tile.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         return tile
     }
@@ -1936,11 +1984,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(18, 20, 22))
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(125, 218, 222, 226))
-            }
+            background = NexusDesignSystem.Materials.button(this@MainActivity)
             setPadding(dp(10), dp(9), dp(6), dp(9))
             isClickable = true
             isFocusable = true
@@ -1949,7 +1993,7 @@ class MainActivity : Activity() {
         }
         val thumbnail = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = rounded(surfaceRaised, NexusDesignSystem.Shape.media)
+            background = NexusDesignSystem.Materials.recessed(this@MainActivity, NexusDesignSystem.Palette.surface)
             clipToOutline = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -1972,16 +2016,15 @@ class MainActivity : Activity() {
             setPadding(0, dp(5), 0, 0)
         })
         card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-        card.addView(TextView(this).apply {
-            text = "⋮"
-            textSize = 22f
-            setTextColor(secondaryText)
-            gravity = Gravity.CENTER
-            minWidth = dp(48)
-            minHeight = dp(48)
+        card.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_nexus_more)
+            imageTintList = ColorStateList.valueOf(primaryText)
+            background = NexusDesignSystem.Materials.button(this@MainActivity)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(9), dp(9), dp(9), dp(9))
             contentDescription = "More actions for " + track.title
             setOnClickListener { showTrackMenu(this, track) }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, LinearLayout.LayoutParams(dp(42), dp(48)))
         return card
     }
 
@@ -2197,15 +2240,8 @@ class MainActivity : Activity() {
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        setColor(color)
-        val token = when {
-            radiusDp <= 6 -> NexusDesignSystem.Shape.media
-            radiusDp <= 12 -> NexusDesignSystem.Shape.control
-            else -> NexusDesignSystem.Shape.large
-        }
-        cornerRadius = dp(token).toFloat()
-    }
+    private fun rounded(color: Int, radiusDp: Int): android.graphics.drawable.Drawable =
+        NexusDesignSystem.Materials.raised(this, color)
 
     private fun verticalParams(top: Int) =
         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
