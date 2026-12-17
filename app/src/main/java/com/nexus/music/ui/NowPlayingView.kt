@@ -76,7 +76,7 @@ class NowPlayingView(
         })
 
         title.apply {
-            textSize = 21f
+            textSize = 20f
             setTextColor(ink)
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -220,7 +220,7 @@ class NowPlayingView(
         queueSection.removeAllViews()
         queueSection.addView(TextView(context).apply {
             text = if (playlistTitle.isNullOrBlank()) "Up Next" else "Up Next · $playlistTitle"
-            textSize = 13f
+            textSize = 14f
             setTextColor(ink)
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
             setPadding(0, 0, 0, dp(4))
