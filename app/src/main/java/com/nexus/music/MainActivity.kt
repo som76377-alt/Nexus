@@ -665,7 +665,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = NexusDesignSystem.Materials.panel(this@MainActivity)
             setPadding(dp(9), dp(7), dp(9), dp(7))
-            addView(text("Search", 23f, primaryText, bold = true))
+            addView(text("Search", 20f, primaryText, bold = true))
         }
         searchContent.addView(headingPanel, verticalParams(0))
         searchContent.addView(searchPanel, verticalParams(8))
@@ -1952,13 +1952,12 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
-        detail.addView(TextView(this).apply {
-            text = "⋮"
-            textSize = 20f
-            setTextColor(secondaryText)
-            gravity = Gravity.CENTER
-            minWidth = dp(36)
-            minHeight = dp(44)
+        detail.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_nexus_more)
+            imageTintList = ColorStateList.valueOf(primaryText)
+            background = NexusDesignSystem.Materials.button(this@MainActivity)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "More actions for " + track.title
             setOnClickListener { showTrackMenu(this, track) }
         })
@@ -1980,11 +1979,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(18, 20, 22))
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(125, 218, 222, 226))
-            }
+            background = NexusDesignSystem.Materials.button(this@MainActivity)
             setPadding(dp(10), dp(9), dp(6), dp(9))
             isClickable = true
             isFocusable = true
