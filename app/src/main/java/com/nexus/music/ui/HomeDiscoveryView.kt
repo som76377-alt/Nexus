@@ -218,7 +218,7 @@ class HomeDiscoveryView(
             }
             labels.addView(TextView(context).apply {
                 text = category.label
-                textSize = 13.5f
+                textSize = 14f
                 setTextColor(ink)
                 typeface = bold
                 maxLines = 1
@@ -263,7 +263,7 @@ class HomeDiscoveryView(
         })
         addView(TextView(context).apply {
             text = period
-            textSize = 10.5f
+            textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(2), 0, 0)
         })
