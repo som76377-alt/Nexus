@@ -128,7 +128,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             setPadding(dp(18), dp(13), dp(18), dp(13))
         }
         introPanel.addView(
-            label("Create or join a room", 23f, foreground, true).apply {
+            label("Create or join a room", 18f, foreground, true).apply {
                 typeface = Typeface.create(NexusDesignSystem.Type.display(host), Typeface.BOLD)
                 includeFontPadding = false
                 letterSpacing = -0.025f
@@ -1234,7 +1234,19 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             isClickable = true
             isFocusable = true
         }
-        val content = FrameLayout(host)
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val icon = ImageView(host).apply {
+            setImageResource(iconResource)
+            setColorFilter(textColor)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        content.addView(icon, LinearLayout.LayoutParams(dp(17), dp(17)).apply {
+            marginEnd = dp(5)
+        })
         val caption = label(value, 14f, textColor, true).apply {
             includeFontPadding = false
             maxLines = 1
@@ -1242,18 +1254,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
-        // Center the caption against the full button width. The icon is an
-        // independent end overlay and must not shift the text's center.
-        content.addView(caption, FrameLayout.LayoutParams(-1, -1))
-        val icon = ImageView(host).apply {
-            setImageResource(iconResource)
-            setColorFilter(textColor)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        content.addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = dp(1)
-        })
+        content.addView(caption, LinearLayout.LayoutParams(-2, -2))
         container.addView(content, LinearLayout.LayoutParams(-1, -1))
         return container to caption
     }
