@@ -275,7 +275,7 @@ object NexusUi {
             }
             progressTintList = ColorStateList.valueOf(white)
             thumbTintList = ColorStateList.valueOf(white)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(82, 255, 255, 255))
+            progressBackgroundTintList = ColorStateList.valueOf(NexusDesignSystem.Palette.edgeMid)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
                     if (fromUser) onSeekChanged(value)
