@@ -8,6 +8,5 @@
         <item name="android:colorAccent">#315B94</item>
         <item name="android:navigationBarColor">#C6C6C6</item>
         <item name="android:statusBarColor">#C6C6C6</item>
-        <item name="android:navigationBarDividerColor">#777777</item>
     </style>
 </resources>
