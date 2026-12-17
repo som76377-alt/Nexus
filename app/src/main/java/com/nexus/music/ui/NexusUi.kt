@@ -246,8 +246,8 @@ object NexusUi {
         onSeekChanged: (Int) -> Unit,
         onSeekFinished: (Int) -> Unit
     ): MiniPlayerViews {
-        // Compact horizontal capsule: artwork and track details on the left, three
-        // reference-style transport glyphs on the right, and one scrub row below.
+        // Compact framed transport strip: artwork and track details on the left,
+        // real media-action vectors on the right, and one recessed scrub row below.
         val white = Colors.foreground
         val timeGrey = Colors.muted
 
