@@ -162,31 +162,34 @@ private class ClassicBevelDrawable(
         )
         canvas.drawRect(outer, fillPaint)
 
-        val light = when {
+        val topLeft = when {
             focused -> NexusDesignSystem.Palette.focus
-            sunken -> NexusDesignSystem.Palette.edgeMid
+            disabled -> NexusDesignSystem.Palette.edgeMid
+            sunken -> NexusDesignSystem.Palette.edgeDark
             else -> NexusDesignSystem.Palette.edgeLight
         }
-        val dark = when {
+        val bottomRight = when {
             disabled -> NexusDesignSystem.Palette.edgeMid
             sunken -> NexusDesignSystem.Palette.edgeLight
             else -> NexusDesignSystem.Palette.edgeDark
         }
         val mid = NexusDesignSystem.Palette.edgeMid
-        edgePaint.color = dark
+
+        // Raised: white top/left, dark bottom/right. Recessed: the inverse.
+        edgePaint.color = topLeft
         canvas.drawLine(outer.left, outer.top, outer.right, outer.top, edgePaint)
         canvas.drawLine(outer.left, outer.top, outer.left, outer.bottom, edgePaint)
-        edgePaint.color = light
+        edgePaint.color = bottomRight
         canvas.drawLine(outer.left, outer.bottom, outer.right, outer.bottom, edgePaint)
         canvas.drawLine(outer.right, outer.top, outer.right, outer.bottom, edgePaint)
 
         val inset = density * 1.5f
         if (outer.width() > inset * 2f && outer.height() > inset * 2f) {
             val inner = RectF(outer).apply { inset(inset, inset) }
-            edgePaint.color = if (sunken) mid else Color.WHITE
+            edgePaint.color = if (sunken) NexusDesignSystem.Palette.edgeLight else mid
             canvas.drawLine(inner.left, inner.top, inner.right, inner.top, edgePaint)
             canvas.drawLine(inner.left, inner.top, inner.left, inner.bottom, edgePaint)
-            edgePaint.color = if (sunken) Color.WHITE else mid
+            edgePaint.color = if (sunken) mid else NexusDesignSystem.Palette.edgeLight
             canvas.drawLine(inner.left, inner.bottom, inner.right, inner.bottom, edgePaint)
             canvas.drawLine(inner.right, inner.top, inner.right, inner.bottom, edgePaint)
         }
