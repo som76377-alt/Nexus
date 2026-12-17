@@ -1225,7 +1225,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         iconResource: Int,
         primary: Boolean
     ): Pair<LinearLayout, TextView> {
-        val textColor = if (primary) Color.rgb(8, 9, 10) else foreground
+        val textColor = foreground
         val container = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -1235,12 +1235,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             isFocusable = true
         }
         val content = FrameLayout(host)
-        val caption = label(value, 13.5f, textColor, true).apply {
+        val caption = label(value, 14f, textColor, true).apply {
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.CENTER
             ellipsize = android.text.TextUtils.TruncateAt.END
-            letterSpacing = 0.005f
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(host), Typeface.BOLD)
         }
         // Center the caption against the full button width. The icon is an
