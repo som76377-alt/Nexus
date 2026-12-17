@@ -1,37 +1,47 @@
 package com.nexus.music.ui
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.StateListDrawable
 import androidx.core.content.res.ResourcesCompat
 
 /**
- * Small semantic token set for the Nexus material direction.
- * The scanned canvas and metal control are represented by flat placeholders until
- * a licence-verified photograph is committed. UI code must never reference texture files.
+ * Classic desktop-authoring visual system adapted for a portrait phone.
+ * Surfaces are deliberately square and use crisp native bevels rather than rounded cards.
  */
 object NexusDesignSystem {
     object Palette {
-        // M1: matte canvas and supporting flat surfaces.
-        val canvas = Color.rgb(20, 23, 25)       // #141719
-        val surface = Color.rgb(29, 34, 36)      // #1D2224
-        val raised = Color.rgb(38, 44, 47)       // #262C2F
-        val foreground = Color.rgb(241, 242, 239)
-        val muted = Color.rgb(164, 174, 176)
+        val canvas = Color.rgb(198, 198, 198)       // Application chrome
+        val surface = Color.rgb(224, 224, 224)      // Neutral panel face
+        val raised = Color.rgb(212, 212, 212)       // Raised control face
+        val pressed = Color.rgb(184, 184, 184)
+        val foreground = Color.rgb(24, 24, 24)
+        val muted = Color.rgb(72, 72, 72)
+        val metal = Color.rgb(49, 91, 148)          // Classic selection blue
+        val metalForeground = Color.WHITE
+        val document = Color.rgb(255, 252, 203)     // Warm editing workspace
+        val panel = Color.rgb(205, 205, 205)
+        val edgeDark = Color.rgb(48, 48, 48)
+        val edgeMid = Color.rgb(112, 112, 112)
+        val edgeLight = Color.WHITE
+        val focus = Color.rgb(49, 91, 148)
 
-        // M2: a single brushed-metal placeholder, reserved for the main Player knob.
-        val metal = Color.rgb(184, 192, 194)
-        val metalForeground = Color.rgb(22, 26, 28)
-
-        // Compatibility names used by existing presentation-only screens.
-        val archiveIvory: Int get() = canvas
+        // Compatibility names retained for existing screens and tests.
+        val archiveIvory: Int get() = document
         val carbonInk: Int get() = foreground
         val deepVinylGreen: Int get() = metal
         val sleeveWhite: Int get() = surface
         val oxblood: Int get() = muted
         val cobalt: Int get() = metal
-        val terracotta: Int get() = metal
-        val ochre: Int get() = metal
+        val terracotta: Int get() = muted
+        val ochre: Int get() = muted
         val jade: Int get() = muted
         val dustyRose: Int get() = muted
         val plum: Int get() = muted
@@ -53,40 +63,138 @@ object NexusDesignSystem {
     }
 
     object Type {
-        // One family throughout the interface. The bundled DM Sans file is the single source.
-        fun interfaceText(context: Context): Typeface = bundledOrFallback(
-            context, "dm_sans", Typeface.create("sans-serif", Typeface.NORMAL)
-        )
-        fun display(context: Context): Typeface = interfaceText(context)
-        fun experimental(context: Context): Typeface = interfaceText(context)
+        // Use a reliable platform sans face; do not ship an imitation of a proprietary font.
+        fun interfaceText(context: Context): Typeface =
+            Typeface.create("sans-serif", Typeface.NORMAL)
+        fun display(context: Context): Typeface =
+            Typeface.create("sans-serif", Typeface.BOLD)
+        fun experimental(context: Context): Typeface = display(context)
         fun editorial(context: Context): Typeface = interfaceText(context)
-        fun technical(context: Context): Typeface = interfaceText(context)
-
-        private fun bundledOrFallback(context: Context, resourceName: String, fallback: Typeface): Typeface {
-            val id = context.resources.getIdentifier(resourceName, "font", context.packageName)
-            if (id == 0) return fallback
-            return runCatching { ResourcesCompat.getFont(context, id) ?: fallback }.getOrDefault(fallback)
-        }
+        fun technical(context: Context): Typeface =
+            Typeface.create("monospace", Typeface.NORMAL)
     }
 
     object Spacing {
-        const val screenHorizontal = 22
-        const val screenVertical = 24
-        const val sectionGap = 28
-        const val compactGap = 8
-        const val controlHeight = 48
-        const val navigationHeight = 64
-        const val miniPlayerArtwork = 48
-        const val minimumTouchTarget = 48
+        const val screenHorizontal = 12
+        const val screenVertical = 10
+        const val sectionGap = 14
+        const val compactGap = 6
+        const val controlHeight = 44
+        const val navigationHeight = 48
+        const val miniPlayerArtwork = 42
+        const val minimumTouchTarget = 44
     }
 
     object Shape {
-        const val control = 8
-        const val media = 5
-        const val large = 18
-        // Compatibility aliases; new components should use the three roles above.
-        const val artworkCorner = media
-        const val controlCorner = control
-        const val panelCorner = large
+        const val control = 0
+        const val media = 0
+        const val large = 0
+        const val artworkCorner = 0
+        const val controlCorner = 0
+        const val panelCorner = 0
     }
+
+    object Materials {
+        fun raised(context: Context, fill: Int = Palette.raised): Drawable =
+            ClassicBevelDrawable(context, fill, sunken = false)
+
+        fun recessed(context: Context, fill: Int = Palette.surface): Drawable =
+            ClassicBevelDrawable(context, fill, sunken = true)
+
+        fun document(context: Context): Drawable =
+            ClassicBevelDrawable(context, Palette.document, sunken = true)
+
+        fun panel(context: Context, fill: Int = Palette.surface): Drawable =
+            ClassicBevelDrawable(context, fill, sunken = false)
+
+        fun button(context: Context, primary: Boolean = false): StateListDrawable {
+            val states = StateListDrawable()
+            states.addState(
+                intArrayOf(-android.R.attr.state_enabled),
+                ClassicBevelDrawable(context, Palette.panel, sunken = true, disabled = true)
+            )
+            states.addState(
+                intArrayOf(android.R.attr.state_pressed),
+                ClassicBevelDrawable(context, Palette.pressed, sunken = true)
+            )
+            states.addState(
+                intArrayOf(android.R.attr.state_focused),
+                ClassicBevelDrawable(context, if (primary) Palette.document else Palette.surface, sunken = false, focused = true)
+            )
+            states.addState(
+                intArrayOf(),
+                ClassicBevelDrawable(context, if (primary) Color.rgb(218, 226, 238) else Palette.raised, sunken = false)
+            )
+            return states
+        }
+    }
+}
+
+/** Crisp two-edge bevel, drawn at display density without bitmap assets or blurry shadows. */
+private class ClassicBevelDrawable(
+    context: Context,
+    private val fillColor: Int,
+    private val sunken: Boolean,
+    private val disabled: Boolean = false,
+    private val focused: Boolean = false
+) : Drawable() {
+    private val density = context.resources.displayMetrics.density
+    private val fillPaint = Paint().apply { color = fillColor; style = Paint.Style.FILL }
+    private val edgePaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = density.coerceAtLeast(1f) }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.width() <= 0 || b.height() <= 0) return
+        val outer = RectF(
+            b.left + density * 0.5f,
+            b.top + density * 0.5f,
+            b.right - density * 0.5f,
+            b.bottom - density * 0.5f
+        )
+        canvas.drawRect(outer, fillPaint)
+
+        val light = when {
+            focused -> NexusDesignSystem.Palette.focus
+            sunken -> NexusDesignSystem.Palette.edgeMid
+            else -> NexusDesignSystem.Palette.edgeLight
+        }
+        val dark = when {
+            disabled -> NexusDesignSystem.Palette.edgeMid
+            sunken -> NexusDesignSystem.Palette.edgeLight
+            else -> NexusDesignSystem.Palette.edgeDark
+        }
+        val mid = NexusDesignSystem.Palette.edgeMid
+        edgePaint.color = dark
+        canvas.drawLine(outer.left, outer.top, outer.right, outer.top, edgePaint)
+        canvas.drawLine(outer.left, outer.top, outer.left, outer.bottom, edgePaint)
+        edgePaint.color = light
+        canvas.drawLine(outer.left, outer.bottom, outer.right, outer.bottom, edgePaint)
+        canvas.drawLine(outer.right, outer.top, outer.right, outer.bottom, edgePaint)
+
+        val inset = density * 1.5f
+        if (outer.width() > inset * 2f && outer.height() > inset * 2f) {
+            val inner = RectF(outer).apply { inset(inset, inset) }
+            edgePaint.color = if (sunken) mid else Color.WHITE
+            canvas.drawLine(inner.left, inner.top, inner.right, inner.top, edgePaint)
+            canvas.drawLine(inner.left, inner.top, inner.left, inner.bottom, edgePaint)
+            edgePaint.color = if (sunken) Color.WHITE else mid
+            canvas.drawLine(inner.left, inner.bottom, inner.right, inner.bottom, edgePaint)
+            canvas.drawLine(inner.right, inner.top, inner.right, inner.bottom, edgePaint)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {
+        fillPaint.alpha = alpha
+        edgePaint.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        fillPaint.colorFilter = colorFilter
+        edgePaint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Android graphics API")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
