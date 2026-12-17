@@ -1953,6 +1953,10 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f)
         )
         detail.addView(ImageButton(this).apply {
+            minWidth = dp(40)
+            minimumWidth = dp(40)
+            minHeight = dp(40)
+            minimumHeight = dp(40)
             setImageResource(R.drawable.ic_nexus_more)
             imageTintList = ColorStateList.valueOf(primaryText)
             background = NexusDesignSystem.Materials.button(this@MainActivity)
