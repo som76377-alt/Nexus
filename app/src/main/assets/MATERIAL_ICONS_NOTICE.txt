@@ -1,0 +1,6 @@
+Nexus Classic Web Editor icon set
+
+The native vector drawables named ic_nexus_*.xml are based on standard Material Design icon silhouettes and are included as XML vector artwork rather than raster bitmaps. The Material Icons project is distributed under the Apache License, Version 2.0. The full license text is retained in MATERIAL_ICONS_LICENSE.txt.
+
+Project: https://github.com/google/material-design-icons
+License: Apache-2.0
