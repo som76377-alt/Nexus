@@ -98,24 +98,24 @@ class HomeDiscoveryView(
         }
         val mixRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         dailyControl = mixButton(
-            title = "Daily Mood",
+            title = "Daily Mood Playlist",
             detail = mixCount("day", dailyCount),
             accent = Color.rgb(151, 66, 83),
             detailView = dailyDetail,
             action = onDailyMix
         )
-        mixRow.addView(dailyControl, LayoutParams(dp(154), dp(66)).apply { marginEnd = dp(6) })
+        mixRow.addView(dailyControl, LayoutParams(dp(170), dp(66)).apply { marginEnd = dp(6) })
         weeklyControl = mixButton(
-            title = "Weekly Mood",
+            title = "Weekly Mood Playlist",
             detail = mixCount("week", weeklyCount),
             accent = Color.rgb(42, 102, 133),
             detailView = weeklyDetail,
             action = onWeeklyMix
         )
-        mixRow.addView(weeklyControl, LayoutParams(dp(154), dp(66)).apply { marginEnd = dp(6) })
+        mixRow.addView(weeklyControl, LayoutParams(dp(170), dp(66)).apply { marginEnd = dp(6) })
         mixRow.addView(
             mixButton(
-                title = "Blend",
+                title = "Blend Playlist",
                 detail = "Tracks heard together",
                 accent = Color.rgb(105, 71, 137),
                 detailView = null,
