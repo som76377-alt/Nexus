@@ -440,7 +440,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             clipChildren = false
             clipToPadding = false
-            background = NexusDesignSystem.Materials.panel(this@MainActivity, NexusDesignSystem.Palette.panel)
+            background = null
         }
         bottomNavigation = buildBottomNavigation()
         bottomNavigationHost.addView(
