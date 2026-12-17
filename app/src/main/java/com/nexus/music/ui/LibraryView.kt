@@ -53,7 +53,7 @@ class LibraryView(
                 TextView(context).apply {
                     text = when (title) {
                         "History" -> "Tracks you play will appear here."
-                        "Watch Later" -> "Nothing saved to Watch Later yet."
+                        "Watch later", "Watch Later" -> "Nothing saved to Watch Later yet."
                         else -> "This list is empty."
                     }
                     textSize = 13f
@@ -109,7 +109,7 @@ class LibraryView(
         }
         labels.addView(TextView(context).apply {
             text = track.title.ifBlank { "Untitled" }
-            textSize = 13.5f
+            textSize = 14f
             setTextColor(ink)
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
             maxLines = 2
@@ -119,7 +119,7 @@ class LibraryView(
                 append(track.artist ?: "Unknown artist")
                 track.durationSeconds?.let { append(" · ").append(CatalogFormatting.duration(it)) }
             }
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(muted)
             maxLines = 1
             setPadding(0, dp(3), 0, 0)
