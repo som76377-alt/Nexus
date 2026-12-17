@@ -1,25 +1,20 @@
 package com.nexus.music.ui
 
-import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.View
-import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import coil3.load
+import com.nexus.music.R
 import com.nexus.music.catalog.CatalogTrack
 import com.nexus.music.playback.PlaybackSnapshot
-import kotlin.math.abs
-import kotlin.math.sin
 
-/** Compact Now Playing screen with a lightweight waveform and the active playlist sequence. */
+/** Full-screen player arranged as a classic transport console. Playback stays Media3-owned. */
 class NowPlayingView(
     context: Context,
     private val onClose: () -> Unit,
@@ -28,7 +23,7 @@ class NowPlayingView(
 ) : LinearLayout(context) {
     private val ink = NexusDesignSystem.Palette.foreground
     private val muted = NexusDesignSystem.Palette.muted
-    private val waveform = WaveformView(context)
+    private val artwork = ImageView(context)
     private val title = TextView(context)
     private val artist = TextView(context)
     private val elapsed = TextView(context)
@@ -45,55 +40,84 @@ class NowPlayingView(
         orientation = VERTICAL
         clipChildren = false
         clipToPadding = false
-        gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(24), dp(12), dp(24), dp(18))
-        background = MaterialSurface.background(context, MaterialSurface.Role.CANVAS)
+        setPadding(dp(8), dp(8), dp(8), dp(12))
+        background = NexusDesignSystem.Materials.document(context)
 
-        val top = LinearLayout(context).apply {
+        val toolbar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(4), dp(3), dp(7), dp(3))
         }
-        val close = button("⌄", 28f, ink).apply {
-            contentDescription = "Close Now Playing"
-            setOnClickListener { onClose() }
-        }
-        top.addView(close, LayoutParams(dp(52), dp(44)))
-        top.addView(text("Now playing", 14f, muted, false), LayoutParams(0, -2, 1f))
-        addView(top, LayoutParams(-1, dp(48)))
+        toolbar.addView(iconButton(R.drawable.ic_nexus_back, "Close Now Playing") { onClose() },
+            LayoutParams(dp(42), dp(42)))
+        toolbar.addView(TextView(context).apply {
+            text = "Now Playing"
+            textSize = 18f
+            setTextColor(ink)
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+            setPadding(dp(7), 0, 0, 0)
+        }, LayoutParams(0, -2, 1f))
+        addView(toolbar, LayoutParams(-1, -2))
 
-        waveform.background = GradientDrawable().apply {
-            setColor(NexusDesignSystem.Palette.surface)
-            cornerRadius = dp(20).toFloat()
-            setStroke(dp(1), 0x24ffffff)
+        val artworkFrame = FrameLayout(context).apply {
+            background = NexusDesignSystem.Materials.recessed(context, NexusDesignSystem.Palette.surface)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
         }
-        addView(waveform, LayoutParams(-1, dp(112)).apply { topMargin = dp(4) })
+        artwork.apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Current track artwork"
+            setBackgroundColor(NexusDesignSystem.Palette.surface)
+        }
+        artworkFrame.addView(artwork, FrameLayout.LayoutParams(-1, -1))
+        addView(artworkFrame, LayoutParams(dp(224), dp(224)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(16)
+        })
 
         title.apply {
-            textSize = 25f
+            textSize = 21f
             setTextColor(ink)
-            typeface = NexusDesignSystem.Type.display(context)
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
             gravity = Gravity.CENTER
             maxLines = 2
+            includeFontPadding = false
         }
-        addView(title, LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        addView(title, LayoutParams(-1, -2).apply {
+            topMargin = dp(12)
+            leftMargin = dp(6)
+            rightMargin = dp(6)
+        })
         artist.apply {
-            textSize = 14f
+            textSize = 13f
             setTextColor(muted)
             gravity = Gravity.CENTER
             maxLines = 1
         }
-        addView(artist, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        addView(artist, LayoutParams(-1, -2).apply { topMargin = dp(3) })
 
         val timeline = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(7), 0, dp(7), 0)
         }
-        elapsed.apply { textSize = 11f; setTextColor(muted); typeface = Typeface.MONOSPACE }
-        remaining.apply { textSize = 11f; setTextColor(muted); typeface = Typeface.MONOSPACE; gravity = Gravity.END }
-        timeline.addView(elapsed, LayoutParams(dp(48), -2))
+        elapsed.apply {
+            textSize = 11f
+            setTextColor(ink)
+            typeface = NexusDesignSystem.Type.technical(context)
+        }
+        remaining.apply {
+            textSize = 11f
+            setTextColor(ink)
+            typeface = NexusDesignSystem.Type.technical(context)
+            gravity = Gravity.END
+        }
+        timeline.addView(elapsed, LayoutParams(dp(44), -2))
         seek.max = 1000
-        seek.progressTintList = android.content.res.ColorStateList.valueOf(muted)
-        seek.thumbTintList = android.content.res.ColorStateList.valueOf(muted)
+        seek.progressTintList = android.content.res.ColorStateList.valueOf(NexusDesignSystem.Palette.focus)
+        seek.thumbTintList = android.content.res.ColorStateList.valueOf(ink)
+        seek.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(NexusDesignSystem.Palette.edgeMid)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                 if (fromUser) isSeeking = true
@@ -105,49 +129,59 @@ class NowPlayingView(
             }
         })
         timeline.addView(seek, LayoutParams(0, dp(44), 1f))
-        timeline.addView(remaining, LayoutParams(dp(48), -2))
-        addView(timeline, LayoutParams(-1, dp(44)).apply { topMargin = dp(10) })
+        timeline.addView(remaining, LayoutParams(dp(44), -2))
+        addView(timeline, LayoutParams(-1, dp(46)).apply {
+            topMargin = dp(12)
+        })
 
         val controls = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
         }
-        val back = button("−15", 14f, ink).apply {
-            contentDescription = "Seek backward 15 seconds"
-        }
-        controls.addView(back, LayoutParams(dp(64), dp(60)))
-        play.apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(NexusDesignSystem.Palette.metal)
-            }
-            setImageDrawable(TransportGlyph(false))
-            contentDescription = "Play"
-            setOnClickListener { onToggle() }
-        }
-        controls.addView(play, LayoutParams(dp(72), dp(72)).apply {
-            marginStart = dp(16)
-            marginEnd = dp(16)
-        })
-        val forward = button("+15", 14f, ink).apply {
-            contentDescription = "Seek forward 15 seconds"
-        }
-        controls.addView(forward, LayoutParams(dp(64), dp(60)))
-        addView(controls, LayoutParams(-1, dp(78)).apply { topMargin = dp(4) })
-        back.setOnClickListener {
+        val back = iconButton(R.drawable.ic_nexus_rewind, "Seek backward 15 seconds") {
             if (durationMs > 0L) onSeek((lastPositionMs - 15_000L).coerceAtLeast(0L))
         }
-        forward.setOnClickListener {
+        controls.addView(back, LayoutParams(dp(58), dp(52)))
+        play.apply {
+            background = NexusDesignSystem.Materials.button(context, primary = true)
+            setImageResource(R.drawable.ic_mini_play_arrow_24)
+            imageTintList = android.content.res.ColorStateList.valueOf(ink)
+            contentDescription = "Play"
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setOnClickListener { onToggle() }
+        }
+        controls.addView(play, LayoutParams(dp(66), dp(52)).apply {
+            marginStart = dp(10)
+            marginEnd = dp(10)
+        })
+        val forward = iconButton(R.drawable.ic_nexus_forward, "Seek forward 15 seconds") {
             if (durationMs > 0L) onSeek((lastPositionMs + 15_000L).coerceAtMost(durationMs))
         }
+        controls.addView(forward, LayoutParams(dp(58), dp(52)))
+        addView(controls, LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         queueSection.apply {
             orientation = VERTICAL
             visibility = GONE
-            setPadding(dp(2), dp(4), dp(2), 0)
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
         }
-        addView(queueSection, LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        addView(queueSection, LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
+
+    private fun iconButton(resource: Int, description: String, action: () -> Unit) =
+        ImageButton(context).apply {
+            setImageResource(resource)
+            imageTintList = android.content.res.ColorStateList.valueOf(ink)
+            contentDescription = description
+            background = NexusDesignSystem.Materials.button(context)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { action() }
+        }
 
     fun render(snapshot: PlaybackSnapshot) {
         title.text = snapshot.title.ifBlank { "Nothing playing" }
@@ -164,16 +198,16 @@ class NowPlayingView(
             } else 0
         }
         seek.isEnabled = durationMs > 0L
-        play.setImageDrawable(TransportGlyph(snapshot.playWhenReady))
+        play.setImageResource(if (snapshot.playWhenReady) R.drawable.ic_mini_pause_24 else R.drawable.ic_mini_play_arrow_24)
         play.contentDescription = if (snapshot.playWhenReady) "Pause" else "Play"
-        waveform.setPlaying(snapshot.title.isNotBlank() && snapshot.playWhenReady)
     }
 
-    /** Album artwork is deliberately omitted from the compact waveform player. */
-    @Suppress("UNUSED_PARAMETER")
-    fun setArtwork(url: String?) = Unit
+    /** Loads the real track thumbnail; no decorative or generated artwork is substituted. */
+    fun setArtwork(url: String?) {
+        if (url.isNullOrBlank()) artwork.setImageDrawable(null) else artwork.load(url)
+    }
 
-    /** Updates the visible sequence without changing the fixed layout of the mini-player. */
+    /** Updates the next three queue entries without changing transport ownership. */
     fun setQueue(playlistTitle: String?, tracks: List<CatalogTrack>) {
         val next = tracks.filter { it.url.isNotBlank() }.distinctBy { it.url }.take(3)
         if (playlistTitle == null && next.isEmpty()) {
@@ -185,74 +219,44 @@ class NowPlayingView(
         upcoming = next
         queueSection.removeAllViews()
         queueSection.addView(TextView(context).apply {
-            text = if (playlistTitle.isNullOrBlank()) "UP NEXT" else "UP NEXT · ${playlistTitle.uppercase()}"
-            textSize = 10f
-            letterSpacing = 0.12f
-            setTextColor(muted)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(2), 0, dp(5))
+            text = if (playlistTitle.isNullOrBlank()) "Up Next" else "Up Next · $playlistTitle"
+            textSize = 13f
+            setTextColor(ink)
+            typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+            setPadding(0, 0, 0, dp(4))
         })
         next.forEachIndexed { index, track ->
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(5), dp(8), dp(5))
+                setPadding(dp(4), dp(4), dp(4), dp(4))
             }
             row.addView(TextView(context).apply {
                 text = "%02d".format(index + 1)
-                textSize = 10f
-                typeface = Typeface.MONOSPACE
+                textSize = 11f
+                typeface = NexusDesignSystem.Type.technical(context)
                 setTextColor(muted)
             }, LayoutParams(dp(28), -2))
-            val detail = LinearLayout(context).apply {
-                orientation = VERTICAL
-                addView(TextView(context).apply {
-                    text = track.title.ifBlank { "Untitled track" }
-                    textSize = 12f
-                    setTextColor(ink)
+            val detail = LinearLayout(context).apply { orientation = VERTICAL }
+            detail.addView(TextView(context).apply {
+                text = track.title.ifBlank { "Untitled track" }
+                textSize = 12f
+                setTextColor(ink)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            track.artist?.takeIf(String::isNotBlank)?.let { name ->
+                detail.addView(TextView(context).apply {
+                    text = name
+                    textSize = 11f
+                    setTextColor(muted)
                     maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
                 })
-                track.artist?.takeIf(String::isNotBlank)?.let { name ->
-                    addView(TextView(context).apply {
-                        text = name
-                        textSize = 10f
-                        setTextColor(muted)
-                        maxLines = 1
-                    })
-                }
             }
             row.addView(detail, LayoutParams(0, -2, 1f))
-            queueSection.addView(row, LayoutParams(-1, dp(38)))
+            queueSection.addView(row, LayoutParams(-1, dp(36)))
         }
         queueSection.visibility = VISIBLE
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (changedView === this) waveform.setVisible(visibility == VISIBLE)
-    }
-
-    override fun onDetachedFromWindow() {
-        waveform.setVisible(false)
-        super.onDetachedFromWindow()
-    }
-
-    private fun button(value: String, size: Float, color: Int) = TextView(context).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
-        gravity = Gravity.CENTER
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        isClickable = true
-        isFocusable = true
-    }
-
-    private fun text(value: String, size: Float, color: Int, bold: Boolean) = TextView(context).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
     private fun clock(ms: Long): String {
@@ -260,93 +264,6 @@ class NowPlayingView(
         return String.format("%d:%02d", seconds / 60L, seconds % 60L)
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private class WaveformView(context: Context) : View(context) {
-        private val density = resources.displayMetrics.density
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = NexusDesignSystem.Palette.muted
-            style = Paint.Style.FILL
-        }
-        private var playing = false
-        private var visible = false
-        private var phase = 0f
-        private val animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
-            duration = 1_350L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                invalidate()
-            }
-        }
-
-        fun setPlaying(value: Boolean) {
-            playing = value
-            updateAnimation()
-            invalidate()
-        }
-
-        fun setVisible(value: Boolean) {
-            visible = value
-            updateAnimation()
-        }
-
-        private fun updateAnimation() {
-            if (playing && visible && animator.isStarted.not()) animator.start()
-            else if ((!playing || !visible) && animator.isStarted) animator.cancel()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val count = 23
-            val gap = 5f * density
-            val usable = width - paddingLeft - paddingRight
-            val barWidth = ((usable - gap * (count - 1)) / count).coerceAtLeast(1f)
-            val total = count * barWidth + (count - 1) * gap
-            val left = (width - total) / 2f
-            val mid = height / 2f
-            val maxHalf = height * 0.37f
-            for (index in 0 until count) {
-                val base = 0.18f + 0.82f * abs(sin(index * 0.61f + 0.35f)).toFloat()
-                val pulse = if (playing && visible) {
-                    0.28f + 0.72f * abs(sin(phase + index * 0.48f)).toFloat()
-                } else 0.42f + base * 0.26f
-                val half = (maxHalf * base * pulse).coerceAtLeast(3f * density)
-                val x = left + index * (barWidth + gap)
-                canvas.drawRoundRect(
-                    x, mid - half, x + barWidth, mid + half,
-                    barWidth / 2f, barWidth / 2f, paint
-                )
-            }
-        }
-    }
-
-    private class TransportGlyph(private val playing: Boolean) : android.graphics.drawable.Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = NexusDesignSystem.Palette.metalForeground
-        }
-        override fun draw(canvas: Canvas) {
-            val bounds = bounds
-            val size = minOf(bounds.width(), bounds.height()) * 0.38f
-            val left = bounds.centerX() - size / 2f
-            val top = bounds.centerY() - size / 2f
-            if (playing) {
-                canvas.drawRoundRect(left, top, left + size * 0.3f, top + size, size * 0.08f, size * 0.08f, paint)
-                canvas.drawRoundRect(left + size * 0.65f, top, left + size, top + size, size * 0.08f, size * 0.08f, paint)
-            } else {
-                val path = Path().apply {
-                    moveTo(left, top)
-                    lineTo(left + size, bounds.centerY().toFloat())
-                    lineTo(left, top + size)
-                    close()
-                }
-                canvas.drawPath(path, paint)
-            }
-        }
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Android graphics API")
-        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-    }
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 }
