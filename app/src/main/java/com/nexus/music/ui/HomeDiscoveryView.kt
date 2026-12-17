@@ -197,7 +197,7 @@ class HomeDiscoveryView(
         })
         labels.addView(TextView(context).apply {
             text = detail
-            textSize = 10f
+            textSize = 11f
             setTextColor(muted)
             maxLines = 1
         })
@@ -220,18 +220,12 @@ class HomeDiscoveryView(
             }, LayoutParams(dp(4), -1).apply { marginEnd = dp(6) })
             addView(TextView(context).apply {
                 text = category.label
-                textSize = 12.5f
+                textSize = 13f
                 setTextColor(ink)
                 typeface = bold
                 maxLines = 1
                 includeFontPadding = false
             }, LayoutParams(0, -2, 1f))
-            addView(TextView(context).apply {
-                text = "›"
-                textSize = 17f
-                setTextColor(muted)
-                gravity = Gravity.CENTER
-            }, LayoutParams(dp(14), -1))
         }
 
     private fun mixButton(
@@ -262,7 +256,7 @@ class HomeDiscoveryView(
         val sub = detailView ?: TextView(context)
         sub.apply {
             text = detail
-            textSize = 10f
+            textSize = 11f
             setTextColor(muted)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
