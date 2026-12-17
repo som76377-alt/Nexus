@@ -10,7 +10,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.StateListDrawable
-import androidx.core.content.res.ResourcesCompat
 
 /**
  * Classic desktop-authoring visual system adapted for a portrait phone.
