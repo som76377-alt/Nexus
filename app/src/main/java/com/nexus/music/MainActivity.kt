@@ -1908,7 +1908,11 @@ class MainActivity : Activity() {
             loadHomeShelves(reroll = true)
             true
         }
-        val artFrame = FrameLayout(this)
+        val artFrame = FrameLayout(this).apply {
+            background = NexusDesignSystem.Materials.recessed(this@MainActivity, NexusDesignSystem.Palette.surface)
+            setPadding(dp(1), dp(1), dp(1), dp(1))
+            clipToOutline = true
+        }
         val art = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = NexusDesignSystem.Materials.recessed(this@MainActivity, NexusDesignSystem.Palette.surface)
@@ -1964,7 +1968,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "More actions for " + track.title
             setOnClickListener { showTrackMenu(this, track) }
-        })
+        }, LinearLayout.LayoutParams(dp(40), dp(42)))
         tile.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         return tile
     }
