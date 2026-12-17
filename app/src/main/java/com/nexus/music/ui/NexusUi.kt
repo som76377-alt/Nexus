@@ -176,7 +176,7 @@ object NexusUi {
                 }
                 val label = TextView(context).apply {
                     text = labelFor(destination)
-                    textSize = 11.5f
+                    textSize = 12f
                     includeFontPadding = false
                     maxLines = 1
                     setTextColor(Colors.foreground)
@@ -319,7 +319,7 @@ object NexusUi {
             includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
         }
-        val elapsed = text(context, "0:00", 9.5f, timeGrey, maxLines = 1).apply {
+        val elapsed = text(context, "0:00", 10f, timeGrey, maxLines = 1).apply {
             includeFontPadding = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
