@@ -84,6 +84,16 @@ object NexusDesignSystem {
         const val minimumTouchTarget = 44
     }
 
+    object TypeScale {
+        const val micro = 10f
+        const val caption = 11f
+        const val supporting = 12f
+        const val body = 14f
+        const val section = 15f
+        const val screenTitle = 18f
+        const val pageTitle = 20f
+    }
+
     object Shape {
         const val control = 0
         const val media = 0
