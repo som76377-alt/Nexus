@@ -3,12 +3,14 @@ package com.nexus.music.ui
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.nexus.music.R
 import com.nexus.music.catalog.YoutubeSearchScope
 
 data class HomeDiscoveryCategory(
@@ -27,7 +29,10 @@ data class HomeDiscoveryGroup(
     val id: String = title
 )
 
-/** Focused Home: library shortcuts, colorful genre presets, and listening-based mixes. */
+/**
+ * Home screen for the classic desktop-editor direction.
+ * It keeps the existing History, Playlists, preset and mix actions; only presentation changes.
+ */
 class HomeDiscoveryView(
     context: Context,
     private val onHistory: () -> Unit,
@@ -42,7 +47,7 @@ class HomeDiscoveryView(
 ) : LinearLayout(context) {
     private val ink = NexusDesignSystem.Palette.foreground
     private val muted = NexusDesignSystem.Palette.muted
-    private val boldTypeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
+    private val bold = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
     private val dailySubtitle = TextView(context)
     private val weeklySubtitle = TextView(context)
     private var dailyCard: View? = null
@@ -50,99 +55,81 @@ class HomeDiscoveryView(
 
     init {
         orientation = VERTICAL
-        setPadding(0, dp(5), 0, dp(30))
+        setPadding(dp(2), dp(2), dp(2), dp(18))
 
-        addView(TextView(context).apply {
-            text = "Nexus"
-            textSize = 31f
+        val heading = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = NexusDesignSystem.Materials.panel(context)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        heading.addView(TextView(context).apply {
+            text = "Music library"
+            textSize = 20f
             setTextColor(ink)
-            typeface = boldTypeface
-            letterSpacing = -0.025f
-        }, LayoutParams(-1, -2))
-
-        addView(TextView(context).apply {
-            text = "YOUR MUSIC, YOUR WAY"
-            textSize = 10f
-            letterSpacing = 0.16f
+            typeface = bold
+            includeFontPadding = false
+        })
+        heading.addView(TextView(context).apply {
+            text = "Recently played music and personal mixes"
+            textSize = 12f
             setTextColor(muted)
-            typeface = boldTypeface
-            setPadding(0, dp(4), 0, dp(18))
-        }, LayoutParams(-1, -2))
+            setPadding(0, dp(3), 0, 0)
+        })
+        addView(heading, LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         val shortcuts = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        shortcuts.addView(shortcut("History", "Your recent listens", onHistory), LayoutParams(0, dp(62), 1f).apply {
-            marginEnd = dp(8)
-        })
-        shortcuts.addView(shortcut("Playlists", "Your collections", onPlaylists), LayoutParams(0, dp(62), 1f))
+        shortcuts.addView(shortcut("History", "Recent listens", R.drawable.ic_nexus_history, onHistory),
+            LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(6) })
+        shortcuts.addView(shortcut("Playlists", "Your collections", R.drawable.ic_nexus_playlist, onPlaylists),
+            LayoutParams(0, dp(58), 1f))
         addView(shortcuts, LayoutParams(-1, -2))
 
-        addSectionHeading("CHOOSE A SOUND", "Tap a preset to start a related mix")
+        addSectionHeading("Genres and activities", "Choose a preset to start a related mix")
         categories.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
             pair.forEachIndexed { index, category ->
-                row.addView(
-                    presetCard(category),
-                    LayoutParams(0, dp(104), 1f).apply {
-                        if (index == 0) marginEnd = dp(9)
-                    }
-                )
+                row.addView(presetCard(category), LayoutParams(0, dp(76), 1f).apply {
+                    if (index == 0) marginEnd = dp(6)
+                })
             }
-            if (pair.size == 1) {
-                row.addView(TextView(context), LayoutParams(0, dp(104), 1f))
-            }
-            addView(row, LayoutParams(-1, dp(104)).apply {
-                bottomMargin = dp(9)
-            })
+            if (pair.size == 1) row.addView(View(context), LayoutParams(0, dp(76), 1f))
+            addView(row, LayoutParams(-1, dp(76)).apply { bottomMargin = dp(6) })
         }
 
-        addSectionHeading("YOUR MIXES", "Built from what you have been playing")
+        addSectionHeading("Your mixes", "Made from your listening history")
         val mixScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, 0, dp(6), 0)
+            setPadding(0, dp(1), dp(5), dp(3))
         }
         val mixRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         dailyCard = mixCard(
-                title = "Daily Mood Playlist",
-                kicker = "LAST 24 HOURS",
-                subtitle = countText("day", dailyCount),
-                start = Color.rgb(132, 51, 86),
-                end = Color.rgb(205, 91, 104),
-                subtitleView = dailySubtitle,
-                action = onDailyMix
-            )
-        mixRow.addView(dailyCard, LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) })
+            "Daily Mood Playlist", "Last 24 hours", countText("day", dailyCount),
+            Color.rgb(145, 76, 91), dailySubtitle, onDailyMix
+        )
+        mixRow.addView(dailyCard, LayoutParams(dp(196), dp(92)).apply { marginEnd = dp(7) })
         weeklyCard = mixCard(
-                title = "Weekly Playlist",
-                kicker = "LAST 7 DAYS",
-                subtitle = countText("week", weeklyCount),
-                start = Color.rgb(35, 91, 111),
-                end = Color.rgb(63, 151, 148),
-                subtitleView = weeklySubtitle,
-                action = onWeeklyMix
-            )
-        mixRow.addView(weeklyCard, LayoutParams(dp(252), dp(126)).apply { marginEnd = dp(10) })
+            "Weekly Playlist", "Last 7 days", countText("week", weeklyCount),
+            Color.rgb(54, 105, 135), weeklySubtitle, onWeeklyMix
+        )
+        mixRow.addView(weeklyCard, LayoutParams(dp(196), dp(92)).apply { marginEnd = dp(7) })
         mixRow.addView(
             mixCard(
-                title = "Blend Playlist",
-                kicker = "TWO LISTENING TASTES",
-                subtitle = "Songs played together in your room",
-                start = Color.rgb(83, 59, 124),
-                end = Color.rgb(137, 89, 165),
-                action = onBlend
+                "Blend Playlist", "Shared room listens",
+                "Tracks heard together in your room",
+                Color.rgb(105, 78, 132), null, onBlend
             ),
-            LayoutParams(dp(252), dp(126))
+            LayoutParams(dp(196), dp(92))
         )
         mixScroll.addView(mixRow)
-        addView(mixScroll, LayoutParams(-1, dp(134)))
-
+        addView(mixScroll, LayoutParams(-1, dp(98)))
         updateMixCounts(dailyCount, weeklyCount)
     }
 
@@ -153,136 +140,142 @@ class HomeDiscoveryView(
         weeklyCard?.visibility = if (weeklyCount > 0) View.VISIBLE else View.GONE
     }
 
-    private fun countText(period: String, count: Int): String =
-        if (count <= 0) "Waiting for your $period listens"
-        else "$count tracks from your $period"
+    private fun shortcut(title: String, detail: String, iconResource: Int, action: () -> Unit) =
+        LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(6), dp(5))
+            background = NexusDesignSystem.Materials.button(context)
+            isClickable = true
+            isFocusable = true
+            contentDescription = title
+            setOnClickListener { action() }
+            addView(ImageView(context).apply {
+                setImageResource(iconResource)
+                imageTintList = android.content.res.ColorStateList.valueOf(ink)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LayoutParams(dp(28), dp(28)))
+            val labels = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(7), 0, 0, 0)
+            }
+            labels.addView(TextView(context).apply {
+                text = title
+                textSize = 14f
+                setTextColor(ink)
+                typeface = bold
+                includeFontPadding = false
+            })
+            labels.addView(TextView(context).apply {
+                text = detail
+                textSize = 11f
+                setTextColor(muted)
+                maxLines = 1
+            })
+            addView(labels, LayoutParams(0, -2, 1f))
+        }
 
     private fun addSectionHeading(title: String, subtitle: String) {
         addView(TextView(context).apply {
             text = title
-            textSize = 12f
-            letterSpacing = 0.13f
+            textSize = 15f
             setTextColor(ink)
-            typeface = boldTypeface
-            setPadding(0, dp(22), 0, dp(4))
+            typeface = bold
+            includeFontPadding = false
+            setPadding(dp(2), dp(14), 0, dp(2))
         }, LayoutParams(-1, -2))
         addView(TextView(context).apply {
             text = subtitle
             textSize = 12f
             setTextColor(muted)
-            setPadding(0, 0, 0, dp(10))
+            setPadding(dp(2), 0, 0, dp(7))
         }, LayoutParams(-1, -2))
     }
 
-    private fun shortcut(title: String, detail: String, action: () -> Unit) =
-        LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(12), dp(8))
-            background = roundedSurface()
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
-            addView(TextView(context).apply {
-                text = title
-                textSize = 15f
-                setTextColor(ink)
-                typeface = boldTypeface
-            })
-            addView(TextView(context).apply {
-                text = detail
-                textSize = 11f
-                setTextColor(muted)
-                setPadding(0, dp(2), 0, 0)
-            })
-        }
-
-    private fun mixCard(
-        title: String,
-        kicker: String,
-        subtitle: String,
-        start: Int,
-        end: Int,
-        subtitleView: TextView? = null,
-        action: () -> Unit
-    ) = LinearLayout(context).apply {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(15), dp(12), dp(14), dp(12))
-        background = gradient(start, end, 20)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { action() }
-        addView(TextView(context).apply {
-            text = kicker
-            textSize = 9f
-            letterSpacing = 0.13f
-            setTextColor(Color.argb(220, 255, 255, 255))
-            typeface = boldTypeface
-        })
-        addView(TextView(context).apply {
-            text = title
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            typeface = boldTypeface
-            maxLines = 1
-            setPadding(0, dp(7), 0, dp(3))
-        })
-        val description = subtitleView ?: TextView(context)
-        description.apply {
-            text = subtitle
-            textSize = 11f
-            setTextColor(Color.argb(235, 255, 255, 255))
-            maxLines = 1
-        }
-        addView(description)
-    }
+    private fun countText(period: String, count: Int): String =
+        if (count <= 0) "Waiting for your $period listens"
+        else "$count tracks from your $period"
 
     private fun presetCard(category: HomeDiscoveryCategory) =
         LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13), dp(10), dp(10), dp(10))
-            background = gradient(category.startColor, category.endColor, 17)
+            setPadding(dp(6), dp(5), dp(7), dp(5))
+            background = NexusDesignSystem.Materials.button(context)
             isClickable = true
             isFocusable = true
             contentDescription = "Play ${category.label} mix"
             setOnClickListener { onCategorySelected(category) }
-            addView(TextView(context).apply {
+
+            val accent = View(context).apply {
+                setBackgroundColor(category.startColor)
+            }
+            addView(accent, LayoutParams(dp(5), -1).apply { marginEnd = dp(7) })
+            val labels = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            labels.addView(TextView(context).apply {
                 text = category.label
-                textSize = 16f
-                setTextColor(Color.WHITE)
-                typeface = boldTypeface
+                textSize = 13.5f
+                setTextColor(ink)
+                typeface = bold
                 maxLines = 1
+                includeFontPadding = false
             })
-            addView(TextView(context).apply {
+            labels.addView(TextView(context).apply {
                 text = category.subtitle
-                textSize = 10.5f
-                setTextColor(Color.argb(230, 255, 255, 255))
+                textSize = 11f
+                setTextColor(muted)
                 maxLines = 1
-                setPadding(0, dp(4), 0, dp(5))
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
             })
-            addView(TextView(context).apply {
-                text = "PLAY MIX  ↗"
-                textSize = 9f
-                letterSpacing = 0.1f
-                setTextColor(Color.argb(240, 255, 255, 255))
-                typeface = boldTypeface
-            })
+            addView(labels, LayoutParams(0, -2, 1f))
         }
 
-    private fun gradient(start: Int, end: Int, radius: Int) = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(start, end)
-    ).apply {
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(32, 255, 255, 255))
-    }
+    private fun mixCard(
+        title: String,
+        period: String,
+        detail: String,
+        accentColor: Int,
+        countView: TextView?,
+        action: () -> Unit
+    ) = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), dp(7), dp(8), dp(7))
+        background = NexusDesignSystem.Materials.button(context)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { action() }
 
-    private fun roundedSurface() = GradientDrawable().apply {
-        setColor(NexusDesignSystem.Palette.surface)
-        cornerRadius = dp(16).toFloat()
-        setStroke(dp(1), Color.argb(48, 255, 255, 255))
+        val line = View(context).apply { setBackgroundColor(accentColor) }
+        addView(line, LayoutParams(-1, dp(4)).apply { bottomMargin = dp(5) })
+        addView(TextView(context).apply {
+            text = title
+            textSize = 13f
+            setTextColor(ink)
+            typeface = bold
+            maxLines = 1
+            includeFontPadding = false
+        })
+        addView(TextView(context).apply {
+            text = period
+            textSize = 10.5f
+            setTextColor(muted)
+            setPadding(0, dp(2), 0, 0)
+        })
+        val detailView = countView ?: TextView(context)
+        detailView.apply {
+            text = detail
+            textSize = 11f
+            setTextColor(muted)
+            maxLines = 1
+            setPadding(0, dp(2), 0, 0)
+        }
+        addView(detailView)
     }
 
     private fun dp(value: Int): Int =
