@@ -149,6 +149,7 @@ object NexusUi {
         init {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            background = NexusDesignSystem.Materials.panel(context, NexusDesignSystem.Palette.panel)
             setPadding(dp(context, 3), dp(context, 2), dp(context, 3), dp(context, 2))
             background = NexusDesignSystem.Materials.panel(context, NexusDesignSystem.Palette.panel)
             destinations.forEach { destination ->
@@ -207,7 +208,7 @@ object NexusUi {
                 val selected = destination == selectedDestination
                 cells[destination]?.apply {
                     background = if (selected) {
-                        NexusDesignSystem.Materials.button(context, primary = true)
+                        NexusDesignSystem.Materials.recessed(context, NexusDesignSystem.Palette.document)
                     } else {
                         NexusDesignSystem.Materials.button(context)
                     }
