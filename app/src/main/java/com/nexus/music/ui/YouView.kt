@@ -91,7 +91,7 @@ class YouView(
         setPadding(dp(7), 0, dp(7), 0)
         addView(TextView(context).apply {
             text = label
-            textSize = 12.5f
+            textSize = 13f
             setTextColor(ink)
         }, LayoutParams(0, -2, 1f))
         addView(TextView(context).apply {
@@ -115,7 +115,7 @@ class YouView(
         val labels = LinearLayout(context).apply { orientation = VERTICAL }
         labels.addView(TextView(context).apply {
             text = title
-            textSize = 12.5f
+            textSize = 13f
             setTextColor(ink)
             typeface = Typeface.create(NexusDesignSystem.Type.interfaceText(context), Typeface.BOLD)
         })
