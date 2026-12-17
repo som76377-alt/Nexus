@@ -358,9 +358,8 @@ object NexusUi {
             addView(subtitle, LinearLayout.LayoutParams(-1, dp(context, 16)))
         }
 
-        // These are the solid media transport shapes from the Android notification reference.
-        // Their actions remain the requested ±10-second seeks, not track changes.
-        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_skip_previous_24) {
+        // Match the displayed 10-second seek vectors to the actions they trigger.
+        val rewind = iconButton("Rewind 10 seconds", R.drawable.ic_mini_replay_10_24) {
             onRewindTen()
         }
         val playPause = iconButton("Play", R.drawable.ic_mini_play_arrow_24) {
@@ -368,7 +367,7 @@ object NexusUi {
         }.apply {
             isEnabled = false
         }
-        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_skip_next_24) {
+        val forward = iconButton("Forward 10 seconds", R.drawable.ic_mini_forward_10_24) {
             onForwardTen()
         }
 
