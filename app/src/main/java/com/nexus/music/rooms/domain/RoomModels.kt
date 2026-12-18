@@ -110,7 +110,9 @@ data class LocalPlaybackSnapshot(
     val isBuffering: Boolean = false,
     val isReady: Boolean = false,
     val positionMs: Long = 0L,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    /** A source-scoped local stream recovery is active; room reconciliation must not re-prepare it. */
+    val isRecovering: Boolean = false
 )
 
 enum class RoomConnectionState {
@@ -125,6 +127,7 @@ sealed interface RoomRealtimeSignal {
     data object PlaybackInvalidated : RoomRealtimeSignal
     data class PlaybackUpdated(val snapshot: RoomPlaybackSnapshot) : RoomRealtimeSignal
     data object ChatInvalidated : RoomRealtimeSignal
+    data object ChatReceiptInvalidated : RoomRealtimeSignal
     data class StartScheduled(
         val revision: Long,
         val sourceId: String,
@@ -146,6 +149,7 @@ data class RoomControllerState(
     val lastError: String? = null,
     val realtimeConnected: Boolean = false,
     val chatSignalVersion: Long = 0L,
+    val chatReceiptSignalVersion: Long = 0L,
     /** Non-error progress shown while a room operation is running. */
     val statusMessage: String? = null
 )
