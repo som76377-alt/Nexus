@@ -370,10 +370,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             if (view.height != oldHeight && chatWasAtBottomBeforeResize) {
                 view.post {
                     if (chatAdapter.itemCount > 0) {
-                        chatLayoutManager.scrollToPositionWithOffset(chatAdapter.itemCount - 1, 0)
-                        newMessageBadge.visibility = View.GONE
-                        chatWasAtBottomBeforeResize = true
-                        markRoomMessagesSeen()
+                        scrollChatToBottom()
                     }
                 }
             }
@@ -943,11 +940,20 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private fun scrollChatToBottom() {
         if (!::chatRecyclerView.isInitialized || chatAdapter.itemCount == 0) return
         chatRecyclerView.post {
-            if (chatAdapter.itemCount == 0) return@post
-            chatLayoutManager.scrollToPositionWithOffset(chatAdapter.itemCount - 1, 0)
-            chatWasAtBottomBeforeResize = true
-            newMessageBadge.visibility = View.GONE
-            markRoomMessagesSeen()
+            val lastPosition = chatAdapter.itemCount - 1
+            if (lastPosition < 0) return@post
+            chatLayoutManager.scrollToPosition(lastPosition)
+            chatRecyclerView.post {
+                val lastRow = chatLayoutManager.findViewByPosition(lastPosition)
+                if (lastRow != null) {
+                    val viewportBottom = chatRecyclerView.height - chatRecyclerView.paddingBottom
+                    val delta = lastRow.bottom - viewportBottom
+                    if (delta != 0) chatRecyclerView.scrollBy(0, delta)
+                }
+                chatWasAtBottomBeforeResize = isChatNearBottom()
+                newMessageBadge.visibility = View.GONE
+                markRoomMessagesSeen()
+            }
         }
     }
 
