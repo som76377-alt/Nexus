@@ -61,6 +61,12 @@
 | J4 remote provider config + NewPipeExtractor PR automation | DONE — squash-merged to integration | `dae8b340debcaddf38c11a980faf362e14de88de` (PR #85; tested head `0b456b8bb9d991c966620af3cdf67caa9ee9563d`) | [Android CI #826](https://github.com/som76377-alt/Nexus/actions/runs/43384317018) — success; Web Room Test skipped by path filter (no room/web paths changed; prior integration Web Room Test #395 passed) | S1–S8 unchanged; no SPEC edits | +360 / −3 (9 files) | Adds allowlisted data-only provider order/enabled config with ETag refresh, last-good persistence and bundled offline defaults; resolver updates are atomic and limited to existing adapters. Adds weekly/manual NewPipeExtractor dependency PR workflow with no auto-merge or live YouTube test. Android lint, unit tests, debug APK, release compile/chaos guard, unsigned-release guard and artifact upload passed. Remote config and provider playback on physical devices remain UNVERIFIED; the main-branch config URL becomes live when integration is later promoted to main. |
 
 
+## Room playback recovery coordination — code-level fix pending CI
+
+| Task | Status | Head SHA | CI | Learning |
+|---|---|---|---|---|
+| Prevent room reconciliation from replacing a stream while PlaybackService owns local provider recovery; add source-scoped recovery state and audio underrun/error diagnostics | IN PROGRESS | pending | pending | The same-source non-ready condition was independently handled by PlaybackService local stream recovery and ServiceRoomController room reconciliation. Room reconciliation now defers while source-scoped local recovery is active, then resumes polling/reconciliation after success or explicit retry. Added a deterministic regression test and debug playback underrun/error events. Audio crackling and recovery stability remain UNVERIFIED on two physical devices; no buffer/timeout/retry values changed. |
+
 ## Consolidation preparation — branch repair and owner authorization
 | Task | Status | Commit | CI run | Learning |
 |---|---|---|---|---|
