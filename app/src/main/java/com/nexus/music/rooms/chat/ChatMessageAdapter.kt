@@ -41,32 +41,32 @@ internal class ChatMessageAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageHolder {
-        val row = LinearLayout(appContext).apply {
+        val row = LinearLayout(rowContext).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = RecyclerView.LayoutParams(-1, -2)
         }
-        val bubble = LinearLayout(appContext).apply {
+        val bubble = LinearLayout(rowContext).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), dp(8), dp(11), dp(7))
         }
-        val body = TextView(appContext).apply {
+        val body = TextView(rowContext).apply {
             includeFontPadding = false
             textSize = 13f
             typeface = interfaceTypeface
             setLineSpacing(dp(1).toFloat(), 1f)
         }
         bubble.addView(body, LinearLayout.LayoutParams(-2, -2))
-        val footer = LinearLayout(appContext).apply {
+        val footer = LinearLayout(rowContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val time = TextView(appContext).apply {
+        val time = TextView(rowContext).apply {
             includeFontPadding = false
             textSize = 8.5f
             typeface = interfaceTypeface
             maxLines = 1
         }
-        val icon = ImageView(appContext).apply {
+        val icon = ImageView(rowContext).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         footer.addView(time, LinearLayout.LayoutParams(-2, -2))
