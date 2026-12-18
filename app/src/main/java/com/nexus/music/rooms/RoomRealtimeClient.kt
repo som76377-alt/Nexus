@@ -38,6 +38,7 @@ internal class RoomRealtimeClient(
     private val scope: CoroutineScope,
     private val onPlaybackSignal: (RoomPlaybackSnapshot?) -> Unit,
     private val onChatSignal: () -> Unit,
+    private val onReceiptSignal: () -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit
 ) {
@@ -147,7 +148,8 @@ internal class RoomRealtimeClient(
                             val data = message.optJSONObject("payload")
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
-                                "room_messages", "room_message_receipts" -> onChatSignal()
+                                "room_messages" -> onChatSignal()
+                                "room_message_receipts" -> onReceiptSignal()
                             }
                         }
                         "broadcast" -> {

@@ -1,3 +1,9 @@
+## Chat PR 1 — client-side instant and incremental chat
+
+| Task | Status | Head SHA | CI | Learning |
+|---|---|---|---|---|
+| Replace full-history chat refresh with optimistic UUID sends, incremental message cursors, diffable rows, cheap receipt-only refresh, receipt coalescing and visible-only seen state | PASS (CI); DEVICE UNVERIFIED | `b2785721033f91d1b8d60f2d8c43100510e80140` | [Android CI #1303](https://github.com/som76377-alt/Nexus/actions/runs/50199767935) — success; [Web Room Test #688](https://github.com/som76377-alt/Nexus/actions/runs/50199767954) — success | PR #158 is client-only; approved room styling is preserved, with no Supabase schema/backend changes. Live extractor smoke test was skipped. Send/read latency, peer delivery timing, keyboard/scroll behavior and mobile-data/Wi-Fi behavior remain UNVERIFIED on both phones. |
+
 # Nexus integration work log
 
 ## Stream resolver resilience baseline (R0)

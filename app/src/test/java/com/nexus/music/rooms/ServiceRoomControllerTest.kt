@@ -1366,7 +1366,7 @@ class ServiceRoomControllerTest {
 
     // SPEC: S7
     @Test
-    fun chatInvalidationUpdatesUiStateWithoutTouchingPlaybackRevision() = runTest {
+    fun chatAndReceiptSignalsUpdateSeparateUiVersionsWithoutTouchingPlayback() = runTest {
         val repository = FakeRoomRepository()
         val player = FakeRoomPlayer()
         val controller = newController(repository, player)
@@ -1375,9 +1375,11 @@ class ServiceRoomControllerTest {
             controller.attach("room-3")
             runCurrent()
             repository.emit(RoomRealtimeSignal.ChatInvalidated)
+            repository.emit(RoomRealtimeSignal.ChatReceiptInvalidated)
             runCurrent()
 
             assertEquals(1L, controller.state.value.chatSignalVersion)
+            assertEquals(1L, controller.state.value.chatReceiptSignalVersion)
             assertEquals(0L, controller.state.value.playback?.revision ?: 0L)
             assertTrue(repository.published.isEmpty())
         } finally {
