@@ -1,3 +1,9 @@
+## Chat PR 1 — client-side instant and incremental chat (implementation pending CI)
+
+| Task | Status | Head SHA | CI | Learning |
+|---|---|---|---|---|
+| Replace full-history chat refresh with optimistic UUID sends, incremental message cursors, diffable rows, cheap receipt-only refresh, receipt coalescing and visible-only seen state | IN PROGRESS | pending | pending | PR 1 is client-only. The approved room bubble styling is retained; backend schema and Supabase state are unchanged. Real send/read latency, keyboard/scroll behavior and two-phone delivery remain UNVERIFIED until physical-device tests. |
+
 # Nexus integration work log
 
 ## Stream resolver resilience baseline (R0)

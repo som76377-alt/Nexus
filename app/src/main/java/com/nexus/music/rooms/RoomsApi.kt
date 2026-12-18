@@ -18,8 +18,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.text.SimpleDateFormat
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -33,6 +39,7 @@ data class RoomMessage(
     val body: String,
     val createdAt: String
 )
+data class RoomMessageCursor(val createdAt: String, val id: String)
 data class RoomPlayback(
     val sourceId: String,
     val sourceUrl: String,
@@ -200,16 +207,70 @@ class RoomsApi(context: Context) {
         ).trim().equals("true", ignoreCase = true)
     }
 
-    suspend fun loadMessages(roomId: String): List<RoomMessage> = withContext(Dispatchers.IO) {
-        val rows = JSONArray(
-            apiRequest(
-                "GET",
-                "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
-                    "&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=100",
-                null
-            )
+    suspend fun loadMessages(roomId: String, limit: Int = 50): List<RoomMessage> =
+        withContext(Dispatchers.IO) {
+            parseRoomMessages(
+                apiRequest(
+                    "GET",
+                    "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
+                        "&room_id=eq.${encodeFilter(roomId)}&order=created_at.desc,id.desc&limit=${limit.coerceIn(1, 100)}",
+                    null
+                )
+            ).asReversed()
+        }
+
+    suspend fun loadMessagesAfter(
+        roomId: String,
+        cursor: RoomMessageCursor,
+        limit: Int = 50
+    ): List<RoomMessage> = withContext(Dispatchers.IO) {
+        val created = encodeFilter(cursor.createdAt)
+        val id = encodeFilter(cursor.id)
+        val rows = apiRequest(
+            "GET",
+            "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
+                "&room_id=eq.${encodeFilter(roomId)}" +
+                "&or=(created_at.gt.$created,and(created_at.eq.$created,id.gt.$id))" +
+                "&order=created_at.asc,id.asc&limit=${limit.coerceIn(1, 100)}",
+            null
         )
-        buildList {
+        parseRoomMessages(rows)
+    }
+
+    suspend fun loadMessagesBefore(
+        roomId: String,
+        cursor: RoomMessageCursor,
+        limit: Int = 50
+    ): List<RoomMessage> = withContext(Dispatchers.IO) {
+        val created = encodeFilter(cursor.createdAt)
+        val id = encodeFilter(cursor.id)
+        val rows = apiRequest(
+            "GET",
+            "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
+                "&room_id=eq.${encodeFilter(roomId)}" +
+                "&or=(created_at.lt.$created,and(created_at.eq.$created,id.lt.$id))" +
+                "&order=created_at.desc,id.desc&limit=${limit.coerceIn(1, 100)}",
+            null
+        )
+        parseRoomMessages(rows).asReversed()
+    }
+
+    private suspend fun loadMessageById(roomId: String, id: String): RoomMessage? {
+        val rows = apiRequest(
+            "GET",
+            "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
+                "&room_id=eq.${encodeFilter(roomId)}&id=eq.${encodeFilter(id)}&limit=1",
+            null
+        )
+        return parseRoomMessages(rows).firstOrNull()
+    }
+
+    private fun encodeFilter(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun parseRoomMessages(raw: String): List<RoomMessage> {
+        val rows = JSONArray(raw)
+        return buildList {
             for (index in 0 until rows.length()) {
                 val row = rows.getJSONObject(index)
                 add(
@@ -221,8 +282,13 @@ class RoomsApi(context: Context) {
                     )
                 )
             }
-        }.asReversed()
+        }
     }
+
+    private fun messageTimestampNow(): String =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
 
     suspend fun setTyping(roomId: String, isTyping: Boolean) = withContext(Dispatchers.IO) {
         apiRequest(
@@ -258,23 +324,35 @@ class RoomsApi(context: Context) {
         else raw.removeSurrounding("\"")
     }
 
-    suspend fun sendMessage(roomId: String, senderId: String, body: String) =
-        withContext(Dispatchers.IO) {
-            val clean = body.trim()
-            if (clean.isEmpty() || clean.length > 2000) {
-                throw IOException("Messages must contain 1–2000 characters.")
-            }
-            val payload = JSONObject()
-                .put("room_id", roomId)
-                .put("sender_id", senderId)
-                .put("body", clean)
-            apiRequest(
-                "POST",
-                "/rest/v1/room_messages",
-                payload.toString(),
-                prefer = "return=minimal"
-            )
+    suspend fun sendMessage(
+        roomId: String,
+        senderId: String,
+        body: String,
+        messageId: String = UUID.randomUUID().toString()
+    ): RoomMessage = withContext(Dispatchers.IO) {
+        val clean = body.trim()
+        require(messageId.isNotBlank()) { "Message ID must not be blank." }
+        if (clean.isEmpty() || clean.length > 2000) {
+            throw IOException("Messages must contain 1–2000 characters.")
         }
+        val optimistic = RoomMessage(messageId, senderId, clean, messageTimestampNow())
+        val payload = JSONObject()
+            .put("id", messageId)
+            .put("room_id", roomId)
+            .put("sender_id", senderId)
+            .put("body", clean)
+        // Reusing the client UUID makes a retry safe after a lost acknowledgement.
+        // PostgREST ignores a duplicate id; only that idempotent case needs a follow-up GET.
+        val response = apiRequest(
+            "POST",
+            "/rest/v1/room_messages?on_conflict=id",
+            payload.toString(),
+            prefer = "resolution=ignore-duplicates,return=representation"
+        )
+        parseRoomMessages(response).firstOrNull()
+            ?: loadMessageById(roomId, messageId)
+            ?: optimistic
+    }
 
     suspend fun loadPlayback(roomId: String): RoomPlayback? = withContext(Dispatchers.IO) {
         val rows = JSONArray(

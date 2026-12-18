@@ -214,6 +214,11 @@ internal class ServiceRoomController(
                             chatSignalVersion = mutableState.value.chatSignalVersion + 1L
                         )
                     }
+                    RoomRealtimeSignal.ChatReceiptInvalidated -> {
+                        mutableState.value = mutableState.value.copy(
+                            chatReceiptSignalVersion = mutableState.value.chatReceiptSignalVersion + 1L
+                        )
+                    }
                     is RoomRealtimeSignal.StartScheduled -> {
                         onBarrierStartScheduled(
                             roomId = roomId,

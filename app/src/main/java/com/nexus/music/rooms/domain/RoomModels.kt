@@ -125,6 +125,7 @@ sealed interface RoomRealtimeSignal {
     data object PlaybackInvalidated : RoomRealtimeSignal
     data class PlaybackUpdated(val snapshot: RoomPlaybackSnapshot) : RoomRealtimeSignal
     data object ChatInvalidated : RoomRealtimeSignal
+    data object ChatReceiptInvalidated : RoomRealtimeSignal
     data class StartScheduled(
         val revision: Long,
         val sourceId: String,
@@ -146,6 +147,7 @@ data class RoomControllerState(
     val lastError: String? = null,
     val realtimeConnected: Boolean = false,
     val chatSignalVersion: Long = 0L,
+    val chatReceiptSignalVersion: Long = 0L,
     /** Non-error progress shown while a room operation is running. */
     val statusMessage: String? = null
 )

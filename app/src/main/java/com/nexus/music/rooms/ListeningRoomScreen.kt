@@ -22,7 +22,13 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.nexus.music.rooms.chat.ChatDeliveryState
+import com.nexus.music.rooms.chat.ChatMessageAdapter
+import com.nexus.music.rooms.chat.ChatMessageReducer
+import com.nexus.music.rooms.chat.ChatMessageState
+import com.nexus.music.rooms.chat.ReceiptCoalescer
 import android.widget.TextView
 import android.widget.Toast
 import com.nexus.music.R
@@ -68,8 +74,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private lateinit var roomCodeButton: LinearLayout
     private lateinit var roomCodeLabel: TextView
     private lateinit var pingButton: LinearLayout
-    private lateinit var messagesBox: LinearLayout
-    private lateinit var chatScrollView: ScrollView
+    private lateinit var chatRecyclerView: RecyclerView
+    private lateinit var chatLayoutManager: LinearLayoutManager
+    private lateinit var chatAdapter: ChatMessageAdapter
     private lateinit var memberBadgesRow: LinearLayout
     private lateinit var typingIndicator: TextView
     private lateinit var newMessageBadge: TextView
@@ -84,8 +91,17 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var typingExpiryJob: Job? = null
     private var typingSendJob: Job? = null
     private var lastTypingSentAtMs = 0L
-    private var lastReadReceiptSentAtMs = 0L
     private var peerReadAtMillis = 0L
+    private var peerReadRefreshJob: Job? = null
+    private var receiptRequestJob: Job? = null
+    private val receiptCoalescer = ReceiptCoalescer()
+    private var chatMessages: List<ChatMessageState> = emptyList()
+    private var latestMessageCursor: RoomMessageCursor? = null
+    private var oldestMessageCursor: RoomMessageCursor? = null
+    private var hasMoreHistory = false
+    private var loadingOlder = false
+    private var nextOptimisticOrder = 0L
+    private var chatWasAtBottomBeforeResize = false
 
     private var playback: PlaybackConnection? = null
     private var roomId: String? = null
@@ -99,6 +115,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var roomController: RoomController? = null
     private var roomStateJob: Job? = null
     private var lastChatSignalVersion = 0L
+    private var lastChatReceiptSignalVersion = 0L
     private var initialMessagesLoaded = false
     private val handledPingMessageIds = mutableSetOf<String>()
     private var pingRequestBusy = false
@@ -260,14 +277,30 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             clipChildren = true
             clipToPadding = true
         }
-        chatScrollView = ScrollView(host).apply {
-            isFillViewport = true
-            isSmoothScrollingEnabled = true
+        chatLayoutManager = LinearLayoutManager(host).apply {
+            stackFromEnd = true
+        }
+        chatAdapter = ChatMessageAdapter(
+            context = host,
+            localUserId = { userId },
+            foreground = foreground,
+            muted = muted,
+            raised = raised,
+            formatTime = ::formatTime,
+            maxBubbleWidthPx = {
+                ((chatRecyclerView.width.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels) * 0.52f).toInt().coerceAtLeast(dp(112))
+            },
+            onRetry = ::retryMessage
+        )
+        chatRecyclerView = RecyclerView(host).apply {
+            layoutManager = chatLayoutManager
+            adapter = chatAdapter
             isNestedScrollingEnabled = false
             clipChildren = true
             clipToPadding = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            setPadding(0, 0, 0, 0)
+            setPadding(dp(10), dp(10), dp(10), dp(8))
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN,
@@ -280,12 +313,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 false
             }
         }
-        messagesBox = LinearLayout(host).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(8))
-        }
-        chatScrollView.addView(messagesBox, LinearLayout.LayoutParams(-1, -2))
-        chatFrame.addView(chatScrollView, FrameLayout.LayoutParams(-1, -1))
+        chatFrame.addView(chatRecyclerView, FrameLayout.LayoutParams(-1, -1))
         memberBadgesRow = LinearLayout(host).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -316,33 +344,37 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             background = rounded(Color.rgb(232, 235, 238), 16)
             elevation = dp(7).toFloat()
             visibility = View.GONE
-            setOnClickListener {
-                chatScrollView.post {
-                    chatScrollView.smoothScrollTo(0, messagesBox.height)
-                    newMessageBadge.visibility = View.GONE
-                    markRoomMessagesSeen()
-                }
-            }
+            setOnClickListener { scrollChatToBottom() }
         }
         chatFrame.addView(newMessageBadge, FrameLayout.LayoutParams(-2, dp(30), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(5)
         })
-        chatScrollView.setOnScrollChangeListener { _, _, _, _, _ ->
-            if (isChatNearBottom()) {
-                newMessageBadge.visibility = View.GONE
-                markRoomMessagesSeen()
-            }
-        }
-        // When the IME opens, the chat viewport becomes shorter. Re-anchor to the
-        // latest message after that resize instead of preserving the old scroll offset.
-        chatScrollView.addOnLayoutChangeListener { view, _, _, _, bottom, _, oldTop, _, oldBottom ->
-            val newHeight = bottom - view.top
-            val oldHeight = oldBottom - oldTop
-            if (newHeight < oldHeight && messageInput.hasFocus()) {
-                view.post {
-                    chatScrollView.fullScroll(View.FOCUS_DOWN)
+        chatRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (isChatNearBottom()) {
                     newMessageBadge.visibility = View.GONE
                     markRoomMessagesSeen()
+                }
+                chatWasAtBottomBeforeResize = isChatNearBottom()
+                if (!loadingOlder && hasMoreHistory &&
+                    chatLayoutManager.findFirstVisibleItemPosition() <= 1
+                ) {
+                    scope.launch { loadOlderMessages() }
+                }
+            }
+        })
+        // Keep the last item anchored across either IME open or close when the reader
+        // was at the bottom before the viewport changed.
+        chatRecyclerView.addOnLayoutChangeListener { view, _, _, _, _, _, oldTop, _, oldBottom ->
+            val oldHeight = oldBottom - oldTop
+            if (view.height != oldHeight && chatWasAtBottomBeforeResize) {
+                view.post {
+                    if (chatAdapter.itemCount > 0) {
+                        chatLayoutManager.scrollToPositionWithOffset(chatAdapter.itemCount - 1, 0)
+                        newMessageBadge.visibility = View.GONE
+                        chatWasAtBottomBeforeResize = true
+                        markRoomMessagesSeen()
+                    }
                 }
             }
         }
@@ -637,6 +669,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val sessionGeneration = roomSessionGeneration
         roomId = id
         initialMessagesLoaded = false
+        latestMessageCursor = null
+        oldestMessageCursor = null
+        hasMoreHistory = false
+        loadingOlder = false
+        chatMessages = emptyList()
+        chatAdapter.submitList(emptyList())
+        peerReadAtMillis = 0L
         handledPingMessageIds.clear()
         introPanel.visibility = View.GONE
         roomPanel.visibility = View.VISIBLE
@@ -669,6 +708,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             ActiveRoomSessionStore.save(host, id)
 
             lastChatSignalVersion = controller.state.value.chatSignalVersion
+            lastChatReceiptSignalVersion = controller.state.value.chatReceiptSignalVersion
             roomStateJob?.cancel()
             roomStateJob = scope.launch {
                 controller.state.collect { roomState ->
@@ -699,6 +739,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         } catch (error: Exception) {
                             status.text = "Chat reconnecting · ${error.message ?: "retrying"}"
                         }
+                    }
+                    if (roomState.chatReceiptSignalVersion > lastChatReceiptSignalVersion) {
+                        lastChatReceiptSignalVersion = roomState.chatReceiptSignalVersion
+                        refreshPeerReadReceipt()
                     }
                 }
             }
@@ -742,17 +786,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun startChatFallbackSync() {
         val id = roomId ?: return
-        val controller = roomController ?: return
-        val sessionGeneration = roomSessionGeneration
         if (!isActivityStarted || syncJob?.isActive == true) return
+        val sessionGeneration = roomSessionGeneration
 
         syncJob = scope.launch {
             while (isActive &&
                 roomId == id &&
                 roomSessionGeneration == sessionGeneration
             ) {
-                val realtimeHealthy = controller.state.value.realtimeConnected
-                delay(if (realtimeHealthy) 30_000L else 10_000L)
+                delay(30_000L)
                 if (roomId != id || roomSessionGeneration != sessionGeneration) break
                 try {
                     refreshMessages()
@@ -775,25 +817,31 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val sessionGeneration = roomSessionGeneration
         val requestGeneration = ++messageRefreshGeneration
         val api = PlaybackService.awaitRoomsApi()
-        val messages = api.loadMessages(id)
-        // Ignore both cross-room responses and older concurrent reads from this same room.
+        val initialLoad = !initialMessagesLoaded
+        val cursor = latestMessageCursor
+        val messages = if (initialLoad || cursor == null) {
+            api.loadMessages(id, limit = 50)
+        } else {
+            api.loadMessagesAfter(id, cursor, limit = 50)
+        }
         if (roomId != id ||
             roomSessionGeneration != sessionGeneration ||
             requestGeneration != messageRefreshGeneration
         ) return
-        val shouldFollowNewMessages = messagesBox.childCount == 0 || messagesBehindViewport() <= 15
-        if (messages.isEmpty()) {
+
+        if (initialLoad) {
             initialMessagesLoaded = true
-            if (messagesBox.childCount > 0) messagesBox.removeAllViews()
-            newMessageBadge.visibility = View.GONE
-            return
+            hasMoreHistory = messages.size >= 50
+            oldestMessageCursor = messages.firstOrNull()?.let {
+                RoomMessageCursor(it.createdAt, it.id)
+            }
         }
+        advanceNewestCursor(messages.lastOrNull())
 
         val pingMessages = messages.filter { it.body == ROOM_PING_MESSAGE_BODY }
-        if (!initialMessagesLoaded) {
-            // Do not replay pings from chat history when a room is first opened/restored.
+        if (initialLoad) {
+            // History pings stay hidden and are never replayed when a room is opened/restored.
             pingMessages.forEach { handledPingMessageIds.add(it.id) }
-            initialMessagesLoaded = true
         } else {
             pingMessages.forEach { ping ->
                 if (handledPingMessageIds.add(ping.id) && ping.senderId != userId) {
@@ -802,148 +850,169 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             }
         }
 
-        // Ping events travel through the existing room_messages realtime signal but are
-        // intentionally hidden from the visible chat transcript.
+        // Ping events are part of the ordered cursor, but never appear as chat rows.
         val visibleMessages = messages.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
-        if (visibleMessages.isEmpty()) {
-            messagesBox.removeAllViews()
-            newMessageBadge.visibility = View.GONE
-            return
-        }
-        val currentIds = (0 until messagesBox.childCount).mapNotNull { index ->
-            messagesBox.getChildAt(index).tag as? String
-        }
-        val incomingIds = visibleMessages.map { it.id }
-        if (incomingIds == currentIds) {
-            refreshPeerReadReceipt()
-            if (isChatNearBottom()) markRoomMessagesSeen()
-            return
-        }
-
-        // Realtime refreshes are append-only in normal operation. Add only the new
-        // tail so existing rows and the user's scroll position are not destroyed.
-        val canAppend = currentIds.isNotEmpty() &&
-            incomingIds.size >= currentIds.size &&
-            incomingIds.take(currentIds.size) == currentIds
-        if (canAppend) {
-            visibleMessages.drop(currentIds.size).forEach { message ->
-                messagesBox.addView(createMessageRow(message))
-            }
-        } else {
-            // A history correction or reorder is unusual; rebuild only in that case.
-            messagesBox.removeAllViews()
-            visibleMessages.forEach { message ->
-                messagesBox.addView(createMessageRow(message))
-            }
-        }
+        val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
+        val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
+        val hasIncomingRows = visibleMessages.any { it.id !in oldIds && it.senderId != userId }
+        val merged = ChatMessageReducer.reconcile(
+            current = chatMessages,
+            incoming = visibleMessages,
+            localUserId = userId,
+            peerReadAtMillis = peerReadAtMillis
+        )
+        submitChatMessages(
+            merged,
+            scrollToBottom = wasAtBottom,
+            showNewBadge = pageVisible && !wasAtBottom && hasIncomingRows
+        )
         refreshPeerReadReceipt()
-        chatScrollView.post {
-            if (shouldFollowNewMessages) {
-                // Stay with the conversation while the reader is within ~15 messages
-                // of the tail; only show the jump affordance when they are farther back.
-                chatScrollView.smoothScrollTo(0, messagesBox.height)
-                newMessageBadge.visibility = View.GONE
-                markRoomMessagesSeen()
-            } else {
+    }
+
+    private suspend fun loadOlderMessages() {
+        val id = roomId ?: return
+        val cursor = oldestMessageCursor ?: return
+        if (!hasMoreHistory || loadingOlder) return
+        loadingOlder = true
+        val sessionGeneration = roomSessionGeneration
+        try {
+            val page = PlaybackService.awaitRoomsApi().loadMessagesBefore(id, cursor, limit = 50)
+            if (roomId != id || roomSessionGeneration != sessionGeneration) return
+            if (page.isEmpty()) {
+                hasMoreHistory = false
+                return
+            }
+            oldestMessageCursor = page.firstOrNull()?.let {
+                RoomMessageCursor(it.createdAt, it.id)
+            }
+            hasMoreHistory = page.size >= 50
+            // Older history pings are hidden and never replayed.
+            page.filter { it.body == ROOM_PING_MESSAGE_BODY }
+                .forEach { handledPingMessageIds.add(it.id) }
+            val visible = page.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
+            val firstVisible = chatLayoutManager.findFirstVisibleItemPosition()
+            val firstTop = chatLayoutManager.findViewByPosition(firstVisible)?.top
+                ?: chatRecyclerView.paddingTop
+            val oldCount = chatAdapter.itemCount
+            val merged = ChatMessageReducer.reconcile(
+                current = chatMessages,
+                incoming = visible,
+                localUserId = userId,
+                peerReadAtMillis = peerReadAtMillis
+            )
+            val inserted = (merged.size - oldCount).coerceAtLeast(0)
+            chatMessages = merged
+            chatAdapter.submitList(merged) {
+                if (roomId == id && inserted > 0 && firstVisible >= 0) {
+                    chatLayoutManager.scrollToPositionWithOffset(firstVisible + inserted, firstTop)
+                }
+            }
+        } finally {
+            loadingOlder = false
+        }
+    }
+
+    private fun advanceNewestCursor(message: RoomMessage?) {
+        message ?: return
+        val next = RoomMessageCursor(message.createdAt, message.id)
+        val current = latestMessageCursor
+        if (current == null ||
+            compareValuesBy(next, current, RoomMessageCursor::createdAt, RoomMessageCursor::id) > 0
+        ) {
+            latestMessageCursor = next
+        }
+    }
+
+    private fun submitChatMessages(
+        messages: List<ChatMessageState>,
+        scrollToBottom: Boolean,
+        showNewBadge: Boolean = false
+    ) {
+        val expectedRoom = roomId
+        chatMessages = messages
+        chatAdapter.submitList(messages) {
+            if (expectedRoom == null || roomId != expectedRoom) return@submitList
+            if (scrollToBottom) {
+                scrollChatToBottom()
+            } else if (showNewBadge) {
                 newMessageBadge.visibility = View.VISIBLE
             }
         }
     }
 
-    private fun createMessageRow(message: RoomMessage): View {
-        val mine = message.senderId == userId
-        val bubbleText = if (mine) Color.rgb(8, 9, 10) else foreground
-        val bubbleMeta = if (mine) Color.rgb(78, 84, 90) else muted
-        val maxBubbleWidth = ((chatScrollView.width.takeIf { it > 0 }
-            ?: resources.displayMetrics.widthPixels) * 0.52f).toInt().coerceAtLeast(dp(112))
-        val bubble = LinearLayout(host).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(if (mine) Color.rgb(232, 235, 238) else raised, 17)
-            setPadding(dp(11), dp(8), dp(11), dp(7))
-        }
-        // No sender label inside the bubble: alignment already distinguishes the sender.
-        // This keeps short messages compact and avoids the oversized, boxed appearance.
-        val body = label(message.body, 13f, bubbleText).apply {
-            includeFontPadding = false
-            maxWidth = maxBubbleWidth - dp(22)
-            setLineSpacing(dp(1).toFloat(), 1f)
-        }
-        bubble.addView(body, LinearLayout.LayoutParams(-2, -2))
-        val footer = LinearLayout(host).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = (if (mine) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
-        }
-        footer.addView(label(formatTime(message.createdAt), 8.5f, bubbleMeta).apply {
-            includeFontPadding = false
-            maxLines = 1
-        })
-        if (mine) {
-            val sentAt = parseTimestamp(message.createdAt) ?: 0L
-            val seen = sentAt > 0L && peerReadAtMillis >= sentAt
-            val tick = ImageView(host).apply {
-                setImageResource(if (seen) R.drawable.ic_chat_check_double else R.drawable.ic_chat_check_single)
-                setColorFilter(if (seen) Color.rgb(60, 145, 205) else bubbleMeta)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = if (seen) "Seen" else "Sent"
-            }
-            footer.addView(tick, LinearLayout.LayoutParams(dp(13), dp(10)).apply {
-                marginStart = dp(3)
-            })
-        }
-        bubble.addView(footer, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
-        return LinearLayout(host).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = if (mine) Gravity.END else Gravity.START
-            tag = message.id
-            addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(7) })
+    private fun scrollChatToBottom() {
+        if (!::chatRecyclerView.isInitialized || chatAdapter.itemCount == 0) return
+        chatRecyclerView.post {
+            if (chatAdapter.itemCount == 0) return@post
+            chatLayoutManager.scrollToPositionWithOffset(chatAdapter.itemCount - 1, 0)
+            chatWasAtBottomBeforeResize = true
+            newMessageBadge.visibility = View.GONE
+            markRoomMessagesSeen()
         }
     }
 
     private fun isChatNearBottom(): Boolean {
-        if (!::chatScrollView.isInitialized || !::messagesBox.isInitialized) return true
-        return messagesBox.height - (chatScrollView.scrollY + chatScrollView.height) <= dp(56)
+        if (!::chatRecyclerView.isInitialized ||
+            !chatRecyclerView.isLaidOut ||
+            chatRecyclerView.height <= 0 ||
+            chatAdapter.itemCount == 0
+        ) return false
+        return chatLayoutManager.findLastVisibleItemPosition() >= chatAdapter.itemCount - 1
     }
 
-    /** Number of message rows fully below the visible viewport. */
-    private fun messagesBehindViewport(): Int {
-        if (!::chatScrollView.isInitialized || !::messagesBox.isInitialized) return 0
-        val viewportBottom = chatScrollView.scrollY + chatScrollView.height
-        for (index in 0 until messagesBox.childCount) {
-            if (messagesBox.getChildAt(index).top >= viewportBottom) {
-                return messagesBox.childCount - index
-            }
-        }
-        return 0
-    }
+    private fun canMarkRoomMessagesSeen(): Boolean =
+        ChatMessageReducer.shouldMarkSeen(
+            pageVisible = pageVisible,
+            activityStarted = isActivityStarted,
+            listLaidOut = ::chatRecyclerView.isInitialized && chatRecyclerView.isLaidOut &&
+                chatRecyclerView.height > 0,
+            itemCount = if (::chatAdapter.isInitialized) chatAdapter.itemCount else 0,
+            lastItemVisible = ::chatAdapter.isInitialized && chatAdapter.itemCount > 0 &&
+                chatLayoutManager.findLastVisibleItemPosition() >= chatAdapter.itemCount - 1
+        )
 
     private fun markRoomMessagesSeen() {
         val id = roomId ?: return
-        if (!isChatNearBottom()) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastReadReceiptSentAtMs < 2_500L) return
-        lastReadReceiptSentAtMs = now
-        scope.launch {
-            runCatching { PlaybackService.awaitRoomsApi().markMessagesSeen(id) }
+        if (!canMarkRoomMessagesSeen() || !receiptCoalescer.request()) return
+        val sessionGeneration = roomSessionGeneration
+        receiptRequestJob = scope.launch {
+            var runTrailing = true
+            while (runTrailing && roomId == id && roomSessionGeneration == sessionGeneration) {
+                if (!canMarkRoomMessagesSeen()) {
+                    receiptCoalescer.reset()
+                    break
+                }
+                try {
+                    PlaybackService.awaitRoomsApi().markMessagesSeen(id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A later visible-bottom event or coalesced trailing request retries.
+                }
+                runTrailing = receiptCoalescer.complete()
+            }
             refreshPeerReadReceipt()
         }
     }
 
     private fun refreshPeerReadReceipt() {
         val id = roomId ?: return
-        scope.launch {
-            val raw = runCatching { PlaybackService.awaitRoomsApi().otherMemberReadAt(id) }.getOrNull()
-            if (roomId != id) return@launch
+        val sessionGeneration = roomSessionGeneration
+        peerReadRefreshJob?.cancel()
+        peerReadRefreshJob = scope.launch {
+            val raw = runCatching {
+                PlaybackService.awaitRoomsApi().otherMemberReadAt(id)
+            }.getOrNull()
+            if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
             val parsed = raw?.let(::parseTimestamp) ?: 0L
             if (parsed != peerReadAtMillis) {
                 peerReadAtMillis = parsed
-                val oldY = chatScrollView.scrollY
-                val apiMessages = runCatching { PlaybackService.awaitRoomsApi().loadMessages(id) }
-                    .getOrNull().orEmpty().filterNot { it.body == ROOM_PING_MESSAGE_BODY }
-                if (roomId == id && apiMessages.isNotEmpty()) {
-                    messagesBox.removeAllViews()
-                    apiMessages.forEach { messagesBox.addView(createMessageRow(it)) }
-                    chatScrollView.post { chatScrollView.scrollTo(0, oldY) }
-                }
+                val updated = ChatMessageReducer.updatePeerReadAt(
+                    current = chatMessages,
+                    localUserId = userId,
+                    peerReadAtMillis = peerReadAtMillis
+                )
+                submitChatMessages(updated, scrollToBottom = false)
             }
         }
     }
@@ -976,6 +1045,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun startTypingSync() {
         val id = roomId ?: return
+        if (!pageVisible || !isActivityStarted) return
         val generation = roomSessionGeneration
         if (typingPollJob?.isActive == true) return
         typingPollJob = scope.launch {
@@ -985,7 +1055,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 if (roomId == id && roomSessionGeneration == generation) {
                     typingIndicator.visibility = if (typing) View.VISIBLE else View.GONE
                 }
-                delay(1_500L)
+                delay(4_000L)
             }
         }
     }
@@ -1101,24 +1171,69 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val id = roomId ?: return
         val sender = userId ?: return
         val body = messageInput.text.toString().trim()
-        if (body.isEmpty()) return
+        if (body.isEmpty() || body.length > 2000) return
         val sessionGeneration = roomSessionGeneration
-        sendButton.isEnabled = false
+        val optimistic = RoomMessage(
+            id = java.util.UUID.randomUUID().toString(),
+            senderId = sender,
+            body = body,
+            createdAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(Date())
+        )
+        nextOptimisticOrder += 1L
+        submitChatMessages(
+            ChatMessageReducer.insertOptimistic(chatMessages, optimistic, nextOptimisticOrder),
+            scrollToBottom = true
+        )
+        messageInput.text.clear()
+        sendPendingMessage(optimistic, sessionGeneration)
+    }
+
+    private fun retryMessage(messageId: String) {
+        val id = roomId ?: return
+        val sessionGeneration = roomSessionGeneration
+        val failed = chatMessages.firstOrNull {
+            it.message.id == messageId && it.delivery == ChatDeliveryState.FAILED
+        } ?: return
+        submitChatMessages(
+            ChatMessageReducer.markSending(chatMessages, messageId),
+            scrollToBottom = isChatNearBottom()
+        )
+        sendPendingMessage(failed.message, sessionGeneration)
+    }
+
+    private fun sendPendingMessage(message: RoomMessage, sessionGeneration: Long) {
+        val id = roomId ?: return
         scope.launch {
             try {
-                val api = PlaybackService.awaitRoomsApi()
-                api.sendMessage(id, sender, body)
+                val confirmed = PlaybackService.awaitRoomsApi().sendMessage(
+                    roomId = id,
+                    senderId = message.senderId,
+                    body = message.body,
+                    messageId = message.id
+                )
                 if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
-                messageInput.text.clear()
-                refreshMessages()
+                advanceNewestCursor(confirmed)
+                submitChatMessages(
+                    ChatMessageReducer.markSent(
+                        current = chatMessages,
+                        confirmed = confirmed,
+                        localUserId = userId,
+                        peerReadAtMillis = peerReadAtMillis
+                    ),
+                    scrollToBottom = isChatNearBottom()
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (roomId == id && roomSessionGeneration == sessionGeneration) {
-                    status.text = error.message ?: "Message could not be sent."
+                    submitChatMessages(
+                        ChatMessageReducer.markFailed(chatMessages, message.id),
+                        scrollToBottom = false
+                    )
+                    status.text = error.message ?: "Message could not be sent. Tap its retry icon."
                 }
-            } finally {
-                if (roomId == id && roomSessionGeneration == sessionGeneration) sendButton.isEnabled = true
             }
         }
     }
@@ -1152,6 +1267,19 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         stopPresenceSync()
         stopTypingSync()
         peerReadAtMillis = 0L
+        peerReadRefreshJob?.cancel()
+        peerReadRefreshJob = null
+        receiptRequestJob?.cancel()
+        receiptRequestJob = null
+        receiptCoalescer.reset()
+        chatMessages = emptyList()
+        latestMessageCursor = null
+        oldestMessageCursor = null
+        hasMoreHistory = false
+        loadingOlder = false
+        nextOptimisticOrder = 0L
+        chatAdapter.submitList(emptyList())
+        newMessageBadge.visibility = View.GONE
         roomStateJob?.cancel()
         roomStateJob = null
         val controller = roomController
@@ -1178,13 +1306,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         userId = null
         if (clearPersistedRoom) ActiveRoomSessionStore.clear(host)
         lastChatSignalVersion = 0L
+        lastChatReceiptSignalVersion = 0L
         introPanel.visibility = View.VISIBLE
         roomPanel.visibility = View.GONE
         status.visibility = View.GONE
         roomActions.visibility = View.VISIBLE
         createButton.visibility = View.VISIBLE
         joinButton.visibility = View.VISIBLE
-        messagesBox.removeAllViews()
         sendButton.isEnabled = true
     }
 
@@ -1339,8 +1467,17 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             if (roomId != null) {
                 startPresenceSync()
                 startTypingSync()
-                scope.launch { runCatching { refreshMessages() } }
+                scope.launch {
+                    runCatching { refreshMessages() }
+                    recyclerViewAfterPageReturn()
+                }
             }
+        }
+    }
+
+    private fun recyclerViewAfterPageReturn() {
+        chatRecyclerView.post {
+            if (isChatNearBottom()) markRoomMessagesSeen()
         }
     }
 
@@ -1361,6 +1498,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         stopChatFallbackSync()
         stopPresenceSync()
         stopTypingSync()
+        peerReadRefreshJob?.cancel()
+        receiptRequestJob?.cancel()
         roomStateJob?.cancel()
         recoveryStatusJob?.cancel()
         recoveryStatusJob = null
