@@ -962,6 +962,7 @@ internal class ServiceRoomController(
         )
         var shouldApply = false
         var shouldPublishLocal = false
+        var localRecoveryOwnsSource = false
         applyMutex.withLock {
             if (!isCurrent(roomId, generation) || remote.revision < lastRemoteRevision) {
                 return@withLock
@@ -978,6 +979,14 @@ internal class ServiceRoomController(
                 lastError = null
             )
             val local = player.snapshot()
+            if (local.sourceId == remote.canonicalSourceUrl && local.isRecovering) {
+                localRecoveryOwnsSource = true
+                recordDiagnostic(
+                    "player.recovery_owns_source",
+                    "revision=${remote.revision}; room re-prepare deferred until local recovery completes"
+                )
+                return@withLock
+            }
             val pending = pendingAction
             if (pending != null && localActionIsNewer(pending, remote)) {
                 shouldPublishLocal = true
@@ -987,7 +996,7 @@ internal class ServiceRoomController(
             // An idle/ended/error player may retain the same media ID after its extracted
             // stream URL expires. Resolve a new local stream instead of reusing it.
             val localNeedsStreamRecovery = local.sourceId == remote.canonicalSourceUrl &&
-                !local.isReady && !local.isBuffering
+                !local.isReady && !local.isBuffering && !local.isRecovering
             val sameDeviceState = remote.updatedBy == userId &&
                 local.sourceId == remote.canonicalSourceUrl &&
                 local.playWhenReady == remote.isPlaying &&
@@ -1012,6 +1021,7 @@ internal class ServiceRoomController(
                 retryPolicy.recordSuccess(remote.revision)
             }
         }
+        if (localRecoveryOwnsSource) return
         if (shouldPublishLocal) {
             requestPublishAfterApplyLock(roomId, generation)
             return
@@ -1025,6 +1035,7 @@ internal class ServiceRoomController(
         }
         try {
             applyRemoteSnapshot(remote, roomId, generation)
+            if (player.snapshot().isRecovering) return
             val appliedAt = clock.elapsedRealtimeMs()
             lastDriftSampleElapsedMs = appliedAt
             driftBurstUntilElapsedMs = appliedAt + DRIFT_BURST_DURATION_MS
@@ -1110,6 +1121,13 @@ internal class ServiceRoomController(
                 }
             }
             val before = player.snapshot()
+            if (before.sourceId == remote.canonicalSourceUrl && before.isRecovering) {
+                recordDiagnostic(
+                    "player.apply_waiting_for_local_recovery",
+                    "revision=${remote.revision}; not replacing the in-flight recovered stream"
+                )
+                return
+            }
             if (remote.actionType == RoomActionType.TRACK && remote.isPlaying) {
                 // Stop the previous item immediately. New-track playback remains paused
                 // until every currently active room member has prepared its own stream.
@@ -1117,7 +1135,7 @@ internal class ServiceRoomController(
             }
             // Never hold applyMutex across NewPipe, stream preparation or readiness waits.
             val needsFreshStream = before.sourceId != remote.canonicalSourceUrl ||
-                (!before.isReady && !before.isBuffering)
+                (!before.isReady && !before.isBuffering && !before.isRecovering)
             if (needsFreshStream) {
                 val audio = mediaResolver.resolve(remote.canonicalSourceUrl)
                 if (!isCurrent(roomId, generation) ||
