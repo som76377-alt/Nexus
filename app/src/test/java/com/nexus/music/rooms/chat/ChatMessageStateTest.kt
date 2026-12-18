@@ -26,6 +26,20 @@ class ChatMessageStateTest {
     }
 
     @Test
+    fun latePostTimeoutDoesNotReplaceARealtimeConfirmedMessageWithFailedState() {
+        val pending = ChatMessageReducer.insertOptimistic(emptyList(), message("late-ack"), 1L)
+        val confirmedByRealtime = ChatMessageReducer.reconcile(
+            pending,
+            listOf(message("late-ack")),
+            "me",
+            0L
+        )
+        val afterLateTimeout = ChatMessageReducer.markFailed(confirmedByRealtime, "late-ack")
+
+        assertEquals(ChatDeliveryState.SENT, afterLateTimeout.single().delivery)
+    }
+
+    @Test
     fun duplicateRowsAreDeduplicatedAndAConfirmedFailedMessageBecomesSent() {
         val pending = ChatMessageReducer.insertOptimistic(emptyList(), message("same"), 4L)
         val failed = ChatMessageReducer.markFailed(pending, "same")

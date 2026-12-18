@@ -21,10 +21,6 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-import java.text.SimpleDateFormat
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -269,6 +265,7 @@ class RoomsApi(context: Context) {
         URLEncoder.encode(value, Charsets.UTF_8.name())
 
     private fun parseRoomMessages(raw: String): List<RoomMessage> {
+        if (raw.isBlank()) return emptyList()
         val rows = JSONArray(raw)
         return buildList {
             for (index in 0 until rows.length()) {
@@ -284,11 +281,6 @@ class RoomsApi(context: Context) {
             }
         }
     }
-
-    private fun messageTimestampNow(): String =
-        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }.format(Date())
 
     suspend fun setTyping(roomId: String, isTyping: Boolean) = withContext(Dispatchers.IO) {
         apiRequest(
@@ -335,7 +327,6 @@ class RoomsApi(context: Context) {
         if (clean.isEmpty() || clean.length > 2000) {
             throw IOException("Messages must contain 1–2000 characters.")
         }
-        val optimistic = RoomMessage(messageId, senderId, clean, messageTimestampNow())
         val payload = JSONObject()
             .put("id", messageId)
             .put("room_id", roomId)
@@ -351,7 +342,7 @@ class RoomsApi(context: Context) {
         )
         parseRoomMessages(response).firstOrNull()
             ?: loadMessageById(roomId, messageId)
-            ?: optimistic
+            ?: throw IOException("Message acknowledgement was empty and the saved message could not be confirmed. Retry safely with the same message ID.")
     }
 
     suspend fun loadPlayback(roomId: String): RoomPlayback? = withContext(Dispatchers.IO) {

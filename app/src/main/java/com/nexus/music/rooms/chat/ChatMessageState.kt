@@ -28,7 +28,15 @@ object ChatMessageReducer {
         ordered(current.map { if (it.message.id == id) it.copy(delivery = ChatDeliveryState.SENDING) else it })
 
     fun markFailed(current: List<ChatMessageState>, id: String): List<ChatMessageState> =
-        ordered(current.map { if (it.message.id == id) it.copy(delivery = ChatDeliveryState.FAILED) else it })
+        ordered(
+            current.map {
+                if (it.message.id == id && it.delivery == ChatDeliveryState.SENDING) {
+                    it.copy(delivery = ChatDeliveryState.FAILED)
+                } else {
+                    it
+                }
+            }
+        )
 
     fun markSent(
         current: List<ChatMessageState>,
