@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.nexus.music.R
+import com.nexus.music.ui.NexusDesignSystem
 import java.util.UUID
 
 internal class ChatMessageAdapter(
@@ -25,7 +26,8 @@ internal class ChatMessageAdapter(
     private val maxBubbleWidthPx: () -> Int,
     private val onRetry: (String) -> Unit
 ) : ListAdapter<ChatMessageState, ChatMessageAdapter.MessageHolder>(DIFF) {
-    private val appContext = context.applicationContext
+    private val rowContext = context
+    private val interfaceTypeface = NexusDesignSystem.Type.interfaceText(context)
 
     init {
         setHasStableIds(true)
@@ -50,6 +52,7 @@ internal class ChatMessageAdapter(
         val body = TextView(appContext).apply {
             includeFontPadding = false
             textSize = 13f
+            typeface = interfaceTypeface
             setLineSpacing(dp(1).toFloat(), 1f)
         }
         bubble.addView(body, LinearLayout.LayoutParams(-2, -2))
@@ -60,6 +63,7 @@ internal class ChatMessageAdapter(
         val time = TextView(appContext).apply {
             includeFontPadding = false
             textSize = 8.5f
+            typeface = interfaceTypeface
             maxLines = 1
         }
         val icon = ImageView(appContext).apply {
@@ -132,7 +136,7 @@ internal class ChatMessageAdapter(
     }
 
     private fun dp(value: Int): Int =
-        (value * appContext.resources.displayMetrics.density).toInt()
+        (value * rowContext.resources.displayMetrics.density).toInt()
 
     class MessageHolder(
         val row: LinearLayout,
