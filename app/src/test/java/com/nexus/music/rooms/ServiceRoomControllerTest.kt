@@ -28,6 +28,60 @@ import org.junit.Test
 
 class ServiceRoomControllerTest {
 
+    // SPEC: S2, S8
+    @Test
+    fun roomReconciliationDoesNotReplaceAStreamWhileServiceRecoveryOwnsThatSource() = runTest {
+        val canonical = "https://www.youtube.com/watch?v=room-recovery-race"
+        val timestamp = "1970-01-01T00:00:10.000Z"
+        val repository = FakeRoomRepository(
+            RoomPlaybackSnapshot(
+                roomId = "room-recovery-race",
+                sourceId = canonical,
+                canonicalSourceUrl = canonical,
+                title = "Recovery track",
+                artist = "Artist",
+                isPlaying = true,
+                positionMs = 12_000L,
+                durationMs = 180_000L,
+                revision = 2L,
+                updatedBy = "device-2",
+                updatedAt = timestamp,
+                actionId = "action-recovery-race",
+                actionType = RoomActionType.TRACK,
+                originDeviceId = "device-2",
+                commandAt = timestamp
+            )
+        )
+        val player = FakeRoomPlayer(
+            LocalPlaybackSnapshot(
+                sourceId = canonical,
+                canonicalSourceUrl = canonical,
+                title = "Recovery track",
+                playWhenReady = true,
+                isPlaying = false,
+                isBuffering = false,
+                isReady = false,
+                positionMs = 12_000L,
+                durationMs = 180_000L,
+                isRecovering = true
+            )
+        )
+        val resolver = FakeRoomMediaResolver()
+        val controller = newController(repository, player, resolver)
+
+        try {
+            controller.attach("room-recovery-race")
+            runCurrent()
+
+            assertEquals(0, resolver.resolveCount)
+            assertTrue(player.snapshot().isRecovering)
+            assertTrue(player.snapshot().playWhenReady)
+            assertEquals(0, player.seekCalls)
+        } finally {
+            controller.close()
+        }
+    }
+
     @Test
     fun driftDiagnosticsSampleEverySecondForFifteenSecondsThenEveryTenSeconds() = runTest {
         val canonical = "https://www.youtube.com/watch?v=drift-diagnostics"
