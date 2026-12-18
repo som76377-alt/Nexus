@@ -334,12 +334,30 @@ class RoomsApi(context: Context) {
             .put("body", clean)
         // Reusing the client UUID makes a retry safe after a lost acknowledgement.
         // PostgREST ignores a duplicate id; only that idempotent case needs a follow-up GET.
-        val response = apiRequest(
-            "POST",
-            "/rest/v1/room_messages?on_conflict=id",
-            payload.toString(),
-            prefer = "resolution=ignore-duplicates,return=representation"
-        )
+        val response = try {
+            apiRequest(
+                "POST",
+                "/rest/v1/room_messages?on_conflict=id",
+                payload.toString(),
+                prefer = "resolution=ignore-duplicates,return=representation"
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // A lost acknowledgement or a duplicate-key response can follow a successful
+            // insert. Resolve by client ID before presenting a retryable failure.
+            val saved = try {
+                loadMessageById(roomId, messageId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (saved?.senderId == senderId && saved.body == clean) {
+                return@withContext saved
+            }
+            throw error
+        }
         parseRoomMessages(response).firstOrNull()
             ?: loadMessageById(roomId, messageId)
             ?: throw IOException("Message acknowledgement was empty and the saved message could not be confirmed. Retry safely with the same message ID.")
