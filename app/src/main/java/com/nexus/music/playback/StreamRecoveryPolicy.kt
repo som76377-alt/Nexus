@@ -9,7 +9,9 @@ internal object StreamRecoveryPolicy {
         httpResponseCode: Int?,
         networkAvailable: Boolean
     ): StreamRecoveryReason? {
-        if (httpResponseCode in RETRYABLE_HTTP_CODES) return StreamRecoveryReason.STALE_OR_REJECTED_URL
+        if (httpResponseCode?.let(::isRetryableHttpStatus) == true) {
+            return StreamRecoveryReason.STALE_OR_REJECTED_URL
+        }
         if (errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
             return StreamRecoveryReason.READ_POSITION_OUT_OF_RANGE
         }
@@ -22,7 +24,10 @@ internal object StreamRecoveryPolicy {
         }
     }
 
-    private val RETRYABLE_HTTP_CODES = setOf(403, 404, 410, 416)
+    private val RETRYABLE_HTTP_CODES = setOf(400, 401, 403, 404, 408, 410, 416, 422, 429)
+
+    private fun isRetryableHttpStatus(code: Int): Boolean =
+        code in RETRYABLE_HTTP_CODES || code in 500..599
 }
 
 internal enum class StreamRecoveryReason {

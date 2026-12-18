@@ -76,7 +76,9 @@ internal class StreamProbe(
             host == "127.0.0.1" || host == "::1"
 
     private companion object {
-        private const val USER_AGENT = "Nexus/0.1 (Android; stream probe)"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Nexus/0.1"
 
         fun defaultClient(): OkHttpClient =
             OkHttpClient.Builder()
