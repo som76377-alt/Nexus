@@ -110,7 +110,9 @@ data class LocalPlaybackSnapshot(
     val isBuffering: Boolean = false,
     val isReady: Boolean = false,
     val positionMs: Long = 0L,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    /** A source-scoped local stream recovery is active; room reconciliation must not re-prepare it. */
+    val isRecovering: Boolean = false
 )
 
 enum class RoomConnectionState {

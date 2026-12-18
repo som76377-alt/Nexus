@@ -52,7 +52,12 @@ import java.util.concurrent.TimeUnit
  * Owns the one ExoPlayer, its MediaSession and the room coordinator.
  * Room synchronization is not tied to ListeningRoomActivity's lifetime.
  */
-data class PlaybackRecoveryStatus(val message: String, val canRetry: Boolean)
+data class PlaybackRecoveryStatus(
+    val message: String,
+    val canRetry: Boolean,
+    /** Canonical source identity keeps room reconciliation from racing local recovery. */
+    val sourceUrl: String? = null
+)
 
 class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
@@ -73,6 +78,8 @@ class PlaybackService : MediaSessionService() {
 
         fun recoveryStatus(): StateFlow<PlaybackRecoveryStatus?> = mutableRecoveryStatus
         fun isRecoveryInProgress(): Boolean = mutableRecoveryStatus.value?.canRetry == false
+        fun isRecoveryActive(sourceUrl: String): Boolean =
+            sourceUrl.isNotBlank() && mutableRecoveryStatus.value?.sourceUrl == sourceUrl
         fun retryPlaybackRecovery() { activeRecoveryRetry?.invoke() }
 
         /** Process-local UI bridge; the controller and authenticated API remain service-owned. */
@@ -213,7 +220,8 @@ class PlaybackService : MediaSessionService() {
             activeRecoverySource = sourceUrl
             mutableRecoveryStatus.value = PlaybackRecoveryStatus(
                 message = "Couldn't recover audio.",
-                canRetry = true
+                canRetry = true,
+                sourceUrl = sourceUrl
             )
         }
         fun attemptRecovery(
@@ -224,7 +232,11 @@ class PlaybackService : MediaSessionService() {
             resumeWhenReady: Boolean
         ) {
             activeRecoverySource = sourceUrl
-            mutableRecoveryStatus.value = PlaybackRecoveryStatus("Recovering audio…", canRetry = false)
+            mutableRecoveryStatus.value = PlaybackRecoveryStatus(
+                message = "Recovering audio…",
+                canRetry = false,
+                sourceUrl = sourceUrl
+            )
             serviceScope.launch {
                 try {
                     audioCacheLookup.evictFailed(sourceUrl, failedStreamUrl)
@@ -260,6 +272,21 @@ class PlaybackService : MediaSessionService() {
                     )
                 }
             }
+
+            override fun onAudioUnderrun(
+                eventTime: AnalyticsListener.EventTime,
+                bufferSize: Int,
+                bufferSizeMs: Long,
+                elapsedSinceLastFeedMs: Long
+            ) {
+                exoPlayer.currentMediaItem?.mediaId?.let { sourceId ->
+                    NexusPerformance.playbackEvent(
+                        sourceId,
+                        "audio_underrun",
+                        "buffer_size_bytes=$bufferSize buffered_ms=$bufferSizeMs elapsed_since_feed_ms=$elapsedSinceLastFeedMs"
+                    )
+                }
+            }
         })
         exoPlayer.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -274,11 +301,19 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 val sourceAtFailure = exoPlayer.currentMediaItem?.mediaId.orEmpty()
+                val httpCode = responseCode(error)
                 val recoveryReason = StreamRecoveryPolicy.classify(
                     errorCode = error.errorCode,
-                    httpResponseCode = responseCode(error),
+                    httpResponseCode = httpCode,
                     networkAvailable = hasValidatedNetwork()
                 )
+                if (sourceAtFailure.isNotBlank()) {
+                    NexusPerformance.playbackEvent(
+                        sourceAtFailure,
+                        "player_error",
+                        "media3_error_code=${error.errorCode} http_code=${httpCode ?: "none"} recovery=${recoveryReason?.name ?: "not_eligible"}"
+                    )
+                }
                 if (recoveryReason == null) {
                     if (sourceAtFailure == activeRecoverySource) {
                         mutableRecoveryStatus.value = null
@@ -322,7 +357,7 @@ class PlaybackService : MediaSessionService() {
                 )
             }
         })
-        val playerPort = Media3RoomPlayerPort(exoPlayer)
+        val playerPort = Media3RoomPlayerPort(exoPlayer, ::isRecoveryActive)
 
         val roomsApi = RoomsApi(this)
         this.roomsApi = roomsApi

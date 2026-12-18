@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(UnstableApi::class)
 internal class Media3RoomPlayerPort(
-    private val player: ExoPlayer
+    private val player: ExoPlayer,
+    private val isRecoveryActive: (String) -> Boolean = { false }
 ) : RoomPlayerPort {
     private val mutableUserIntents = MutableSharedFlow<RoomPlayerIntent>(
         extraBufferCapacity = 32
@@ -85,7 +86,8 @@ internal class Media3RoomPlayerPort(
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
             isReady = player.playbackState == Player.STATE_READY,
             positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = duration
+            durationMs = duration,
+            isRecovering = canonicalUrl.isNotBlank() && isRecoveryActive(canonicalUrl)
         )
     }
 

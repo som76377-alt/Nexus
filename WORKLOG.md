@@ -61,6 +61,12 @@
 | J4 remote provider config + NewPipeExtractor PR automation | DONE — squash-merged to integration | `dae8b340debcaddf38c11a980faf362e14de88de` (PR #85; tested head `0b456b8bb9d991c966620af3cdf67caa9ee9563d`) | [Android CI #826](https://github.com/som76377-alt/Nexus/actions/runs/43384317018) — success; Web Room Test skipped by path filter (no room/web paths changed; prior integration Web Room Test #395 passed) | S1–S8 unchanged; no SPEC edits | +360 / −3 (9 files) | Adds allowlisted data-only provider order/enabled config with ETag refresh, last-good persistence and bundled offline defaults; resolver updates are atomic and limited to existing adapters. Adds weekly/manual NewPipeExtractor dependency PR workflow with no auto-merge or live YouTube test. Android lint, unit tests, debug APK, release compile/chaos guard, unsigned-release guard and artifact upload passed. Remote config and provider playback on physical devices remain UNVERIFIED; the main-branch config URL becomes live when integration is later promoted to main. |
 
 
+## Room playback recovery coordination
+
+| Task | Status | Head SHA | CI | Learning |
+|---|---|---|---|---|
+| Prevent room reconciliation from replacing a stream while PlaybackService owns local provider recovery; add source-scoped recovery state and audio underrun/error diagnostics | PASS (CI); DEVICE UNVERIFIED | `529634dcc1687541c8c25643abd0f3cee6575d8b` | [Android CI #1297](https://github.com/som76377-alt/Nexus/actions/runs/50197899218) — success; [Web Room Test #682](https://github.com/som76377-alt/Nexus/actions/runs/50197899570) — success | Same-source recovery ownership is now coordinated between PlaybackService and room reconciliation. Regression test passed; no buffers, timeouts, retry counts or concurrency values changed. Crackling, playback-lost frequency, and uninterrupted two-phone room playback remain UNVERIFIED on the iQOO Z9s Pro and partner phone over Wi-Fi/mobile data. The live YouTube extractor smoke test was skipped. |
+
 ## Consolidation preparation — branch repair and owner authorization
 | Task | Status | Commit | CI run | Learning |
 |---|---|---|---|---|
