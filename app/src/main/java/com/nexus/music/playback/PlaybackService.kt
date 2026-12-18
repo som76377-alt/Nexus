@@ -131,15 +131,14 @@ class PlaybackService : MediaSessionService() {
         val renderersFactory = DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
 
-        // The Media3 default waits for about 1 second of buffered audio before first output.
-        // Start sooner when the first bytes arrive, while retaining a larger rebuffer threshold
-        // so brief network jitter is less likely to interrupt ongoing playback.
+        // Wait for a clean initial audio buffer and a little more headroom after interruptions.
+        // Starting at 250 ms exposed playback to CDN and mobile-network jitter.
         val playbackLoadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 50_000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_000
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000
             )
             .build()
 

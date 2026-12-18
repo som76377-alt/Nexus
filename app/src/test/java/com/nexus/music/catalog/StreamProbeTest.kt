@@ -42,6 +42,11 @@ class StreamProbeTest {
             assertEquals(audio, result)
             assertEquals("GET", request.method)
             assertEquals("bytes=0-0", request.getHeader("Range"))
+            assertEquals(
+                "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Nexus/0.1",
+                request.getHeader("User-Agent")
+            )
         }
     }
 
