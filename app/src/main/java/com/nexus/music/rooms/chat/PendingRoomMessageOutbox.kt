@@ -36,7 +36,12 @@ internal class SharedPreferencesPendingRoomMessageStorage(context: Context) : Pe
 
     override fun read(roomId: String): List<PendingRoomMessage> {
         val key = key(roomId)
-        val raw = preferences.getString(key, null) ?: return emptyList()
+        val raw = try {
+            preferences.getString(key, null)
+        } catch (_: Exception) {
+            preferences.edit().remove(key).commit()
+            return emptyList()
+        } ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             buildList {
@@ -117,6 +122,12 @@ internal class PendingRoomMessageOutbox(
     fun remove(roomId: String, id: String) {
         val current = runCatching { storage.read(roomId) }.getOrDefault(emptyList())
         runCatching { storage.write(roomId, current.filterNot { it.id == id }) }
+    }
+
+    fun removeAll(roomId: String, ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val current = runCatching { storage.read(roomId) }.getOrDefault(emptyList())
+        runCatching { storage.write(roomId, current.filterNot { it.id in ids }) }
     }
 
     fun incrementAttempt(roomId: String, id: String): PendingRoomMessage? {
