@@ -2,7 +2,7 @@
 
 | Task | Status | Branch / head | CI | Learning |
 |---|---|---|---|---|
-| Track Phoenix heartbeat refs, record reply latency, and force a reconnect when no matching reply arrives within 10 seconds | IMPLEMENTED — CI PENDING; DEVICE UNVERIFIED | `fix/room-heartbeat-pr-b`; base `f0154fc0bbc84bc4e22ad55d8baa5fd9a2e32e68`; current head `29d602dc27abc3c056587404384e005712610dec` | Pending exact-head Android CI and Web Room Test | Matching `phx_reply` refs complete only the outstanding heartbeat; stale/unrelated replies are ignored. A silent peer triggers connected=false, socket close, and the existing reconnect backoff. Added fake-socket timeout and ref/latency tests. No timeout, retry, concurrency, or read-timeout settings changed. Two-device behavior remains UNVERIFIED. |
+| Track Phoenix heartbeat refs, record reply latency, and force a reconnect when no matching reply arrives within 10 seconds | IMPLEMENTED — CI PENDING; DEVICE UNVERIFIED | `fix/room-heartbeat-pr-b`; base `f0154fc0bbc84bc4e22ad55d8baa5fd9a2e32e68`; current head `b7075f693e8ee47beaeab66579e841e5ef7bf6b7` | Pending exact-head Android CI and Web Room Test | Matching `phx_reply` refs complete only the outstanding heartbeat; stale/unrelated replies are ignored. A silent peer triggers connected=false, socket close, and the existing reconnect backoff. Added fake-socket timeout, ref/latency, and early-reply race tests. The tracker retains an acknowledged ref until the waiting coroutine consumes it, avoiding a callback-before-await race. No timeout, retry, concurrency, or read-timeout settings changed. Two-device behavior remains UNVERIFIED. |
 
 ## Chat PR 1 — client-side instant and incremental chat
 
