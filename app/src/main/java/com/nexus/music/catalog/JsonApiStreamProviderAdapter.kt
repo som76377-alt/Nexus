@@ -90,12 +90,15 @@ class PipedStreamProviderAdapter(
     override fun parseResolved(body: String, videoId: String): ResolvedAudio {
         val json = JSONObject(body)
         val streams = json.optJSONArray("audioStreams") ?: JSONArray()
-        val selected = (0 until streams.length())
+        val candidates = (0 until streams.length())
             .mapNotNull(streams::optJSONObject)
             .filter { CatalogUrlValidator.isValidHttpsUrl(it.optString("url")) }
             .filter { it.optString("mimeType").startsWith("audio/", ignoreCase = true) }
-            .maxByOrNull { it.optInt("bitrate", 0) }
-            ?: throw ProviderContentException("Piped returned no directly playable audio stream.")
+        val selected = AudioTrackPreference.bestOriginalOrUnclassified(
+            candidates = candidates,
+            trackType = JSONObject::audioTrackTypeForSelection,
+            bitrate = { it.optInt("bitrate", 0) }
+        ) ?: throw ProviderContentException("Piped returned no directly playable original audio stream.")
 
         return ResolvedAudio(
             sourceUrl = JsonApiStreamProviderAdapter.youtubeUrl(videoId),
@@ -164,12 +167,15 @@ class InvidiousStreamProviderAdapter(
     override fun parseResolved(body: String, videoId: String): ResolvedAudio {
         val json = JSONObject(body)
         val formats = json.optJSONArray("adaptiveFormats") ?: JSONArray()
-        val selected = (0 until formats.length())
+        val candidates = (0 until formats.length())
             .mapNotNull(formats::optJSONObject)
             .filter { it.optString("type").substringBefore(';').startsWith("audio/", ignoreCase = true) }
             .filter { CatalogUrlValidator.isValidHttpsUrl(it.optString("url")) }
-            .maxByOrNull { it.optInt("bitrate", 0) }
-            ?: throw ProviderContentException("Invidious returned no directly playable audio stream.")
+        val selected = AudioTrackPreference.bestOriginalOrUnclassified(
+            candidates = candidates,
+            trackType = JSONObject::audioTrackTypeForSelection,
+            bitrate = { it.optInt("bitrate", 0) }
+        ) ?: throw ProviderContentException("Invidious returned no directly playable original audio stream.")
 
         val thumbnails = json.optJSONArray("videoThumbnails") ?: JSONArray()
         val thumbnail = (0 until thumbnails.length())
