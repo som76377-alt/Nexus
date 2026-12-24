@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class RoomPlaybackMathTest {
@@ -281,6 +285,50 @@ class RoomPlaybackMathTest {
         val offset = RoomTimestampParser.parse("2026-11-06T14:30:00.123456+05:30")
         assertEquals(utc, offset)
         assertEquals(null, RoomTimestampParser.parse("not-a-timestamp"))
+    }
+
+    @Test
+    fun heartbeatReplyIsMatchedByRefAndReportsRoundTripLatency() {
+        val tracker = HeartbeatReplyTracker()
+        tracker.sent("heartbeat-2", 1_000L)
+
+        assertNull(tracker.acknowledge("heartbeat-1", 1_050L))
+        assertEquals(75L, tracker.acknowledge("heartbeat-2", 1_075L))
+        assertNull(tracker.acknowledge("heartbeat-2", 1_080L))
+    }
+
+    @Test
+    fun fakeSocketWithoutHeartbeatReplyForcesDisconnectAtTenSecondDeadline() = runTest {
+        class FakeHeartbeatSocket {
+            var closed = false
+            fun sendHeartbeat(): Boolean = true
+            fun close() { closed = true }
+        }
+
+        val socket = FakeHeartbeatSocket()
+        val tracker = HeartbeatReplyTracker()
+        var connected = true
+        tracker.sent("heartbeat-3", currentTime)
+        assertTrue(socket.sendHeartbeat())
+
+        val waiting = async {
+            tracker.awaitOrTimeout("heartbeat-3", 10_000L) {
+                connected = false
+                socket.close()
+            }
+        }
+
+        advanceTimeBy(9_999L)
+        runCurrent()
+        assertTrue(waiting.isActive)
+        assertTrue(connected)
+        assertFalse(socket.closed)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertNull(waiting.await())
+        assertFalse(connected)
+        assertTrue(socket.closed)
     }
 
 }
