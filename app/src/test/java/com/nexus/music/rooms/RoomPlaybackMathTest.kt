@@ -308,7 +308,7 @@ class RoomPlaybackMathTest {
         val socket = FakeHeartbeatSocket()
         val tracker = HeartbeatReplyTracker()
         var connected = true
-        tracker.sent("heartbeat-3", currentTime)
+        tracker.sent("heartbeat-3", 0L)
         assertTrue(socket.sendHeartbeat())
 
         val waiting = async {
@@ -334,8 +334,8 @@ class RoomPlaybackMathTest {
     @Test
     fun heartbeatReplyArrivingBeforeAwaitIsStillConsumed() = runTest {
         val tracker = HeartbeatReplyTracker()
-        tracker.sent("heartbeat-early", currentTime)
-        assertEquals(12L, tracker.acknowledge("heartbeat-early", currentTime + 12L))
+        tracker.sent("heartbeat-early", 0L)
+        assertEquals(12L, tracker.acknowledge("heartbeat-early", 12L))
         assertEquals(12L, tracker.awaitOrTimeout("heartbeat-early", 10_000L) {})
     }
 
