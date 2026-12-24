@@ -36,6 +36,7 @@ data class RoomMessage(
     val createdAt: String
 )
 data class RoomMessageCursor(val createdAt: String, val id: String)
+internal class RoomApiException(val statusCode: Int, message: String) : IOException(message)
 data class RoomPlayback(
     val sourceId: String,
     val sourceUrl: String,
@@ -538,7 +539,7 @@ class RoomsApi(context: Context) {
             code == 401 -> "Your room session expired. Reopen the room and try again."
             else -> "Room server error ($code). Please try again."
         }
-        return IOException(message)
+        return RoomApiException(code, message)
     }
 
     private fun ensureSession(): RoomSession = synchronized(sessionLock) {
