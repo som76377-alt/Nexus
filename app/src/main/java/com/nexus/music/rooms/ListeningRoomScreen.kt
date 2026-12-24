@@ -854,18 +854,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val api = PlaybackService.awaitRoomsApi()
         val initialLoad = !initialMessagesLoaded
         val cursor = latestMessageCursor
+        val bootstrapLoad = initialLoad || cursor == null
         var pagesFetched = 0
         var pageOffset = 0
         var lastPageSize = 0
 
         do {
-            val messages = if (initialLoad) {
+            val messages = if (bootstrapLoad) {
                 api.loadMessages(id, limit = CHAT_PAGE_SIZE)
             } else {
-                val incrementalCursor = cursor ?: break
                 api.loadMessagesAfter(
                     id,
-                    incrementalCursor,
+                    checkNotNull(cursor),
                     limit = CHAT_PAGE_SIZE,
                     offset = pageOffset
                 )
@@ -875,7 +875,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 requestGeneration != messageRefreshGeneration
             ) return
 
-            if (initialLoad) {
+            if (bootstrapLoad) {
                 initialMessagesLoaded = true
                 hasMoreHistory = messages.size >= CHAT_PAGE_SIZE
                 oldestMessageCursor = messages.firstOrNull()?.let {
@@ -916,7 +916,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             pagesFetched += 1
             lastPageSize = messages.size
             pageOffset += messages.size
-        } while (!initialLoad && ChatMessageReducer.shouldFetchAnotherPage(
+        } while (!bootstrapLoad && ChatMessageReducer.shouldFetchAnotherPage(
             pageSize = lastPageSize,
             limit = CHAT_PAGE_SIZE,
             pagesFetched = pagesFetched,
@@ -926,7 +926,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         if (roomId != id || roomSessionGeneration != sessionGeneration ||
             requestGeneration != messageRefreshGeneration
         ) return
-        if (initialLoad) ensureHistoryFillsViewport()
+        if (bootstrapLoad) ensureHistoryFillsViewport()
         refreshPeerReadReceipt()
     }
 
