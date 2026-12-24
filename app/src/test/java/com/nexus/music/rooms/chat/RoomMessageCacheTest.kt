@@ -85,6 +85,14 @@ class RoomMessageCacheTest {
     }
 
     @Test
+    fun cacheWriteFailureIsReportedWithoutThrowing() {
+        val storage = MemoryStorage().apply { failWrites = true }
+        val cache = RoomMessageCache(storage)
+        assertFalse(cache.save("room", listOf(message("one"))))
+        assertTrue(cache.restore("room").isEmpty())
+    }
+
+    @Test
     fun cacheCanBeClearedWhenLeavingRoom() {
         val storage = MemoryStorage()
         val cache = RoomMessageCache(storage)
