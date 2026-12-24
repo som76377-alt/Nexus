@@ -70,13 +70,13 @@ internal class RoomRealtimeClient(
                     setConnectionState(false)
                 }
                 if (currentCoroutineContext().isActive) {
-                    onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
                     val wasStable = lastSuccessfulJoinElapsedMs > 0L &&
                         android.os.SystemClock.elapsedRealtime() - lastSuccessfulJoinElapsedMs >= 30_000L
                     if (wasStable) {
                         retryDelayMs = 1_000L
                         lastSuccessfulJoinElapsedMs = 0L
                     }
+                    onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
                     delay(retryDelayMs)
                     retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
                 }
