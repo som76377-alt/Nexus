@@ -196,7 +196,7 @@ class ChatMessageStateTest {
     fun olderHistoryFailureKeepsHistoryAvailableAndExposesRetry() {
         var hasMoreHistory = true
         val policy = HistoryLoadRetryPolicy()
-        try {
+        val firstRetryDelay = try {
             throw java.io.IOException("offline")
         } catch (_: java.io.IOException) {
             policy.failed()
@@ -204,7 +204,8 @@ class ChatMessageStateTest {
 
         assertTrue("a failed request must not mark history exhausted", hasMoreHistory)
         assertTrue("the retry affordance remains available", policy.shouldOfferRetry())
-        assertEquals(2_000L, policy.failed())
+        assertEquals(2_000L, firstRetryDelay)
+        assertEquals(5_000L, policy.failed())
         hasMoreHistory = false
         assertFalse("only a successful empty server page exhausts history", hasMoreHistory)
     }
