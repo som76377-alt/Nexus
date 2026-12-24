@@ -1407,6 +1407,30 @@ class ServiceRoomControllerTest {
         }
     }
 
+    @Test
+    fun realtimeTypingSignalExpiresAfterThreeSeconds() = runTest {
+        val repository = FakeRoomRepository()
+        val controller = newController(repository, FakeRoomPlayer())
+        try {
+            controller.attach("room-typing")
+            runCurrent()
+
+            repository.emit(RoomRealtimeSignal.TypingChanged(isTyping = true))
+            runCurrent()
+            assertTrue(controller.state.value.peerTyping)
+
+            advanceTimeBy(2_999L)
+            runCurrent()
+            assertTrue(controller.state.value.peerTyping)
+
+            advanceTimeBy(1L)
+            runCurrent()
+            assertFalse(controller.state.value.peerTyping)
+        } finally {
+            controller.close()
+        }
+    }
+
     private fun TestScope.newController(
         repository: FakeRoomRepository,
         player: FakeRoomPlayer,
