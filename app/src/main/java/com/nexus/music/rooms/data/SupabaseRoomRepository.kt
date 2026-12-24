@@ -97,8 +97,8 @@ internal class SupabaseRoomRepository(
                 onReceiptSignal = {
                     trySend(RoomRealtimeSignal.ChatReceiptInvalidated)
                 },
-                onTypingSignal = { isTyping ->
-                    trySend(RoomRealtimeSignal.TypingChanged(isTyping))
+                onTypingSignal = { senderId, isTyping ->
+                    trySend(RoomRealtimeSignal.TypingChanged(senderId, isTyping))
                 },
                 onStartScheduled = { revision, sourceId, startAt ->
                     trySend(
