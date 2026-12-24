@@ -214,11 +214,13 @@ internal class ServiceRoomController(
                         recordDiagnostic("realtime.playback_snapshot", "revision=${signal.snapshot.revision} sequence=$signalSequence")
                         requestReconciliation(roomId, generation, signal.snapshot)
                     }
-                    RoomRealtimeSignal.ChatInvalidated -> {
+                    is RoomRealtimeSignal.ChatInvalidated -> {
                         mutableState.value = mutableState.value.copy(
-                            chatSignalVersion = mutableState.value.chatSignalVersion + 1L
+                            chatSignalVersion = mutableState.value.chatSignalVersion + 1L,
+                            chatSignalVia = signal.via
                         )
                     }
+                    is RoomRealtimeSignal.Diagnostic -> recordDiagnostic(signal.event, signal.detail)
                     RoomRealtimeSignal.ChatReceiptInvalidated -> {
                         mutableState.value = mutableState.value.copy(
                             chatReceiptSignalVersion = mutableState.value.chatReceiptSignalVersion + 1L
@@ -255,7 +257,13 @@ internal class ServiceRoomController(
                                 RoomConnectionState.CONNECTING
                             }
                         )
-                        if (signal.connected) requestReconciliation(roomId, generation)
+                        if (signal.connected) {
+                            mutableState.value = mutableState.value.copy(
+                                chatSignalVersion = mutableState.value.chatSignalVersion + 1L,
+                                chatSignalVia = "reconnect_catchup"
+                            )
+                            requestReconciliation(roomId, generation)
+                        }
                     }
                 }
             }
@@ -373,14 +381,14 @@ internal class ServiceRoomController(
     private fun isCurrent(roomId: String, generation: Long): Boolean =
         activeRoomId == roomId && sessionGeneration == generation
 
-    private fun recordDiagnostic(
+    override fun recordDiagnostic(
         event: String,
-        detail: String = "",
-        publishLatencyMs: Long? = null,
-        snapshotLatencyMs: Long? = null,
-        applyLatencyMs: Long? = null,
-        driftMs: Long? = null,
-        commandAgeMs: Long? = null
+        detail: String,
+        publishLatencyMs: Long?,
+        snapshotLatencyMs: Long?,
+        applyLatencyMs: Long?,
+        driftMs: Long?,
+        commandAgeMs: Long?
     ) {
         val elapsed = clock.elapsedRealtimeMs()
         val wall = System.currentTimeMillis()

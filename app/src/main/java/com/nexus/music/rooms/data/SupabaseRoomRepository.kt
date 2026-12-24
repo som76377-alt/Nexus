@@ -91,8 +91,8 @@ internal class SupabaseRoomRepository(
                             ?: RoomRealtimeSignal.PlaybackInvalidated
                     )
                 },
-                onChatSignal = {
-                    trySend(RoomRealtimeSignal.ChatInvalidated)
+                onChatSignal = { via ->
+                    trySend(RoomRealtimeSignal.ChatInvalidated(via))
                 },
                 onReceiptSignal = {
                     trySend(RoomRealtimeSignal.ChatReceiptInvalidated)
@@ -111,6 +111,9 @@ internal class SupabaseRoomRepository(
                 },
                 onConnectionChanged = { connected ->
                     trySend(RoomRealtimeSignal.ConnectionChanged(connected))
+                },
+                onDiagnostic = { event, detail ->
+                    trySend(RoomRealtimeSignal.Diagnostic(event, detail))
                 }
             )
             client.start()

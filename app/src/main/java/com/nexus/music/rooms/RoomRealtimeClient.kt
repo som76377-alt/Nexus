@@ -3,6 +3,7 @@ package com.nexus.music.rooms
 import com.nexus.music.BuildConfig
 import com.nexus.music.rooms.domain.RoomActionType
 import com.nexus.music.rooms.domain.RoomPlaybackSnapshot
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,16 +38,18 @@ internal class RoomRealtimeClient(
     private val roomId: String,
     private val scope: CoroutineScope,
     private val onPlaybackSignal: (RoomPlaybackSnapshot?) -> Unit,
-    private val onChatSignal: () -> Unit,
+    private val onChatSignal: (String) -> Unit,
     private val onReceiptSignal: () -> Unit,
     private val onTypingSignal: (String, Boolean) -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
-    private val onConnectionChanged: (Boolean) -> Unit
+    private val onConnectionChanged: (Boolean) -> Unit,
+    private val onDiagnostic: (String, String) -> Unit
 ) {
     // Shared across room lifetimes. The Phoenix heartbeat loop below is the application
     // heartbeat; a second OkHttp ping interval adds traffic without adding room semantics.
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
+    private val heartbeatReplies = HeartbeatReplyTracker()
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
@@ -73,6 +76,7 @@ internal class RoomRealtimeClient(
                         retryDelayMs = 1_000L
                         lastSuccessfulJoinElapsedMs = 0L
                     }
+                    onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
                     delay(retryDelayMs)
                     retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
                 }
@@ -95,6 +99,7 @@ internal class RoomRealtimeClient(
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                onDiagnostic("realtime.socket_opened", "http_code=${response.code}")
                 val chatFilter = JSONObject()
                     .put("event", "INSERT")
                     .put("schema", "public")
@@ -144,13 +149,21 @@ internal class RoomRealtimeClient(
                                         "Realtime subscription was rejected."
                                     }))
                                 }
+                            } else {
+                                heartbeatReplies.acknowledge(
+                                    message.optString("ref"),
+                                    android.os.SystemClock.elapsedRealtime()
+                                )?.let { latencyMs ->
+                                    Log.d(TAG, "heartbeat_reply ref=${message.optString("ref")} latency_ms=$latencyMs")
+                                    onDiagnostic("realtime.heartbeat_reply", "ref=${message.optString("ref")} latency_ms=$latencyMs")
+                                }
                             }
                         }
                         "postgres_changes" -> {
                             val data = message.optJSONObject("payload")
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
-                                "room_messages" -> onChatSignal()
+                                "room_messages" -> onChatSignal("postgres_changes_signal")
                                 "room_message_receipts" -> onReceiptSignal()
                             }
                         }
@@ -161,7 +174,7 @@ internal class RoomRealtimeClient(
                                     val row = payload.optJSONObject("payload")
                                     onPlaybackSignal(row?.let(::parsePlaybackSnapshot))
                                 }
-                                "chat_invalidated" -> onChatSignal()
+                                "chat_invalidated" -> onChatSignal("broadcast_signal")
                                 "chat_receipt_invalidated" -> onReceiptSignal()
                                 "typing" -> {
                                     val data = payload.optJSONObject("payload")
@@ -202,11 +215,13 @@ internal class RoomRealtimeClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                onDiagnostic("realtime.socket_closed", "reason=failure error=${t.javaClass.simpleName}")
                 joined.complete(false)
                 ended.complete(t)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                onDiagnostic("realtime.socket_closed", "code=$code reason=${reason.take(120)}")
                 ended.complete(IOException("Realtime connection closed ($code)."))
             }
         }
@@ -222,21 +237,40 @@ internal class RoomRealtimeClient(
             }
             lastSuccessfulJoinElapsedMs = android.os.SystemClock.elapsedRealtime()
             setConnectionState(true)
+            onDiagnostic("realtime.join_ok", "ref=$joinRef")
 
-            // One ref sequence is shared by heartbeat, token refresh and typing sends.
+            // Phoenix refs are shared by heartbeat and token-refresh frames. Typing uses
+            // the membership-checked REST RPC, so it does not consume or collide with refs.
             var nextTokenRefreshAt = android.os.SystemClock.elapsedRealtime() +
                 TOKEN_REFRESH_INTERVAL_MS
             while (currentCoroutineContext().isActive) {
                 val endError = withTimeoutOrNull(20_000L) { ended.await() }
                 if (endError != null) throw endError
+                val heartbeatRefValue = (heartbeatRef++).toString()
+                val heartbeatSentAt = android.os.SystemClock.elapsedRealtime()
+                heartbeatReplies.sent(heartbeatRefValue, heartbeatSentAt)
                 val heartbeat = JSONObject()
                     .put("topic", "phoenix")
                     .put("event", "heartbeat")
                     .put("payload", JSONObject())
-                    .put("ref", (heartbeatRef++).toString())
+                    .put("ref", heartbeatRefValue)
+                Log.d(TAG, "heartbeat_sent ref=$heartbeatRefValue")
+                onDiagnostic("realtime.heartbeat_sent", "ref=$heartbeatRefValue")
                 if (!socket.send(heartbeat.toString())) {
+                    heartbeatReplies.clear()
                     throw IOException("Realtime heartbeat could not be sent.")
                 }
+                val heartbeatLatency = heartbeatReplies.awaitOrTimeout(
+                    ref = heartbeatRefValue,
+                    timeoutMs = HEARTBEAT_REPLY_DEADLINE_MS
+                ) {
+                    Log.w(TAG, "heartbeat_timeout ref=$heartbeatRefValue deadline_ms=$HEARTBEAT_REPLY_DEADLINE_MS; forcing reconnect")
+                    onDiagnostic("realtime.watchdog_timeout", "ref=$heartbeatRefValue deadline_ms=$HEARTBEAT_REPLY_DEADLINE_MS")
+                    setConnectionState(false)
+                    socket.close(1011, "Heartbeat reply timeout")
+                } ?: throw IOException("Realtime heartbeat reply timed out.")
+                Log.d(TAG, "heartbeat_ack ref=$heartbeatRefValue latency_ms=$heartbeatLatency")
+                onDiagnostic("realtime.heartbeat_ack", "ref=$heartbeatRefValue latency_ms=$heartbeatLatency")
 
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now >= nextTokenRefreshAt) {
@@ -256,8 +290,10 @@ internal class RoomRealtimeClient(
                 }
             }
         } finally {
+            heartbeatReplies.clear()
             setConnectionState(false)
             if (activeSocket === socket) activeSocket = null
+            onDiagnostic("realtime.socket_close_requested", "code=1000 reason=Room screen closed")
             socket.close(1000, "Room screen closed")
         }
     }
@@ -307,6 +343,9 @@ internal class RoomRealtimeClient(
     }
 
     private companion object {
+        private const val TAG = "NexusRoomRealtime"
+        private const val HEARTBEAT_REPLY_DEADLINE_MS = 10_000L
+
         // Supabase JWTs default to a one-hour lifetime. Refresh with a 15-minute safety
         // margin, then repeat using the newly rotated refresh token.
         const val TOKEN_REFRESH_INTERVAL_MS = 45L * 60L * 1_000L

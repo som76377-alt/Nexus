@@ -124,7 +124,8 @@ enum class RoomConnectionState {
 sealed interface RoomRealtimeSignal {
     data object PlaybackInvalidated : RoomRealtimeSignal
     data class PlaybackUpdated(val snapshot: RoomPlaybackSnapshot) : RoomRealtimeSignal
-    data object ChatInvalidated : RoomRealtimeSignal
+    data class ChatInvalidated(val via: String) : RoomRealtimeSignal
+    data class Diagnostic(val event: String, val detail: String) : RoomRealtimeSignal
     data object ChatReceiptInvalidated : RoomRealtimeSignal
     data class TypingChanged(val userId: String, val isTyping: Boolean) : RoomRealtimeSignal
     data class StartScheduled(
@@ -148,6 +149,7 @@ data class RoomControllerState(
     val lastError: String? = null,
     val realtimeConnected: Boolean = false,
     val chatSignalVersion: Long = 0L,
+    val chatSignalVia: String = "broadcast_signal",
     val chatReceiptSignalVersion: Long = 0L,
     val peerTyping: Boolean = false,
     /** Non-error progress shown while a room operation is running. */
