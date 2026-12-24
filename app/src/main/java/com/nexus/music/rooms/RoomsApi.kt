@@ -36,6 +36,9 @@ data class RoomMessage(
     val createdAt: String
 )
 data class RoomMessageCursor(val createdAt: String, val id: String)
+internal class RoomApiException(val statusCode: Int, message: String) : IOException(message)
+internal class RoomTransportException(message: String, cause: Throwable? = null) : IOException(message, cause)
+internal class RoomClientException(message: String, cause: Throwable? = null) : IOException(message, cause)
 data class RoomPlayback(
     val sourceId: String,
     val sourceUrl: String,
@@ -471,7 +474,15 @@ class RoomsApi(context: Context) {
         body: String?,
         prefer: String? = null
     ): String {
-        val session = ensureSession()
+        val session = try {
+            ensureSession()
+        } catch (error: RoomTransportException) {
+            throw error
+        } catch (error: RoomApiException) {
+            throw error
+        } catch (error: IOException) {
+            throw RoomClientException(error.message ?: "The local room session is unavailable.", error)
+        }
         val first = executeRequest(method, path, body, session.accessToken, prefer)
         if (first.first != 401) return first.second
 
@@ -512,10 +523,16 @@ class RoomsApi(context: Context) {
                 (body ?: "{}").toRequestBody(jsonType)
             )
         }
-        client.newCall(builder.build()).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throwIfNotUnauthorized(response.code, text)
-            return response.code to text
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throwIfNotUnauthorized(response.code, text)
+                return response.code to text
+            }
+        } catch (error: RoomApiException) {
+            throw error
+        } catch (error: IOException) {
+            throw RoomTransportException("Room network request failed.", error)
         }
     }
 
@@ -538,7 +555,7 @@ class RoomsApi(context: Context) {
             code == 401 -> "Your room session expired. Reopen the room and try again."
             else -> "Room server error ($code). Please try again."
         }
-        return IOException(message)
+        return RoomApiException(code, message)
     }
 
     private fun ensureSession(): RoomSession = synchronized(sessionLock) {
@@ -581,10 +598,16 @@ class RoomsApi(context: Context) {
             .header("Content-Type", "application/json")
             .post(body.toRequestBody(jsonType))
             .build()
-        client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw apiError(text, response.code)
-            return text
+        try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw apiError(text, response.code)
+                return text
+            }
+        } catch (error: RoomApiException) {
+            throw error
+        } catch (error: IOException) {
+            throw RoomTransportException("Room authentication request failed.", error)
         }
     }
 
