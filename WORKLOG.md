@@ -255,10 +255,9 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 
 | PR 4 — reliable persisted chat outbox | IMPLEMENTED; exact-head CI pending | `fix/rooms-reliable-send-outbox` (stacked on PR #169; merge #167 → #168 → #169 → #170) | Pending | Adds a 50-item SharedPreferences outbox with 24-hour expiry, per-room restore, strict insertion order, UUID idempotency and sequential retries (1/2/4/8/15 s). HTTP 408/429/5xx and network IO remain pending; other HTTP 4xx/auth/permission failures become FAILED. Leaving or expiry clears the room queue; worker cancellation stops retries. Tests cover retry/success, permanent errors, restart restore, order, expiry, cap and cancellation. Device persistence/delivery remains UNVERIFIED. |
 
+| PR 5 — best-effort local room message cache | IMPLEMENTED; exact-head CI pending | `fix/rooms-local-message-cache` (stacked on PR #170; merge #167 → #168 → #169 → #170 → #172) | Pending | Caches the newest 200 unique visible server-confirmed messages per room in SharedPreferences; restores them before the server fetch, then reconciles through the existing incremental path. Read/write corruption is ignored; cache is cleared on leave/expiry. Hidden ping rows and pending/failed outbox rows are never cached. Tests cover cold restore, server-row preservation/dedupe, corruption, ping exclusion, 200-row cap and clear. Device behavior remains UNVERIFIED. |
 
-## PR #170 review correction — wakeable, typed, off-main outbox
-- Retry backoff now waits on a conflated wake channel with a timeout; `wake()` interrupts the delay. Reconnect catch-up and heartbeat-health recovery wake the worker.
-- SharedPreferences-backed outbox reads/writes are dispatched to `Dispatchers.IO` from screen operations and worker persistence paths.
-- Retry classification now uses typed `RoomTransportException` and HTTP `RoomApiException`; only HTTP 408/429/5xx and typed transport failures retry. Generic IO/client errors are not classified by message text.
-- Added tests for wake-interrupted retry and typed transport classification; existing HTTP status matrix remains.
-- Process-death recovery and network-transition delivery remain UNVERIFIED on physical devices.
+
+## PR #172 backup exclusion review
+- Confirmed `android:allowBackup="false"` and added explicit full-backup plus Android 12+ cloud-backup/device-transfer exclusions for `nexus_room_chat_outbox.xml` and `nexus_room_message_cache.xml`.
+- No message cache or outbox data is intended to move through Android backup or device-transfer extraction.
