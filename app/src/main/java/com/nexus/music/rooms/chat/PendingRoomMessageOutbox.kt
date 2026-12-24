@@ -197,17 +197,17 @@ internal class PendingRoomMessageQueueRunner(
             }
             try {
                 val confirmed = send(pending)
-                withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.remove(roomId, pending.id) }
+                withContext(storageDispatcher) { outbox.remove(roomId, pending.id) }
                 onSent(pending, confirmed)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (PendingRoomMessageOutbox.isTransientFailure(error)) {
-                    val updated = withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.incrementAttempt(roomId, pending.id) }
+                    val updated = withContext(storageDispatcher) { outbox.incrementAttempt(roomId, pending.id) }
                     val attempts = updated?.attemptCount ?: (pending.attemptCount + 1)
                     withTimeoutOrNull(PendingRoomMessageOutbox.retryDelayMs(attempts)) { wakeChannel.receive() }
                 } else {
-                    withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.remove(roomId, pending.id) }
+                    withContext(storageDispatcher) { outbox.remove(roomId, pending.id) }
                     onFailed(pending, error)
                 }
             }
