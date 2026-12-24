@@ -205,3 +205,9 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | Task | Status | Code commit | CI run | Learning |
 |---|---|---|---|---|
 | Replace independently bottom-anchored mini-player/navigation with a shared measured vertical host; make edge-to-edge and IME insets explicit; derive shared safe width and scroll clearance from measured geometry | DONE (code/CI) | `9a3dfec07d82ae4c071060a56bff42ec266d8e5d` | [Android CI #47475940554](https://github.com/som76377-alt/Nexus/actions/runs/47475940554) — success: lint, unit tests, debug APK assembly and artifact upload | The player and dock are siblings in one bottom-anchored host with a 10dp design-token gap. System-bar/IME bottom clearance is applied once to that host; both controls share a safe-window-derived width; scroll padding follows the measured host height and margin. Added eight geometry regression tests. No SPEC.md, playback, room, provider, or visual component changes. Physical-device visual validation remains UNVERIFIED. |
+
+
+## Chat hardening PR A — history, cursor and receipt safety
+| Task | Status | Branch head | CI | Device evidence |
+|---|---|---|---|---|
+| Older-history exception containment with bounded 2s/5s/10s retry, incremental catch-up (10 pages/run), 10s cursor overlap, viewport-fill history loading, overlay insets from measured view heights, and monotonic peer receipts | IMPLEMENTED — retry-test assertion corrected; exact-head CI pending | `835dd49eef97c70cd93b1d661f5bee52ca54f168` | Exact-head Android lint/unit/debug APK and Web Room Test pending | Two-phone delivery, 200+ message history, airplane-mode retry, keyboard/overlay visibility and network switching remain UNVERIFIED. |

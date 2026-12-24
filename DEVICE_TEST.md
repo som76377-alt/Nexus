@@ -37,3 +37,12 @@ Run this only with a debug APK produced by a green Android CI run from the redes
 
 ## Result format
 Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or screen recordings for visual defects. Do not infer two-device synchronization from a single-device run.
+
+
+## Room chat and sync acceptance checklist (two physical phones)
+- Send 10 messages quickly from both phones at once; verify none are missing.
+- In a room with 200+ messages, scroll to the top and verify all history is reachable; enable airplane mode while scrolling, confirm no crash, then verify retry works.
+- Switch Wi-Fi to mobile data mid-chat; verify reconnect within about 15 seconds.
+- Pause, seek and skip from each phone, including a seek during track start.
+- Open the keyboard at the bottom; verify the last message remains visible.
+- Verify the typing pill and member badges never cover a message.

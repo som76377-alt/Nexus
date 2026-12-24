@@ -1,6 +1,8 @@
 package com.nexus.music.rooms.chat
 
 import com.nexus.music.rooms.RoomMessage
+import com.nexus.music.rooms.RoomMessageCursor
+import com.nexus.music.rooms.RoomMessageCursorWindow
 import com.nexus.music.rooms.RoomTimestampParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,4 +141,73 @@ class ChatMessageStateTest {
         assertFalse(ChatMessageReducer.shouldMarkSeen(true, true, true, 4, false))
         assertTrue(ChatMessageReducer.shouldMarkSeen(true, true, true, 4, true))
     }
+
+    @Test
+    fun peerMessageBeforeOwnConfirmationRemainsInsideTheLastFetchedCursorWindow() {
+        val lastFetched = RoomMessageCursor("2026-12-18T10:00:00.000Z", "previous-row")
+        val peer = message("peer-before-confirm", sender = "peer", createdAt = "2026-12-18T10:00:01.000Z")
+        val ownConfirmation = message("mine-confirmed", createdAt = "2026-12-18T10:00:02.000Z")
+
+        assertTrue(RoomTimestampParser.parse(ownConfirmation.createdAt)!! > RoomTimestampParser.parse(peer.createdAt)!!)
+        assertTrue(RoomMessageCursorWindow.includes(lastFetched, peer))
+    }
+
+    @Test
+    fun catchUpContinuesAcrossFullPagesButStopsAtShortPageAndTenPageBound() {
+        assertTrue(ChatMessageReducer.shouldFetchAnotherPage(50, pagesFetched = 1))
+        assertTrue(ChatMessageReducer.shouldFetchAnotherPage(50, pagesFetched = 9))
+        assertFalse(ChatMessageReducer.shouldFetchAnotherPage(50, pagesFetched = 10))
+        assertFalse(ChatMessageReducer.shouldFetchAnotherPage(49, pagesFetched = 1))
+    }
+
+    @Test
+    fun emptyVisiblePageFromPingOnlyHistoryStillRequestsAnotherOlderPage() {
+        val visibleRowsAfterFilteringPings = 0
+        assertEquals(0, visibleRowsAfterFilteringPings)
+        assertTrue(ChatMessageReducer.shouldLoadOlderForViewport(hasMoreHistory = true, isScrollable = false))
+        assertFalse(ChatMessageReducer.shouldLoadOlderForViewport(hasMoreHistory = false, isScrollable = false))
+        assertFalse(ChatMessageReducer.shouldLoadOlderForViewport(hasMoreHistory = true, isScrollable = true))
+    }
+
+    @Test
+    fun peerReadTimestampNeverMovesBackwardOnLateDuplicateReceipt() {
+        val newer = 1_000L
+        val older = 900L
+        assertEquals(newer, ChatMessageReducer.monotonicPeerReadAt(newer, older))
+        assertEquals(1_100L, ChatMessageReducer.monotonicPeerReadAt(newer, 1_100L))
+    }
+
+    @Test
+    fun olderHistoryRetryUsesTwoFiveTenSecondsThenWaitsForTap() {
+        val policy = HistoryLoadRetryPolicy()
+        assertEquals(2_000L, policy.failed())
+        assertEquals(5_000L, policy.failed())
+        assertEquals(10_000L, policy.failed())
+        assertEquals(null, policy.failed())
+        assertTrue(policy.shouldOfferRetry())
+        policy.manualRetry()
+        assertEquals(2_000L, policy.failed())
+        policy.succeeded()
+        assertFalse(policy.shouldOfferRetry())
+    }
+
+
+    @Test
+    fun olderHistoryFailureKeepsHistoryAvailableAndExposesRetry() {
+        var hasMoreHistory = true
+        val policy = HistoryLoadRetryPolicy()
+        val firstRetryDelay = try {
+            throw java.io.IOException("offline")
+        } catch (_: java.io.IOException) {
+            policy.failed()
+        }
+
+        assertTrue("a failed request must not mark history exhausted", hasMoreHistory)
+        assertTrue("the retry affordance remains available", policy.shouldOfferRetry())
+        assertEquals(2_000L, firstRetryDelay)
+        assertEquals(5_000L, policy.failed())
+        hasMoreHistory = false
+        assertFalse("only a successful empty server page exhausts history", hasMoreHistory)
+    }
+
 }

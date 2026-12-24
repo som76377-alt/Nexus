@@ -3,6 +3,7 @@ package com.nexus.music.rooms
 import java.text.SimpleDateFormat
 import java.text.ParsePosition
 import java.util.Locale
+import java.util.Date
 import java.util.TimeZone
 
 /**
@@ -316,6 +317,11 @@ internal object RoomTimestampParser {
         }
     }
 
+    fun formatUtc(epochMillis: Long): String = SimpleDateFormat(
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        Locale.US
+    ).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(epochMillis))
+
     fun parse(value: String): Long? {
         if (value.isBlank()) return null
         val normalized = fractionalSeconds.replace(value) { match ->
@@ -326,5 +332,22 @@ internal object RoomTimestampParser {
             val parsed = formatter.parse(normalized, position)
             parsed?.time?.takeIf { position.index == normalized.length && position.errorIndex < 0 }
         }
+    }
+}
+
+
+/** Include a ten-second timestamp overlap so delayed commits are not lost behind a newer cursor. */
+internal object RoomMessageCursorWindow {
+    const val OVERLAP_MS = 10_000L
+
+    fun overlapStart(cursor: RoomMessageCursor): String {
+        val cursorMillis = RoomTimestampParser.parse(cursor.createdAt) ?: return cursor.createdAt
+        return RoomTimestampParser.formatUtc(cursorMillis - OVERLAP_MS)
+    }
+
+    fun includes(cursor: RoomMessageCursor, message: RoomMessage): Boolean {
+        val cutoff = RoomTimestampParser.parse(overlapStart(cursor)) ?: return false
+        val created = RoomTimestampParser.parse(message.createdAt) ?: return false
+        return created >= cutoff
     }
 }
