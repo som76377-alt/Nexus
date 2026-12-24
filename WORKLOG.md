@@ -261,3 +261,13 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 ## PR #172 backup exclusion review
 - Confirmed `android:allowBackup="false"` and added explicit full-backup plus Android 12+ cloud-backup/device-transfer exclusions for `nexus_room_chat_outbox.xml` and `nexus_room_message_cache.xml`.
 - No message cache or outbox data is intended to move through Android backup or device-transfer extraction.
+
+
+## Room chat broadcast payload fast path — stacked PR pending
+- Target branch: `fix/rooms-local-message-cache`; source head: `50a6f9ef1fc5a21957371fb7c40cc86d166572aa` (#172). This PR is stacked on #172 and the preceding #167–#170 reliability stack; merge order is #167 → #168 → #169 → #170 → #172 → this PR.
+- E1 adds a manual, unapplied SQL script replacing only `private.broadcast_room_message_invalidation()`; its rollback restores the previous function body exactly. The payload retains its existing keys and adds `id`, `sender_id`, and `body`; it remains on the existing private per-room topic.
+- E2 renders validated chat message payloads immediately through `ChatMessageReducer.reconcile`, deduplicates later REST rows, preserves existing scroll/badge rules, leaves ping rows on the existing fetch path, and never advances the incremental cursor from a broadcast. A coalesced incremental catch-up remains enabled; old payloads without a body use the invalidation-only path.
+- E3 applies valid `last_read_at` payloads monotonically; only missing/invalid receipt payloads use `other_room_member_read_at`. Removed the receipt RPC from the per-message refresh and post-mark-seen path.
+- E4 adds debug synchronization-log timing for chat-send HTTP calls (`dns_ms`, `connect_ms`, `tls_ms`, `ttfb_ms`, `connection_reused`), tap-to-ack, and receiver signal-to-display.
+- Regression tests cover payload/fetch deduplication, wrong-room filtering, missing-body fallback, monotonic receipts, and per-send timing instrumentation.
+- Exact-head Android lint/unit/debug APK CI and Web Room Test: pending. Two-device delivery latency and receipt latency remain UNVERIFIED; SQL application remains NOT DONE.
