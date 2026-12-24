@@ -86,8 +86,13 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Leave the room or use an expired room; verify its pending queue is discarded and is not sent after rejoining.
 - Fill the outbox to 50 messages; verify the next send is not silently lost and the queue does not exceed 50.
 
+## PR 5 — best-effort local message cache
+- Open a room after previously loading messages; confirm cached rows render before the server response.
+- Reconnect and confirm the server incremental fetch reconciles/deduplicates cached rows without hiding any rows returned by the server.
+- Simulate unavailable/corrupt local cache; confirm chat still opens and server-backed chat continues normally.
+- Confirm hidden ping rows and pending/failed outbox messages never appear from the cache.
+- Leave the room and reopen it; confirm the old local cache is cleared and the new view is populated from the server.
 
-## PR #170 outbox wake and thread regression
-- Cause a transient send failure, then simulate reconnect catch-up, network recovery and heartbeat health recovery separately; each should wake retry without waiting for the full backoff.
-- Verify HTTP 400/401/403 do not retry; HTTP 408/429/5xx and typed transport errors do.
-- Confirm enqueue, restore, reconcile removal and retry persistence do not execute SharedPreferences work on Main.immediate.
+
+## PR #172 backup exclusion
+- Inspect the merged manifest on Android 12+ and confirm cloud backup and device-transfer extraction exclude `nexus_room_chat_outbox.xml` and `nexus_room_message_cache.xml`.
