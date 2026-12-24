@@ -1431,6 +1431,23 @@ class ServiceRoomControllerTest {
         }
     }
 
+    @Test
+    fun realtimeTypingSignalFromLocalUserIsIgnored() = runTest {
+        val repository = FakeRoomRepository()
+        val controller = newController(repository, FakeRoomPlayer())
+        try {
+            controller.attach("room-typing-self")
+            runCurrent()
+
+            repository.emit(RoomRealtimeSignal.TypingChanged(userId = "device-1", isTyping = true))
+            runCurrent()
+
+            assertFalse(controller.state.value.peerTyping)
+        } finally {
+            controller.close()
+        }
+    }
+
     private fun TestScope.newController(
         repository: FakeRoomRepository,
         player: FakeRoomPlayer,
