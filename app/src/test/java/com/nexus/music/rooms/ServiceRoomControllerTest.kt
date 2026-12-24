@@ -1374,8 +1374,14 @@ class ServiceRoomControllerTest {
         try {
             controller.attach("room-3")
             runCurrent()
-            repository.emit(RoomRealtimeSignal.ChatInvalidated(via = "broadcast_signal"))
-            repository.emit(RoomRealtimeSignal.ChatReceiptInvalidated)
+            repository.emit(
+                RoomRealtimeSignal.ChatInvalidated(
+                    via = "broadcast_signal",
+                    message = null,
+                    receivedAtElapsedMs = 0L
+                )
+            )
+            repository.emit(RoomRealtimeSignal.ChatReceiptInvalidated(receipt = null))
             runCurrent()
 
             assertEquals(1L, controller.state.value.chatSignalVersion)

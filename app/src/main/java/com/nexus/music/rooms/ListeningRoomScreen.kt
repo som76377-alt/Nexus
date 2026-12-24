@@ -980,6 +980,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             return
         }
         chatCatchUpJob = scope.launch {
+            // Coalesce the broadcast and Postgres Changes invalidations emitted by one insert.
+            delay(40L)
             var nextVia = via
             do {
                 chatCatchUpPending = false

@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Playback broadcasts carry the authoritative row produced by a database trigger.
  * The receiver validates the room identity and revision before applying the snapshot.
- * Chat remains a Postgres Changes subscription protected by the room-membership RLS policy.
+ * Chat retains its Postgres Changes compatibility path; read receipts use the existing private
+ * broadcast payload so valid receipt events do not trigger a redundant REST lookup.
  */
 internal class RoomRealtimeClient(
     private val api: RoomsApi,
@@ -115,16 +116,12 @@ internal class RoomRealtimeClient(
                     .put("schema", "public")
                     .put("table", "room_messages")
                     .put("filter", "room_id=eq.$roomId")
-                val receiptFilter = JSONObject()
-                    .put("event", "*")
-                    .put("schema", "public")
-                    .put("table", "room_message_receipts")
-                    .put("filter", "room_id=eq.$roomId")
                 val config = JSONObject()
                     .put("broadcast", JSONObject().put("ack", false).put("self", false))
                     .put("presence", JSONObject().put("enabled", false))
-                    // Chat, typing and read receipts are membership-authorized by table RLS.
-                    .put("postgres_changes", JSONArray().put(chatFilter).put(receiptFilter))
+                    // Chat keeps its Postgres Changes fallback; read receipts use the
+                    // existing private broadcast payload to avoid a duplicate receipt RPC.
+                    .put("postgres_changes", JSONArray().put(chatFilter))
                     .put("private", true)
                 val payload = JSONObject()
                     .put("config", config)
@@ -175,7 +172,6 @@ internal class RoomRealtimeClient(
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
                                 "room_messages" -> onChatSignal("postgres_changes_signal", null, SystemClock.elapsedRealtime())
-                                "room_message_receipts" -> onReceiptSignal(null)
                             }
                         }
                         "broadcast" -> {
