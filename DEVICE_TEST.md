@@ -85,3 +85,9 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Kill Nexus with pending messages, reopen the same room, and verify every queued message sends once with no duplicates or loss.
 - Leave the room or use an expired room; verify its pending queue is discarded and is not sent after rejoining.
 - Fill the outbox to 50 messages; verify the next send is not silently lost and the queue does not exceed 50.
+
+
+## PR #170 outbox wake and thread regression
+- Cause a transient send failure, then simulate reconnect catch-up, network recovery and heartbeat health recovery separately; each should wake retry without waiting for the full backoff.
+- Verify HTTP 400/401/403 do not retry; HTTP 408/429/5xx and typed transport errors do.
+- Confirm enqueue, restore, reconcile removal and retry persistence do not execute SharedPreferences work on Main.immediate.
