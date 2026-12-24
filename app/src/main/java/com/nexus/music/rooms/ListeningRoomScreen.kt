@@ -58,6 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import java.text.SimpleDateFormat
@@ -769,6 +770,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             lastChatSignalVersion = controller.state.value.chatSignalVersion
             lastChatReceiptSignalVersion = controller.state.value.chatReceiptSignalVersion
             roomStateJob?.cancel()
+            var previousHeartbeatHealthy = false
             roomStateJob = scope.launch {
                 controller.state.collect { roomState ->
                     if (roomId != id || roomSessionGeneration != sessionGeneration) {
@@ -789,7 +791,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         lastHeartbeatReplyElapsedMs = roomState.lastHeartbeatReplyElapsedMs,
                         nowElapsedMs = SystemClock.elapsedRealtime()
                     )
-                    status.text = if (!heartbeatHealthy) "Reconnecting…" else roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
+                    if (heartbeatHealthy && !previousHeartbeatHealthy) pendingOutboxRunner?.wake()
+                    previousHeartbeatHealthy = heartbeatHealthy
+                    setRoomStatus(if (!heartbeatHealthy) "Reconnecting…" else roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
                         RoomConnectionState.CONNECTED ->
                             if (roomState.realtimeConnected) "Connected · live sync"
                             else "Connected · restoring live sync"
@@ -797,9 +801,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         RoomConnectionState.RECONCILING -> "Connected · reconciling playback…"
                         RoomConnectionState.ERROR -> "Room connection needs attention."
                         RoomConnectionState.DISCONNECTED -> "Room disconnected."
-                    }
+                    })
                     if (roomState.chatSignalVersion > lastChatSignalVersion) {
                         lastChatSignalVersion = roomState.chatSignalVersion
+                        if (roomState.chatSignalVia == "reconnect_catchup") pendingOutboxRunner?.wake()
                         // Keep chat and incoming ping events current even while another
                         // in-app page is visible; the service-owned realtime room lives on.
                         try {
@@ -807,7 +812,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            status.text = "Chat reconnecting · ${error.message ?: "retrying"}"
+                            setRoomStatus("Chat reconnecting · ${error.message ?: "retrying"}")
                         }
                     }
                     if (roomState.chatReceiptSignalVersion > lastChatReceiptSignalVersion) {
@@ -875,9 +880,27 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         syncJob = scope.launch {
             var unhealthySinceElapsedMs: Long? = null
-            val healthChanges = Channel<Unit>(Channel.CONFLATED)
+            val initialState = roomController?.state?.value
+            val initialHealthy = ChatFallbackPollPolicy.isHealthy(
+                joined = initialState?.realtimeConnected == true,
+                lastHeartbeatReplyElapsedMs = initialState?.lastHeartbeatReplyElapsedMs ?: 0L,
+                nowElapsedMs = SystemClock.elapsedRealtime()
+            )
+            val wakeGate = ChatFallbackWakeGate(
+                initialHealthy = initialHealthy,
+                initialChatSignalVersion = initialState?.chatSignalVersion ?: 0L
+            )
             val healthWatcher = roomController?.state?.let { state ->
-                launch { state.collect { healthChanges.trySend(Unit) } }
+                launch {
+                    state.collect { next ->
+                        val healthy = ChatFallbackPollPolicy.isHealthy(
+                            joined = next.realtimeConnected,
+                            lastHeartbeatReplyElapsedMs = next.lastHeartbeatReplyElapsedMs,
+                            nowElapsedMs = SystemClock.elapsedRealtime()
+                        )
+                        wakeGate.onState(healthy, next.chatSignalVersion)
+                    }
+                }
             }
             try {
                 while (isActive &&
@@ -885,43 +908,46 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     roomSessionGeneration == sessionGeneration &&
                     ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
                 ) {
-                val now = SystemClock.elapsedRealtime()
-                val roomState = roomController?.state?.value
-                val healthy = ChatFallbackPollPolicy.isHealthy(
-                    joined = roomState?.realtimeConnected == true,
-                    lastHeartbeatReplyElapsedMs = roomState?.lastHeartbeatReplyElapsedMs ?: 0L,
-                    nowElapsedMs = now
-                )
-                if (healthy) unhealthySinceElapsedMs = null
-                else if (unhealthySinceElapsedMs == null) unhealthySinceElapsedMs = now
-                status.text = if (healthy) {
-                    roomState?.lastError ?: roomState?.statusMessage ?: "Connected · live sync"
-                } else {
-                    "Reconnecting…"
-                }
-                val interval = ChatFallbackPollPolicy.intervalMs(
-                    healthy = healthy,
-                    unhealthySinceElapsedMs = unhealthySinceElapsedMs,
-                    nowElapsedMs = now
-                )
-                val healthChanged = withTimeoutOrNull(interval) { healthChanges.receive() } != null
-                if (healthChanged) continue
-                if (roomId != id || roomSessionGeneration != sessionGeneration ||
-                    !ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
-                ) break
-                try {
-                    refreshMessages(via = "fallback_poll")
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    status.text = "Reconnecting…"
-                }
+                    val now = SystemClock.elapsedRealtime()
+                    val roomState = roomController?.state?.value
+                    val healthy = ChatFallbackPollPolicy.isHealthy(
+                        joined = roomState?.realtimeConnected == true,
+                        lastHeartbeatReplyElapsedMs = roomState?.lastHeartbeatReplyElapsedMs ?: 0L,
+                        nowElapsedMs = now
+                    )
+                    if (healthy) unhealthySinceElapsedMs = null
+                    else if (unhealthySinceElapsedMs == null) unhealthySinceElapsedMs = now
+                    setRoomStatus(if (healthy) {
+                        roomState?.lastError ?: roomState?.statusMessage ?: "Connected · live sync"
+                    } else {
+                        "Reconnecting…"
+                    })
+                    val interval = ChatFallbackPollPolicy.intervalMs(
+                        healthy = healthy,
+                        unhealthySinceElapsedMs = unhealthySinceElapsedMs,
+                        nowElapsedMs = now
+                    )
+                    if (wakeGate.awaitChangeOrTimeout(interval)) continue
+                    if (roomId != id || roomSessionGeneration != sessionGeneration ||
+                        !ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
+                    ) break
+                    try {
+                        refreshMessages(via = "fallback_poll")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        setRoomStatus("Reconnecting…")
+                    }
                 }
             } finally {
                 healthWatcher?.cancel()
-                healthChanges.close()
+                wakeGate.close()
             }
         }
+    }
+
+    private fun setRoomStatus(message: String) {
+        if (::status.isInitialized) status.text = message
     }
 
     private fun stopChatFallbackSync() {
@@ -984,7 +1010,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 .filter { it.senderId == userId }
                 .map { it.id }
                 .toSet()
-            pendingMessageOutbox.removeAll(id, confirmedLocalIds)
+            withContext(Dispatchers.IO) { pendingMessageOutbox.removeAll(id, confirmedLocalIds) }
             val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
             val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
             val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
@@ -1008,10 +1034,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 scrollToBottom = wasAtBottom,
                 showNewBadge = pageVisible && !wasAtBottom && hasIncomingRows
             )
-            roomMessageCache.save(
-                id,
-                merged.asSequence().filterNot { it.isPending }.map { it.message }.toList()
-            )
+            withContext(Dispatchers.IO) {
+                roomMessageCache.save(
+                    id,
+                    merged.asSequence().filterNot { it.isPending }.map { it.message }.toList()
+                )
+            }
 
             pagesFetched += 1
             lastPageSize = messages.size
@@ -1098,10 +1126,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     chatLayoutManager.scrollToPositionWithOffset(firstVisible + inserted, firstTop)
                 }
             }
-            roomMessageCache.save(
-                id,
-                merged.asSequence().filterNot { it.isPending }.map { it.message }.toList()
-            )
+            withContext(Dispatchers.IO) {
+                roomMessageCache.save(
+                    id,
+                    merged.asSequence().filterNot { it.isPending }.map { it.message }.toList()
+                )
+            }
             return hasMoreHistory
         } finally {
             loadingOlder = false
@@ -1451,6 +1481,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun sendMessage() {
         val id = roomId ?: return
+        val generation = roomSessionGeneration
         val sender = userId ?: return
         val body = messageInput.text.toString().trim()
         if (body.isEmpty() || body.length > 2000) return
@@ -1477,18 +1508,25 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             createdAt = optimistic.createdAt,
             createdAtMillis = now
         )
-        if (!pendingMessageOutbox.enqueue(pending, now)) {
-            submitChatMessages(ChatMessageReducer.markFailed(chatMessages, optimistic.id), scrollToBottom = false)
-            status.text = "Message queue is full or local storage is unavailable. Tap retry."
-            return
+        scope.launch {
+            val queued = withContext(Dispatchers.IO) {
+                pendingMessageOutbox.enqueue(pending, now)
+            }
+            if (roomId != id || roomSessionGeneration != generation) return@launch
+            if (!queued) {
+                submitChatMessages(ChatMessageReducer.markFailed(chatMessages, optimistic.id), scrollToBottom = false)
+                status.text = "Message queue is full or local storage is unavailable. Tap retry."
+                return@launch
+            }
+            Log.d("NexusRoomChat", "message_send_tap id=${optimistic.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
+            startPendingOutboxWorker(id, generation)
+            pendingOutboxRunner?.wake()
         }
-        Log.d("NexusRoomChat", "message_send_tap id=${optimistic.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
-        startPendingOutboxWorker(id, roomSessionGeneration)
-        pendingOutboxRunner?.wake()
     }
 
     private fun retryMessage(messageId: String) {
         val id = roomId ?: return
+        val generation = roomSessionGeneration
         val failed = chatMessages.firstOrNull {
             it.message.id == messageId && it.delivery == ChatDeliveryState.FAILED
         } ?: return
@@ -1501,22 +1539,28 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             createdAt = failed.message.createdAt,
             createdAtMillis = parseTimestamp(failed.message.createdAt) ?: now
         )
-        if (!pendingMessageOutbox.enqueue(pending, now)) {
-            status.text = "Message queue is full or local storage is unavailable. Tap retry later."
-            return
+        scope.launch {
+            val queued = withContext(Dispatchers.IO) {
+                pendingMessageOutbox.enqueue(pending, now)
+            }
+            if (roomId != id || roomSessionGeneration != generation) return@launch
+            if (!queued) {
+                status.text = "Message queue is full or local storage is unavailable. Tap retry later."
+                return@launch
+            }
+            submitChatMessages(
+                ChatMessageReducer.markSending(chatMessages, messageId),
+                scrollToBottom = isChatNearBottom()
+            )
+            Log.d("NexusRoomChat", "message_retry_tap id=${failed.message.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
+            startPendingOutboxWorker(id, generation)
+            pendingOutboxRunner?.wake()
         }
-        submitChatMessages(
-            ChatMessageReducer.markSending(chatMessages, messageId),
-            scrollToBottom = isChatNearBottom()
-        )
-        Log.d("NexusRoomChat", "message_retry_tap id=${failed.message.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
-        startPendingOutboxWorker(id, roomSessionGeneration)
-        pendingOutboxRunner?.wake()
     }
 
-    private fun restoreCachedMessages(id: String) {
-        val cached = roomMessageCache.restore(id)
-        if (cached.isEmpty()) return
+    private suspend fun restoreCachedMessages(id: String) {
+        val cached = withContext(Dispatchers.IO) { roomMessageCache.restore(id) }
+        if (roomId != id || cached.isEmpty()) return
         chatMessages = ChatMessageReducer.reconcile(
             current = chatMessages,
             incoming = cached,
@@ -1526,8 +1570,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         submitChatMessages(chatMessages, scrollToBottom = false)
     }
 
-    private fun restorePendingMessages(id: String) {
-        val restored = pendingMessageOutbox.restore(id, System.currentTimeMillis())
+    private suspend fun restorePendingMessages(id: String) {
+        val generation = roomSessionGeneration
+        val restored = withContext(Dispatchers.IO) {
+            pendingMessageOutbox.restore(id, System.currentTimeMillis())
+        }
+        if (roomId != id || roomSessionGeneration != generation) return
         restored.forEach { pending ->
             if (chatMessages.none { it.message.id == pending.id }) {
                 nextOptimisticOrder += 1L
@@ -1582,10 +1630,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         peerReadAtMillis = peerReadAtMillis
                     )
                     submitChatMessages(updated, scrollToBottom = isChatNearBottom())
-                    roomMessageCache.save(
-                        id,
-                        updated.asSequence().filterNot { it.isPending }.map { it.message }.toList()
-                    )
+                    scope.launch(Dispatchers.IO) {
+                        roomMessageCache.save(
+                            id,
+                            updated.asSequence().filterNot { it.isPending }.map { it.message }.toList()
+                        )
+                    }
                 }
             },
             onFailed = { pending, error ->
