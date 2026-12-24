@@ -29,6 +29,7 @@ import com.nexus.music.rooms.chat.ChatDeliveryState
 import com.nexus.music.rooms.chat.ChatMessageAdapter
 import com.nexus.music.rooms.chat.ChatMessageReducer
 import com.nexus.music.rooms.chat.ChatMessageState
+import com.nexus.music.rooms.chat.ChatFallbackPollPolicy
 import com.nexus.music.rooms.chat.HistoryLoadRetryPolicy
 import com.nexus.music.rooms.chat.ReceiptCoalescer
 import android.widget.TextView
@@ -760,7 +761,12 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         realtimePeerTyping = roomState.peerTyping
                         renderTypingIndicator()
                     }
-                    status.text = roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
+                    val heartbeatHealthy = ChatFallbackPollPolicy.isHealthy(
+                        joined = roomState.realtimeConnected,
+                        lastHeartbeatReplyElapsedMs = roomState.lastHeartbeatReplyElapsedMs,
+                        nowElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                    status.text = if (!heartbeatHealthy) "Reconnecting…" else roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
                         RoomConnectionState.CONNECTED ->
                             if (roomState.realtimeConnected) "Connected · live sync"
                             else "Connected · restoring live sync"
@@ -792,7 +798,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             startChatFallbackSync()
             startPresenceSync()
             startTypingSync()
-            refreshMessages()
+            refreshMessages(via = "initial_load")
         } catch (cancelled: CancellationException) {
             if (roomId == id && roomSessionGeneration == sessionGeneration) {
                 exitRoom(clearPersistedRoom = false)
@@ -827,22 +833,47 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun startChatFallbackSync() {
         val id = roomId ?: return
-        if (!isActivityStarted || syncJob?.isActive == true) return
+        if (!ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted) ||
+            syncJob?.isActive == true
+        ) return
         val sessionGeneration = roomSessionGeneration
 
         syncJob = scope.launch {
+            var unhealthySinceElapsedMs: Long? = null
             while (isActive &&
                 roomId == id &&
-                roomSessionGeneration == sessionGeneration
+                roomSessionGeneration == sessionGeneration &&
+                ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
             ) {
-                delay(30_000L)
-                if (roomId != id || roomSessionGeneration != sessionGeneration) break
+                val now = SystemClock.elapsedRealtime()
+                val roomState = roomController?.state?.value
+                val healthy = ChatFallbackPollPolicy.isHealthy(
+                    joined = roomState?.realtimeConnected == true,
+                    lastHeartbeatReplyElapsedMs = roomState?.lastHeartbeatReplyElapsedMs ?: 0L,
+                    nowElapsedMs = now
+                )
+                if (healthy) unhealthySinceElapsedMs = null
+                else if (unhealthySinceElapsedMs == null) unhealthySinceElapsedMs = now
+                status.text = if (healthy) {
+                    roomState?.lastError ?: roomState?.statusMessage ?: "Connected · live sync"
+                } else {
+                    "Reconnecting…"
+                }
+                val interval = ChatFallbackPollPolicy.intervalMs(
+                    healthy = healthy,
+                    unhealthySinceElapsedMs = unhealthySinceElapsedMs,
+                    nowElapsedMs = now
+                )
+                delay(interval)
+                if (roomId != id || roomSessionGeneration != sessionGeneration ||
+                    !ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
+                ) break
                 try {
                     refreshMessages(via = "fallback_poll")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (error: Exception) {
-                    status.text = "Chat reconnecting · ${error.message ?: "connection interrupted"}"
+                } catch (_: Exception) {
+                    status.text = "Reconnecting…"
                 }
             }
         }
@@ -1644,7 +1675,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         if (roomId != null) {
             scope.launch {
                 try {
-                    refreshMessages()
+                    refreshMessages(via = "reconnect_catchup")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -1671,7 +1702,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 startPresenceSync()
                 startTypingSync()
                 scope.launch {
-                    runCatching { refreshMessages() }
+                    runCatching { refreshMessages(via = "reconnect_catchup") }
                     recyclerViewAfterPageReturn()
                 }
             }
