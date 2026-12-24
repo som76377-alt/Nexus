@@ -1637,6 +1637,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     fun onHostStart() {
         hostStarted = true
         isActivityStarted = pageVisible
+        if (roomId != null) roomController?.onAppForeground()
         if (isActivityStarted) startChatFallbackSync()
         if (roomId != null) startPresenceSync()
         if (roomId != null && pageVisible) startTypingSync()
