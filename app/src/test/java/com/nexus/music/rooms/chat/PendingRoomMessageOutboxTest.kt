@@ -138,6 +138,33 @@ class PendingRoomMessageOutboxTest {
     }
 
     @Test
+    fun wakeInterruptsRetryDelayAndRetriesWithoutWaitingForBackoff() = runTest {
+        val outbox = PendingRoomMessageOutbox(MemoryStorage())
+        outbox.enqueue(item("wake"), 1_000L)
+        var attempts = 0
+        val runner = PendingRoomMessageQueueRunner(
+            "r", outbox, { 1_000L },
+            send = { attempts++; throw java.io.IOException("temporary transport") },
+            onSent = { _, _ -> },
+            onFailed = { _, _ -> }
+        )
+        val job = runner.start(this)
+        runCurrent()
+        assertEquals(1, attempts)
+        advanceTimeBy(250L)
+        runner.wake()
+        runCurrent()
+        assertEquals("wake must bypass the remaining retry delay", 2, attempts)
+        job.cancel()
+    }
+
+    @Test
+    fun onlyTypedTransportFailuresAreRetriedWithoutHttpStatus() {
+        assertFalse(PendingRoomMessageOutbox.isTransientFailure(IOException("temporary transport")))
+        assertTrue(PendingRoomMessageOutbox.isTransientFailure(RoomTransportException("offline")))
+    }
+
+    @Test
     fun retryScheduleCapsAtFifteenSeconds() {
         assertEquals(1_000L, PendingRoomMessageOutbox.retryDelayMs(1))
         assertEquals(2_000L, PendingRoomMessageOutbox.retryDelayMs(2))
