@@ -54,6 +54,26 @@ begin
 end;
 $function$;
 
+-- Authenticated room members may publish only the ephemeral typing event.
+-- Message and receipt invalidations are emitted by database triggers, never by clients.
+drop policy if exists 'nexus room members can send typing broadcasts' on realtime.messages;
+create policy 'nexus room members can send typing broadcasts'
+on realtime.messages
+for insert
+to authenticated
+with check (
+  extension = 'broadcast'
+  and event = 'typing'
+  and exists (
+    select 1
+    from public.room_members rm
+    join public.rooms r on r.id = rm.room_id
+    where rm.user_id = (select auth.uid())
+      and (select realtime.topic()) = 'nexus-room-' || rm.room_id::text
+      and r.last_activity_at > now() - interval '1 hour'
+  )
+);
+
 revoke all on function private.broadcast_room_message_invalidation()
   from public, anon, authenticated;
 revoke all on function private.broadcast_room_receipt_invalidation()
@@ -75,6 +95,7 @@ commit;
 
 -- Rollback (run separately only if reverting this change):
 -- begin;
+-- drop policy if exists 'nexus room members can send typing broadcasts' on realtime.messages;
 -- drop trigger if exists room_messages_broadcast_invalidation on public.room_messages;
 -- drop trigger if exists room_message_receipts_broadcast_invalidation on public.room_message_receipts;
 -- drop function if exists private.broadcast_room_message_invalidation();
