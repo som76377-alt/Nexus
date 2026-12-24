@@ -24,10 +24,13 @@ class RoomRealtimeClientWiringTest {
         assertTrue(source.contains("setConnectionState(false)"))
         assertTrue(source.contains("socket.close(1011, \"Heartbeat reply timeout\")"))
 
-        val replyBranch = Regex(
-            """if \(isJoinReply\) \{[\\s\\S]*?\\n\\s*} else \\{\\s*heartbeatReplies\\.acknowledge\\("""
+        val joinReplyStart = source.indexOf("if (isJoinReply)")
+        val heartbeatReplyBranch = source.indexOf(
+            "\\n                            } else {\\n                                heartbeatReplies.acknowledge(",
+            joinReplyStart
         )
-        assertTrue("heartbeat acknowledgements must be handled outside the join-reply branch", replyBranch.containsMatchIn(source))
+        assertTrue("join reply branch must exist", joinReplyStart >= 0)
+        assertTrue("heartbeat acknowledgements must be handled outside the join-reply branch", heartbeatReplyBranch > joinReplyStart)
 
         // Only heartbeat and token-refresh frames allocate Phoenix refs here. Typing is an
         // authenticated REST RPC, so it cannot collide with the Phoenix ref sequence.
