@@ -331,4 +331,12 @@ class RoomPlaybackMathTest {
         assertTrue(socket.closed)
     }
 
+    @Test
+    fun heartbeatReplyArrivingBeforeAwaitIsStillConsumed() = runTest {
+        val tracker = HeartbeatReplyTracker()
+        tracker.sent("heartbeat-early", currentTime)
+        assertEquals(12L, tracker.acknowledge("heartbeat-early", currentTime + 12L))
+        assertEquals(12L, tracker.awaitOrTimeout("heartbeat-early", 10_000L) {})
+    }
+
 }
