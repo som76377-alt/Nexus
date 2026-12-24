@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +65,7 @@ internal class ServiceRoomController(
     override val diagnostics: StateFlow<RoomDiagnosticsSnapshot> = mutableDiagnostics.asStateFlow()
 
     private val publishMutex = Mutex()
+    private val pendingActionChanged = Channel<Unit>(Channel.CONFLATED)
     private val applyMutex = Mutex()
     private val applyingRevisions = mutableSetOf<Long>()
     private val driftController = DriftCorrectionController()
@@ -318,6 +320,7 @@ internal class ServiceRoomController(
         playbackPhase = PlaybackPhase.LOCAL
         player.resetPlaybackSpeed()
         controllerJob.cancel()
+        pendingActionChanged.close()
         mutableState.value = RoomControllerState()
     }
 
@@ -442,6 +445,7 @@ internal class ServiceRoomController(
 
     private fun setPendingAction(action: PendingLocalAction?) {
         pendingAction = action
+        pendingActionChanged.trySend(Unit)
         refreshPlaybackPhase()
     }
 
@@ -591,10 +595,17 @@ internal class ServiceRoomController(
                         // the first action that starts this publisher. A newer tap during
                         // an RPC/retry wait is therefore coalesced before it is sent.
                         while (isCurrent(roomId, generation)) {
+                            // Drain notifications for the action already being considered.
+                            // A new setPendingAction() wakes this wait immediately, restarting
+                            // the full quiet window from that tap rather than after this timer.
+                            while (pendingActionChanged.tryReceive().isSuccess) Unit
                             val candidateGeneration = pendingAction?.generation ?: break
-                            delay(PUBLISH_DEBOUNCE_MS)
+                            val changedDuringQuietWindow = withTimeoutOrNull(PUBLISH_DEBOUNCE_MS) {
+                                pendingActionChanged.receive()
+                                true
+                            } ?: false
                             val currentGeneration = pendingAction?.generation ?: break
-                            if (currentGeneration == candidateGeneration) {
+                            if (!changedDuringQuietWindow && currentGeneration == candidateGeneration) {
                                 debouncedGeneration = currentGeneration
                                 break
                             }
