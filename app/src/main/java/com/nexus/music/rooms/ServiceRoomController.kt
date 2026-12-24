@@ -14,6 +14,8 @@ import com.nexus.music.rooms.domain.RoomPlayerPort
 import com.nexus.music.rooms.domain.RoomPlaybackSnapshot
 import com.nexus.music.rooms.domain.RoomPlaybackReadyResult
 import com.nexus.music.rooms.domain.RoomRealtimeSignal
+import com.nexus.music.rooms.domain.RoomChatBroadcastEvent
+import com.nexus.music.rooms.domain.RoomReceiptBroadcastEvent
 import com.nexus.music.rooms.domain.RoomRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -64,6 +69,10 @@ internal class ServiceRoomController(
     override val state: StateFlow<RoomControllerState> = mutableState.asStateFlow()
     private val mutableDiagnostics = MutableStateFlow(RoomDiagnosticsSnapshot(device = diagnosticsDeviceInfo))
     override val diagnostics: StateFlow<RoomDiagnosticsSnapshot> = mutableDiagnostics.asStateFlow()
+    private val mutableChatBroadcastEvents = MutableSharedFlow<RoomChatBroadcastEvent>(extraBufferCapacity = 64)
+    override val chatBroadcastEvents: SharedFlow<RoomChatBroadcastEvent> = mutableChatBroadcastEvents.asSharedFlow()
+    private val mutableChatReceiptEvents = MutableSharedFlow<RoomReceiptBroadcastEvent>(extraBufferCapacity = 64)
+    override val chatReceiptEvents: SharedFlow<RoomReceiptBroadcastEvent> = mutableChatReceiptEvents.asSharedFlow()
 
     private val publishMutex = Mutex()
     private val pendingActionChanged = Channel<Unit>(Channel.CONFLATED)
@@ -227,11 +236,19 @@ internal class ServiceRoomController(
                             chatSignalVersion = mutableState.value.chatSignalVersion + 1L,
                             chatSignalVia = signal.via
                         )
+                        signal.message?.let { message ->
+                            mutableChatBroadcastEvents.tryEmit(
+                                RoomChatBroadcastEvent(roomId, message, signal.receivedAtElapsedMs)
+                            )
+                        }
                     }
                     is RoomRealtimeSignal.Diagnostic -> recordDiagnostic(signal.event, signal.detail)
-                    RoomRealtimeSignal.ChatReceiptInvalidated -> {
+                    is RoomRealtimeSignal.ChatReceiptInvalidated -> {
                         mutableState.value = mutableState.value.copy(
                             chatReceiptSignalVersion = mutableState.value.chatReceiptSignalVersion + 1L
+                        )
+                        mutableChatReceiptEvents.tryEmit(
+                            RoomReceiptBroadcastEvent(roomId, signal.receipt, clock.elapsedRealtimeMs())
                         )
                     }
                     is RoomRealtimeSignal.TypingChanged -> {

@@ -70,11 +70,15 @@ data class PlaybackReadyResult(
  * Only the Supabase publishable key is embedded in the APK. User access/refresh tokens are
  * encrypted with an Android Keystore AES-GCM key and are never logged.
  */
-class RoomsApi(context: Context) {
+class RoomsApi(
+    context: Context,
+    private val onSyncDiagnostic: (String, String) -> Unit = { _, _ -> }
+) {
     private val appContext = context.applicationContext
     private val sessionStore = EncryptedRoomSessionStore(appContext)
     private val sessionLock = Any()
     private val client = OkHttpClient.Builder()
+        .eventListenerFactory(RoomChatSendEventListener.factory(onSyncDiagnostic))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)

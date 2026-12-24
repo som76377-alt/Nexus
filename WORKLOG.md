@@ -261,3 +261,13 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 ## PR #172 backup exclusion review
 - Confirmed `android:allowBackup="false"` and added explicit full-backup plus Android 12+ cloud-backup/device-transfer exclusions for `nexus_room_chat_outbox.xml` and `nexus_room_message_cache.xml`.
 - No message cache or outbox data is intended to move through Android backup or device-transfer extraction.
+
+
+## Room chat broadcast payload fast path — stacked PR pending
+- Target branch: `fix/rooms-local-message-cache`; source head: `50a6f9ef1fc5a21957371fb7c40cc86d166572aa` (#172). This PR is stacked on #172 and the preceding #167–#170 reliability stack; merge order is #167 → #168 → #169 → #170 → #172 → this PR.
+- E1 adds a manual, unapplied SQL script replacing only `private.broadcast_room_message_invalidation()`; its rollback restores the previous function body exactly. The payload retains its existing keys and adds `id`, `sender_id`, and `body`; it remains on the existing private per-room topic.
+- E2 renders validated chat message payloads immediately through `ChatMessageReducer.reconcile`, deduplicates later REST rows, preserves existing scroll/badge rules, leaves ping rows on the existing fetch path, and never advances the incremental cursor from a broadcast. A coalesced incremental catch-up remains enabled; old payloads without a body use the invalidation-only path.
+- E3 applies valid `last_read_at` payloads monotonically; only missing/invalid receipt payloads use `other_room_member_read_at`. A one-time initial hydration lookup is retained only when no receipt payload has arrived. Postgres Changes remains as an invalidation-only compatibility path, with a short coalescing window so a paired valid broadcast cancels/suppresses the redundant lookup. Removed the receipt RPC from incremental message refreshes and the post-mark-seen path.
+- E4 adds debug synchronization-log timing for chat-send HTTP calls (`dns_ms`, `connect_ms`, `tls_ms`, `ttfb_ms`, `connection_reused`), tap-to-ack, and receiver signal-to-display.
+- Regression tests cover payload/fetch deduplication, wrong-room filtering, missing-body fallback, monotonic receipts, and per-send timing instrumentation.
+- Exact-head validation for `2c79b86d7110a72bf029fc19c365519d0fe6d8c6`: Android lint, unit tests, debug APK assembly/upload PASS ([Android CI run 51570363659](https://github.com/som76377-alt/Nexus/actions/runs/51570363659)); Web Room Test PASS ([run 51570363723](https://github.com/som76377-alt/Nexus/actions/runs/51570363723)). Debug artifact: `nexus-debug-apk` (artifact 17762301234). Two-device delivery latency and receipt latency remain UNVERIFIED; SQL application remains NOT DONE.

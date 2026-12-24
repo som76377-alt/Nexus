@@ -325,7 +325,10 @@ class PlaybackService : MediaSessionService() {
         })
         val playerPort = Media3RoomPlayerPort(exoPlayer)
 
-        val roomsApi = RoomsApi(this)
+        var roomDiagnosticSink: ((String, String) -> Unit)? = null
+        val roomsApi = RoomsApi(this) { event, detail ->
+            roomDiagnosticSink?.invoke(event, detail)
+        }
         this.roomsApi = roomsApi
         activeRoomsApi.value = roomsApi
         val repository = SupabaseRoomRepository(roomsApi)
@@ -346,6 +349,7 @@ class PlaybackService : MediaSessionService() {
             )
         )
         roomController = controller
+        roomDiagnosticSink = { event, detail -> controller.recordDiagnostic(event, detail) }
         activeRoomController.value = controller
 
         val sessionPlayer = RoomIntentForwardingPlayer(

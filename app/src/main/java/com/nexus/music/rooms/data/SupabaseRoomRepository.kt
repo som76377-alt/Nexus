@@ -96,11 +96,11 @@ internal class SupabaseRoomRepository(
                             ?: RoomRealtimeSignal.PlaybackInvalidated
                     )
                 },
-                onChatSignal = { via ->
-                    trySend(RoomRealtimeSignal.ChatInvalidated(via))
+                onChatSignal = { via, message, receivedAtElapsedMs ->
+                    trySend(RoomRealtimeSignal.ChatInvalidated(via, message, receivedAtElapsedMs))
                 },
-                onReceiptSignal = {
-                    trySend(RoomRealtimeSignal.ChatReceiptInvalidated)
+                onReceiptSignal = { receipt ->
+                    trySend(RoomRealtimeSignal.ChatReceiptInvalidated(receipt))
                 },
                 onTypingSignal = { senderId, isTyping ->
                     trySend(RoomRealtimeSignal.TypingChanged(senderId, isTyping))
