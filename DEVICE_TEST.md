@@ -72,3 +72,9 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Background Nexus and return with the room open; confirm incremental chat and receipt catch-up occurs without closing a healthy socket.
 - Repeat rapid network callback transitions; confirm no more than one forced reconnect per three seconds.
 - Record copied synchronization-log entries for network callback, forced reconnect, catch-up, and subsequent socket join. Physical-device results remain UNVERIFIED until recorded.
+
+
+## PR #168 reconnect-now regression
+- During a simulated 20-second reconnect backoff, trigger a network change and verify the wait exits within one second.
+- Trigger a forced reconnect during connection setup and verify a subsequent successfully joined socket is not closed by an old request.
+- Repeat network transitions and verify forced reconnects remain limited to one per three seconds.
