@@ -36,6 +36,7 @@ data class RoomMessage(
     val createdAt: String
 )
 data class RoomMessageCursor(val createdAt: String, val id: String)
+internal const val ROOM_PING_MESSAGE_BODY = "[[NEXUS_ROOM_PING_V1]]"
 internal class RoomApiException(val statusCode: Int, message: String) : IOException(message)
 internal class RoomTransportException(message: String, cause: Throwable? = null) : IOException(message, cause)
 internal class RoomClientException(message: String, cause: Throwable? = null) : IOException(message, cause)
