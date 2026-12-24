@@ -256,9 +256,15 @@ internal class ServiceRoomController(
                             startAt = signal.startAt
                         )
                     }
+                    is RoomRealtimeSignal.HeartbeatReply -> {
+                        mutableState.value = mutableState.value.copy(
+                            lastHeartbeatReplyElapsedMs = signal.receivedAtElapsedMs
+                        )
+                    }
                     is RoomRealtimeSignal.ConnectionChanged -> {
                         mutableState.value = mutableState.value.copy(
                             realtimeConnected = signal.connected,
+                            lastHeartbeatReplyElapsedMs = 0L,
                             connection = if (signal.connected) {
                                 RoomConnectionState.CONNECTED
                             } else {
