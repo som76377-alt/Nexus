@@ -217,3 +217,8 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | Task | Status | Branch head | CI | Device evidence |
 |---|---|---|---|---|
 | Older-history exception containment with bounded 2s/5s/10s retry, incremental catch-up (10 pages/run), 10s cursor overlap, viewport-fill history loading, overlay insets from measured view heights, and monotonic peer receipts | IMPLEMENTED — retry-test assertion corrected; exact-head CI pending | `835dd49eef97c70cd93b1d661f5bee52ca54f168` | Exact-head Android lint/unit/debug APK and Web Room Test pending | Two-phone delivery, 200+ message history, airplane-mode retry, keyboard/overlay visibility and network switching remain UNVERIFIED. |
+
+## Room playback edge-case PR C — stale revisions, start intent and terminal expiry
+| Task | Status | Branch / head | CI | Device evidence |
+|---|---|---|---|---|
+| Prevent stale publish acknowledgements from rolling playback UI backwards; discard superseded local intents; preserve playing intent on seeks during a staged start; use trailing debounce for seek bursts; retain room-expiry error after session cleanup | IMPLEMENTED — exact-head CI pending | `fix/room-playback-pr-c` | Android lint/unit/debug APK and Web Room Test pending on latest head | Regression fixes: stale ACK comparison now checks the pre-ACK authoritative revision before advancing local revision state; SEEK carries staged play intent; a conflated pending-action signal restarts the 100 ms quiet window immediately on every new tap, including during retry waits. C5/C6 were not reproduced. Two-device playback, drift, barrier timing and expiry UI remain UNVERIFIED. |
