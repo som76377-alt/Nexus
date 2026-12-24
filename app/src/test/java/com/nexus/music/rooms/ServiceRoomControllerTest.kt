@@ -1492,8 +1492,9 @@ class ServiceRoomControllerTest {
     @Test
     fun stalePublishAcknowledgementCannotOverwriteNewerPlaybackRevision() = runTest {
         val canonical = "https://www.youtube.com/watch?v=stale-publish-ack"
+        val gate = CompletableDeferred<Unit>()
         val repository = FakeRoomRepository().apply {
-            publishGate = CompletableDeferred()
+            publishGate = gate
         }
         val player = FakeRoomPlayer(LocalPlaybackSnapshot(
             sourceId = canonical,
@@ -1531,7 +1532,7 @@ class ServiceRoomControllerTest {
             runCurrent()
             assertEquals(7L, controller.state.value.playback?.revision)
 
-            repository.publishGate?.complete(Unit)
+            gate.complete(Unit)
             runCurrent()
             assertEquals("a late acknowledgement must not roll UI state backwards", 7L, controller.state.value.playback?.revision)
             assertTrue(controller.diagnostics.value.events.any { it.contains("rpc.publish_ack_stale") })
