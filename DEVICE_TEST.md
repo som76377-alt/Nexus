@@ -72,3 +72,9 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Background Nexus and return with the room open; confirm incremental chat and receipt catch-up occurs without closing a healthy socket.
 - Repeat rapid network callback transitions; confirm no more than one forced reconnect per three seconds.
 - Record copied synchronization-log entries for network callback, forced reconnect, catch-up, and subsequent socket join. Physical-device results remain UNVERIFIED until recorded.
+
+## PR 3 — adaptive visible chat fallback
+- With a healthy joined socket and fresh heartbeat, confirm fallback polling remains at 30 seconds.
+- Interrupt realtime while keeping Rooms visible; confirm incremental fallback polling uses 4-second intervals for the first two minutes, then 10 seconds.
+- Restore healthy heartbeat; confirm polling immediately returns to 30 seconds and the status line no longer says “Reconnecting…”.
+- Navigate away from Rooms or background the Activity; confirm fallback polling stops entirely.
