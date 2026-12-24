@@ -383,12 +383,12 @@ internal class ServiceRoomController(
 
     override fun recordDiagnostic(
         event: String,
-        detail: String = "",
-        publishLatencyMs: Long? = null,
-        snapshotLatencyMs: Long? = null,
-        applyLatencyMs: Long? = null,
-        driftMs: Long? = null,
-        commandAgeMs: Long? = null
+        detail: String,
+        publishLatencyMs: Long?,
+        snapshotLatencyMs: Long?,
+        applyLatencyMs: Long?,
+        driftMs: Long?,
+        commandAgeMs: Long?
     ) {
         val elapsed = clock.elapsedRealtimeMs()
         val wall = System.currentTimeMillis()
