@@ -1,6 +1,5 @@
 package com.nexus.music.rooms
 
-import android.util.Log
 import com.nexus.music.BuildConfig
 import com.nexus.music.rooms.domain.RoomActionType
 import com.nexus.music.rooms.domain.RoomPlaybackSnapshot
@@ -40,6 +39,7 @@ internal class RoomRealtimeClient(
     private val onPlaybackSignal: (RoomPlaybackSnapshot?) -> Unit,
     private val onChatSignal: () -> Unit,
     private val onReceiptSignal: () -> Unit,
+    private val onTypingSignal: (String, Boolean) -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit
 ) {
@@ -47,7 +47,6 @@ internal class RoomRealtimeClient(
     // heartbeat; a second OkHttp ping interval adds traffic without adding room semantics.
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
-    private val heartbeatReplies = HeartbeatReplyTracker()
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
@@ -86,6 +85,7 @@ internal class RoomRealtimeClient(
         val ended = CompletableDeferred<Throwable>()
         val topic = "realtime:nexus-room-$roomId"
         val joinRef = "1"
+        var heartbeatRef = 2
         val endpoint = BuildConfig.SUPABASE_URL.toHttpUrl().newBuilder()
             .scheme("wss")
             .addPathSegments("realtime/v1/websocket")
@@ -144,13 +144,6 @@ internal class RoomRealtimeClient(
                                         "Realtime subscription was rejected."
                                     }))
                                 }
-                            } else {
-                                heartbeatReplies.acknowledge(
-                                    message.optString("ref"),
-                                    android.os.SystemClock.elapsedRealtime()
-                                )?.let { latencyMs ->
-                                    Log.d(TAG, "heartbeat_reply ref=${message.optString("ref")} latency_ms=$latencyMs")
-                                }
                             }
                         }
                         "postgres_changes" -> {
@@ -167,6 +160,15 @@ internal class RoomRealtimeClient(
                                 "playback_invalidated" -> {
                                     val row = payload.optJSONObject("payload")
                                     onPlaybackSignal(row?.let(::parsePlaybackSnapshot))
+                                }
+                                "chat_invalidated" -> onChatSignal()
+                                "chat_receipt_invalidated" -> onReceiptSignal()
+                                "typing" -> {
+                                    val data = payload.optJSONObject("payload")
+                                    val typingUserId = data?.optString("user_id").orEmpty()
+                                    if (typingUserId.isNotBlank()) {
+                                        onTypingSignal(typingUserId, data?.optBoolean("is_typing", false) == true)
+                                    }
                                 }
                                 "playback_start_scheduled" -> {
                                     val data = payload.optJSONObject("payload")
@@ -221,34 +223,20 @@ internal class RoomRealtimeClient(
             lastSuccessfulJoinElapsedMs = android.os.SystemClock.elapsedRealtime()
             setConnectionState(true)
 
-            var heartbeatRef = 2
+            // One ref sequence is shared by heartbeat, token refresh and typing sends.
             var nextTokenRefreshAt = android.os.SystemClock.elapsedRealtime() +
                 TOKEN_REFRESH_INTERVAL_MS
             while (currentCoroutineContext().isActive) {
                 val endError = withTimeoutOrNull(20_000L) { ended.await() }
                 if (endError != null) throw endError
-                val heartbeatRefValue = (heartbeatRef++).toString()
-                val heartbeatSentAt = android.os.SystemClock.elapsedRealtime()
-                heartbeatReplies.sent(heartbeatRefValue, heartbeatSentAt)
                 val heartbeat = JSONObject()
                     .put("topic", "phoenix")
                     .put("event", "heartbeat")
                     .put("payload", JSONObject())
-                    .put("ref", heartbeatRefValue)
-                Log.d(TAG, "heartbeat_sent ref=$heartbeatRefValue")
+                    .put("ref", (heartbeatRef++).toString())
                 if (!socket.send(heartbeat.toString())) {
-                    heartbeatReplies.clear()
                     throw IOException("Realtime heartbeat could not be sent.")
                 }
-                val heartbeatLatency = heartbeatReplies.awaitOrTimeout(
-                    ref = heartbeatRefValue,
-                    timeoutMs = HEARTBEAT_REPLY_DEADLINE_MS
-                ) {
-                    Log.w(TAG, "heartbeat_timeout ref=$heartbeatRefValue deadline_ms=$HEARTBEAT_REPLY_DEADLINE_MS; forcing reconnect")
-                    setConnectionState(false)
-                    socket.close(1011, "Heartbeat reply timeout")
-                } ?: throw IOException("Realtime heartbeat reply timed out.")
-                Log.d(TAG, "heartbeat_ack ref=$heartbeatRefValue latency_ms=$heartbeatLatency")
 
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now >= nextTokenRefreshAt) {
@@ -268,7 +256,6 @@ internal class RoomRealtimeClient(
                 }
             }
         } finally {
-            heartbeatReplies.clear()
             setConnectionState(false)
             if (activeSocket === socket) activeSocket = null
             socket.close(1000, "Room screen closed")
@@ -320,9 +307,6 @@ internal class RoomRealtimeClient(
     }
 
     private companion object {
-        private const val TAG = "NexusRoomRealtime"
-        private const val HEARTBEAT_REPLY_DEADLINE_MS = 10_000L
-
         // Supabase JWTs default to a one-hour lifetime. Refresh with a 15-minute safety
         // margin, then repeat using the newly rotated refresh token.
         const val TOKEN_REFRESH_INTERVAL_MS = 45L * 60L * 1_000L

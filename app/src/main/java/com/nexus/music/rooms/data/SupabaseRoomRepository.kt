@@ -9,6 +9,7 @@ import com.nexus.music.rooms.domain.RoomPlaybackReadyResult
 import com.nexus.music.rooms.domain.RoomPublishResult
 import com.nexus.music.rooms.domain.RoomRealtimeSignal
 import com.nexus.music.rooms.domain.RoomRepository
+import java.io.IOException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.callbackFlow
 internal class SupabaseRoomRepository(
     private val api: RoomsApi
 ) : RoomRepository {
+
+    @Volatile private var typingBroadcastAvailable: Boolean? = null
 
     override suspend fun currentUserId(): String = api.identity().userId
 
@@ -94,6 +97,9 @@ internal class SupabaseRoomRepository(
                 onReceiptSignal = {
                     trySend(RoomRealtimeSignal.ChatReceiptInvalidated)
                 },
+                onTypingSignal = { senderId, isTyping ->
+                    trySend(RoomRealtimeSignal.TypingChanged(senderId, isTyping))
+                },
                 onStartScheduled = { revision, sourceId, startAt ->
                     trySend(
                         RoomRealtimeSignal.StartScheduled(
@@ -112,5 +118,24 @@ internal class SupabaseRoomRepository(
         }
 
     override suspend fun touchRoom(roomId: String): Boolean = api.touchRoom(roomId)
+
+    override suspend fun broadcastTyping(roomId: String, isTyping: Boolean) {
+        if (typingBroadcastAvailable == false) return
+        try {
+            api.broadcastTyping(roomId, isTyping)
+            typingBroadcastAvailable = true
+        } catch (error: IOException) {
+            val detail = error.message.orEmpty()
+            if (detail.contains("broadcast_room_typing", ignoreCase = true) ||
+                detail.contains("PGRST202", ignoreCase = true)
+            ) {
+                // SQL is intentionally optional. Cache a missing-RPC result for this
+                // repository lifetime and keep the existing persisted typing RPC active.
+                typingBroadcastAvailable = false
+                return
+            }
+            throw error
+        }
+    }
 
 }
