@@ -2,7 +2,7 @@
 
 | Task | Status | Branch / head | CI | Learning |
 |---|---|---|---|---|
-| Track Phoenix heartbeat refs, record reply latency, and force a reconnect when no matching reply arrives within 10 seconds | IMPLEMENTED — CI FAILURE FIXED; NEW CI PENDING; DEVICE UNVERIFIED | `fix/room-heartbeat-pr-b`; base `f0154fc0bbc84bc4e22ad55d8baa5fd9a2e32e68`; current head `40b957978e2f46437caf0a3e2d86248f1fb25cfb` | Pending exact-head Android CI and Web Room Test | Matching `phx_reply` refs complete only the outstanding heartbeat; stale/unrelated replies are ignored. A silent peer triggers connected=false, socket close, and the existing reconnect backoff. Added fake-socket timeout, ref/latency, and early-reply race tests. The tracker retains an acknowledged ref until the waiting coroutine consumes it, avoiding a callback-before-await race. First Android run exposed three invalid test clock references; replaced them with deterministic zero-based elapsed times. No timeout, retry, concurrency, or read-timeout settings changed. Two-device behavior remains UNVERIFIED. |
+| Track Phoenix heartbeat refs, record reply latency, and force a reconnect when no matching reply arrives within 10 seconds | MERGED — exact-head Android CI and Web Room Test passed; physical-device validation UNVERIFIED | `fix/room-heartbeat-pr-b`; base `f0154fc0bbc84bc4e22ad55d8baa5fd9a2e32e68`; current head `40b957978e2f46437caf0a3e2d86248f1fb25cfb` | Exact-head Android CI and Web Room Test passed | Matching `phx_reply` refs complete only the outstanding heartbeat; stale/unrelated replies are ignored. A silent peer triggers connected=false, socket close, and the existing reconnect backoff. Added fake-socket timeout, ref/latency, and early-reply race tests. The tracker retains an acknowledged ref until the waiting coroutine consumes it, avoiding a callback-before-await race. First Android run exposed three invalid test clock references; replaced them with deterministic zero-based elapsed times. No timeout, retry, concurrency, or read-timeout settings changed. Two-device behavior remains UNVERIFIED. |
 
 ## Chat PR 1 — client-side instant and incremental chat
 
@@ -216,14 +216,29 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 ## Chat hardening PR A — history, cursor and receipt safety
 | Task | Status | Branch head | CI | Device evidence |
 |---|---|---|---|---|
-| Older-history exception containment with bounded 2s/5s/10s retry, incremental catch-up (10 pages/run), 10s cursor overlap, viewport-fill history loading, overlay insets from measured view heights, and monotonic peer receipts | IMPLEMENTED — retry-test assertion corrected; exact-head CI pending | `835dd49eef97c70cd93b1d661f5bee52ca54f168` | Exact-head Android lint/unit/debug APK and Web Room Test pending | Two-phone delivery, 200+ message history, airplane-mode retry, keyboard/overlay visibility and network switching remain UNVERIFIED. |
+| Older-history exception containment with bounded 2s/5s/10s retry, incremental catch-up (10 pages/run), 10s cursor overlap, viewport-fill history loading, overlay insets from measured view heights, and monotonic peer receipts | MERGED — exact-head Android CI and Web Room Test passed; physical-device validation UNVERIFIED | `835dd49eef97c70cd93b1d661f5bee52ca54f168` | Exact-head Android lint/unit/debug APK and Web Room Test passed | Two-phone delivery, 200+ message history, airplane-mode retry, keyboard/overlay visibility and network switching remain UNVERIFIED. |
 
 ## Room playback edge-case PR C — stale revisions, start intent and terminal expiry
 | Task | Status | Branch / head | CI | Device evidence |
 |---|---|---|---|---|
-| Prevent stale publish acknowledgements from rolling playback UI backwards; discard superseded local intents; preserve playing intent on seeks during a staged start; use trailing debounce for seek bursts; retain room-expiry error after session cleanup | IMPLEMENTED — exact-head CI pending | `fix/room-playback-pr-c` | Android lint/unit/debug APK and Web Room Test pending on latest head | Regression fixes: stale ACK comparison now checks the pre-ACK authoritative revision before advancing local revision state; SEEK carries staged play intent; a conflated pending-action signal restarts the 100 ms quiet window immediately on every new tap, including during retry waits. C5/C6 were not reproduced. Two-device playback, drift, barrier timing and expiry UI remain UNVERIFIED. |
+| Prevent stale publish acknowledgements from rolling playback UI backwards; discard superseded local intents; preserve playing intent on seeks during a staged start; use trailing debounce for seek bursts; retain room-expiry error after session cleanup | MERGED — exact-head Android lint, unit tests and debug APK passed; main Web Room Test passed | `fix/room-playback-pr-c` | Android CI #1352 and main Web Room Test #737 passed | Regression fixes: stale ACK comparison now checks the pre-ACK authoritative revision before advancing local revision state; SEEK carries staged play intent; a conflated pending-action signal restarts the 100 ms quiet window immediately on every new tap, including during retry waits. C5/C6 were not reproduced. Two-device playback, drift, barrier timing and expiry UI remain UNVERIFIED. |
 
 ## Room chat broadcast optimization PR D — dependent on PR A
 | Task | Status | Branch / head | CI | Device / backend evidence |
 |---|---|---|---|---|
-| Additive message/receipt invalidation broadcasts, ephemeral private typing broadcasts with three-second expiry, incremental REST refresh integration, and message delivery timing diagnostics | IMPLEMENTED — exact-head CI pending | `feat/room-chat-broadcast-pr-d` (base: `fix/chat-hardening-pr-a`, prerequisite PR #162) | Android lint/unit/debug APK and Web Room Test pending | SQL is documented at `docs/sql/nexus_room_chat_broadcast_invalidation.sql` for manual application to the ap-south-1 (Mumbai) project. It was NOT applied. Existing Postgres Changes and RPC typing fallbacks remain enabled. Two-phone message/receipt/typing validation and manual SQL validation remain UNVERIFIED. `SPEC.md` and playback triggers/functions are unchanged. |
+| Additive message/receipt invalidation broadcasts, ephemeral private typing broadcasts with three-second expiry, incremental REST refresh integration, and message delivery timing diagnostics | MERGED — exact-head Android CI #1355 and Web Room Test #738 passed; main CI #1356/#739 passed | `feat/room-chat-broadcast-pr-d` (merged into `main`, after PRs #162–#164) | Android CI #1355 and Web Room Test #738 passed | SQL is documented at `docs/sql/nexus_room_chat_broadcast_invalidation.sql` for manual application to the ap-south-1 (Mumbai) project. It was NOT applied. Existing Postgres Changes and RPC typing fallbacks remain enabled. Two-phone message/receipt/typing validation and manual SQL validation remain UNVERIFIED. `SPEC.md` and playback triggers/functions are unchanged. |
+
+## Room hardening integration — completed
+| Item | Final status |
+|---|---|
+| PR #162 chat hardening | Merged to `main` |
+| PR #163 heartbeat reliability | Merged to `main` |
+| PR #164 playback synchronization | Merged to `main` |
+| PR #165 chat broadcast optimization | Merged to `main` |
+| Final main commit | `a8e457a62b86a1a014e4631773fc57d4324aaf9b` |
+| Main Android CI | Run #1356 — passed |
+| Main Web Room Test | Run #739 — passed |
+| Signed APK validation | Run #163 — signature/version/checksum verification passed; GitHub Release publishing and Firebase notification were skipped because this was not a tag push |
+| Physical two-device checks | UNVERIFIED |
+| Supabase migration | Manual SQL retained at `docs/sql/nexus_room_chat_broadcast_invalidation.sql`; not applied to live project |
+
