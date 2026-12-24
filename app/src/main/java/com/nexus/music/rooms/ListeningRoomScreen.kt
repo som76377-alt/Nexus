@@ -30,6 +30,7 @@ import com.nexus.music.rooms.chat.ChatMessageAdapter
 import com.nexus.music.rooms.chat.ChatMessageReducer
 import com.nexus.music.rooms.chat.ChatMessageState
 import com.nexus.music.rooms.chat.ChatFallbackPollPolicy
+import com.nexus.music.rooms.chat.ChatFallbackWakeGate
 import com.nexus.music.rooms.chat.HistoryLoadRetryPolicy
 import com.nexus.music.rooms.chat.ReceiptCoalescer
 import android.widget.TextView
