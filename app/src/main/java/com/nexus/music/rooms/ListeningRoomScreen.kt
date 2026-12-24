@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import java.text.SimpleDateFormat
@@ -764,6 +765,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             lastChatSignalVersion = controller.state.value.chatSignalVersion
             lastChatReceiptSignalVersion = controller.state.value.chatReceiptSignalVersion
             roomStateJob?.cancel()
+            var previousHeartbeatHealthy = false
             roomStateJob = scope.launch {
                 controller.state.collect { roomState ->
                     if (roomId != id || roomSessionGeneration != sessionGeneration) {
@@ -784,6 +786,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         lastHeartbeatReplyElapsedMs = roomState.lastHeartbeatReplyElapsedMs,
                         nowElapsedMs = SystemClock.elapsedRealtime()
                     )
+                    if (heartbeatHealthy && !previousHeartbeatHealthy) pendingOutboxRunner?.wake()
+                    previousHeartbeatHealthy = heartbeatHealthy
                     status.text = if (!heartbeatHealthy) "Reconnecting…" else roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
                         RoomConnectionState.CONNECTED ->
                             if (roomState.realtimeConnected) "Connected · live sync"
@@ -795,6 +799,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     }
                     if (roomState.chatSignalVersion > lastChatSignalVersion) {
                         lastChatSignalVersion = roomState.chatSignalVersion
+                        if (roomState.chatSignalVia == "reconnect_catchup") pendingOutboxRunner?.wake()
                         // Keep chat and incoming ping events current even while another
                         // in-app page is visible; the service-owned realtime room lives on.
                         try {
@@ -968,7 +973,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 .filter { it.senderId == userId }
                 .map { it.id }
                 .toSet()
-            pendingMessageOutbox.removeAll(id, confirmedLocalIds)
+            withContext(Dispatchers.IO) { pendingMessageOutbox.removeAll(id, confirmedLocalIds) }
             val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
             val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
             val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
@@ -1427,6 +1432,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
     private fun sendMessage() {
         val id = roomId ?: return
+        val generation = roomSessionGeneration
         val sender = userId ?: return
         val body = messageInput.text.toString().trim()
         if (body.isEmpty() || body.length > 2000) return
@@ -1453,18 +1459,25 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             createdAt = optimistic.createdAt,
             createdAtMillis = now
         )
-        if (!pendingMessageOutbox.enqueue(pending, now)) {
-            submitChatMessages(ChatMessageReducer.markFailed(chatMessages, optimistic.id), scrollToBottom = false)
-            status.text = "Message queue is full or local storage is unavailable. Tap retry."
-            return
+        scope.launch {
+            val queued = withContext(Dispatchers.IO) {
+                pendingMessageOutbox.enqueue(pending, now)
+            }
+            if (roomId != id || roomSessionGeneration != generation) return@launch
+            if (!queued) {
+                submitChatMessages(ChatMessageReducer.markFailed(chatMessages, optimistic.id), scrollToBottom = false)
+                status.text = "Message queue is full or local storage is unavailable. Tap retry."
+                return@launch
+            }
+            Log.d("NexusRoomChat", "message_send_tap id=${optimistic.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
+            startPendingOutboxWorker(id, generation)
+            pendingOutboxRunner?.wake()
         }
-        Log.d("NexusRoomChat", "message_send_tap id=${optimistic.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
-        startPendingOutboxWorker(id, roomSessionGeneration)
-        pendingOutboxRunner?.wake()
     }
 
     private fun retryMessage(messageId: String) {
         val id = roomId ?: return
+        val generation = roomSessionGeneration
         val failed = chatMessages.firstOrNull {
             it.message.id == messageId && it.delivery == ChatDeliveryState.FAILED
         } ?: return
@@ -1477,21 +1490,31 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             createdAt = failed.message.createdAt,
             createdAtMillis = parseTimestamp(failed.message.createdAt) ?: now
         )
-        if (!pendingMessageOutbox.enqueue(pending, now)) {
-            status.text = "Message queue is full or local storage is unavailable. Tap retry later."
-            return
+        scope.launch {
+            val queued = withContext(Dispatchers.IO) {
+                pendingMessageOutbox.enqueue(pending, now)
+            }
+            if (roomId != id || roomSessionGeneration != generation) return@launch
+            if (!queued) {
+                status.text = "Message queue is full or local storage is unavailable. Tap retry later."
+                return@launch
+            }
+            submitChatMessages(
+                ChatMessageReducer.markSending(chatMessages, messageId),
+                scrollToBottom = isChatNearBottom()
+            )
+            Log.d("NexusRoomChat", "message_retry_tap id=${failed.message.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
+            startPendingOutboxWorker(id, generation)
+            pendingOutboxRunner?.wake()
         }
-        submitChatMessages(
-            ChatMessageReducer.markSending(chatMessages, messageId),
-            scrollToBottom = isChatNearBottom()
-        )
-        Log.d("NexusRoomChat", "message_retry_tap id=${failed.message.id} tap_elapsed_ms=${SystemClock.elapsedRealtime()}")
-        startPendingOutboxWorker(id, roomSessionGeneration)
-        pendingOutboxRunner?.wake()
     }
 
-    private fun restorePendingMessages(id: String) {
-        val restored = pendingMessageOutbox.restore(id, System.currentTimeMillis())
+    private suspend fun restorePendingMessages(id: String) {
+        val generation = roomSessionGeneration
+        val restored = withContext(Dispatchers.IO) {
+            pendingMessageOutbox.restore(id, System.currentTimeMillis())
+        }
+        if (roomId != id || roomSessionGeneration != generation) return
         restored.forEach { pending ->
             if (chatMessages.none { it.message.id == pending.id }) {
                 nextOptimisticOrder += 1L
