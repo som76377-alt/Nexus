@@ -52,7 +52,8 @@ internal class ServiceRoomController(
     private val player: RoomPlayerPort,
     private val clock: RoomClock,
     private val mediaResolver: RoomMediaResolver,
-    private val diagnosticsDeviceInfo: RoomDiagnosticsDeviceInfo = RoomDiagnosticsDeviceInfo()
+    private val diagnosticsDeviceInfo: RoomDiagnosticsDeviceInfo = RoomDiagnosticsDeviceInfo(),
+    private val networkMonitor: RoomNetworkMonitor = NoopRoomNetworkMonitor
 ) : RoomController {
 
     private val controllerJob = SupervisorJob(parentScope.coroutineContext[Job])
@@ -101,6 +102,9 @@ internal class ServiceRoomController(
     private var publishJob: Job? = null
     private var localTrackFallbackJob: Job? = null
     private var peerTypingExpiryJob: Job? = null
+    private var networkRegistration: AutoCloseable? = null
+    private var networkChangeJob: Job? = null
+    private val networkRecoveryThrottle = RoomNetworkRecoveryThrottle()
     private data class StartState(val revision: Long)
     private var startJob: Job? = null
     private var start: StartState? = null
@@ -200,6 +204,10 @@ internal class ServiceRoomController(
         val childScope = CoroutineScope(controllerScope.coroutineContext + parent)
         roomJob = parent
         roomScope = childScope
+        networkRecoveryThrottle.reset()
+        networkRegistration = networkMonitor.register {
+            scheduleNetworkRecovery(roomId, generation)
+        }
         childScope.launch {
             repository.observeRealtimeSignals(roomId).collect { signal ->
                 if (!isCurrent(roomId, generation)) return@collect
@@ -305,6 +313,49 @@ internal class ServiceRoomController(
         repository.broadcastTyping(roomId, isTyping)
     }
 
+    override fun onAppForeground() {
+        val roomId = activeRoomId ?: return
+        val generation = sessionGeneration
+        controllerScope.launch {
+            if (!isCurrent(roomId, generation)) return@launch
+            requestRoomCatchUp(roomId, generation, forceReconnect = false, source = "app_foreground")
+        }
+    }
+
+    private fun scheduleNetworkRecovery(roomId: String, generation: Long) {
+        val scope = roomScope ?: return
+        networkChangeJob?.cancel()
+        networkChangeJob = scope.launch {
+            delay(500L)
+            if (!isCurrent(roomId, generation)) return@launch
+            requestRoomCatchUp(roomId, generation, forceReconnect = true, source = "network_change")
+        }
+    }
+
+    private fun requestRoomCatchUp(
+        roomId: String,
+        generation: Long,
+        forceReconnect: Boolean,
+        source: String
+    ) {
+        if (!isCurrent(roomId, generation)) return
+        val now = clock.elapsedRealtimeMs()
+        val forced = forceReconnect && networkRecoveryThrottle.shouldForceReconnect(now)
+        if (forced) {
+            val closed = repository.forceRealtimeReconnect(roomId)
+            recordDiagnostic("network.forced_reconnect", "source=$source socket_close_requested=$closed")
+        } else if (forceReconnect) {
+            recordDiagnostic("network.reconnect_rate_limited", "source=$source")
+        }
+        mutableState.value = mutableState.value.copy(
+            chatSignalVersion = mutableState.value.chatSignalVersion + 1L,
+            chatSignalVia = "reconnect_catchup",
+            chatReceiptSignalVersion = mutableState.value.chatReceiptSignalVersion + 1L
+        )
+        requestReconciliation(roomId, generation)
+        recordDiagnostic("network.catch_up", "source=$source forced_reconnect=$forced")
+    }
+
     override suspend fun detach() {
         stopRoomSession()
         activeRoomId = null
@@ -354,6 +405,11 @@ internal class ServiceRoomController(
     }
 
     private fun stopRoomSession() {
+        networkChangeJob?.cancel()
+        networkChangeJob = null
+        networkRegistration?.close()
+        networkRegistration = null
+        networkRecoveryThrottle.reset()
         peerTypingExpiryJob?.cancel()
         peerTypingExpiryJob = null
         sessionGeneration++
