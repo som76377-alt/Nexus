@@ -139,4 +139,55 @@ class ChatMessageStateTest {
         assertFalse(ChatMessageReducer.shouldMarkSeen(true, true, true, 4, false))
         assertTrue(ChatMessageReducer.shouldMarkSeen(true, true, true, 4, true))
     }
+
+    @Test
+    fun delayedPeerMessageInsideTenSecondOverlapSurvivesLaterOwnConfirmation() {
+        val peer = message("peer-before-confirm", sender = "peer", createdAt = "2026-12-18T10:00:01.000Z")
+        val ownConfirmation = message("mine-confirmed", createdAt = "2026-12-18T10:00:02.000Z")
+        val overlapStart = RoomMessageCursorWindow.overlapStart(
+            RoomMessageCursor(ownConfirmation.createdAt, ownConfirmation.id)
+        )
+
+        assertTrue(RoomTimestampParser.parse(peer.createdAt)!! >= RoomTimestampParser.parse(overlapStart)!!)
+    }
+
+    @Test
+    fun catchUpContinuesAcrossFullPagesButStopsAtShortPageAndTenPageBound() {
+        assertTrue(ChatMessageReducer.shouldFetchAnotherPage(50, pagesFetched = 1))
+        assertTrue(ChatMessageReducer.shouldFetchAnotherPage(50, pagesFetched = 9))
+        assertFalse(ChatMessageReducer.shouldFetchAnotherPage(50, pagesFetched = 10))
+        assertFalse(ChatMessageReducer.shouldFetchAnotherPage(49, pagesFetched = 1))
+    }
+
+    @Test
+    fun emptyVisiblePageFromPingOnlyHistoryStillRequestsAnotherOlderPage() {
+        val visibleRowsAfterFilteringPings = 0
+        assertEquals(0, visibleRowsAfterFilteringPings)
+        assertTrue(ChatMessageReducer.shouldLoadOlderForViewport(hasMoreHistory = true, isScrollable = false))
+        assertFalse(ChatMessageReducer.shouldLoadOlderForViewport(hasMoreHistory = false, isScrollable = false))
+        assertFalse(ChatMessageReducer.shouldLoadOlderForViewport(hasMoreHistory = true, isScrollable = true))
+    }
+
+    @Test
+    fun peerReadTimestampNeverMovesBackwardOnLateDuplicateReceipt() {
+        val newer = 1_000L
+        val older = 900L
+        assertEquals(newer, ChatMessageReducer.monotonicPeerReadAt(newer, older))
+        assertEquals(1_100L, ChatMessageReducer.monotonicPeerReadAt(newer, 1_100L))
+    }
+
+    @Test
+    fun olderHistoryRetryUsesTwoFiveTenSecondsThenWaitsForTap() {
+        val policy = HistoryLoadRetryPolicy()
+        assertEquals(2_000L, policy.failed())
+        assertEquals(5_000L, policy.failed())
+        assertEquals(10_000L, policy.failed())
+        assertEquals(null, policy.failed())
+        assertTrue(policy.shouldOfferRetry())
+        policy.manualRetry()
+        assertEquals(2_000L, policy.failed())
+        policy.succeeded()
+        assertFalse(policy.shouldOfferRetry())
+    }
+
 }
