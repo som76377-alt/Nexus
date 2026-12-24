@@ -79,8 +79,15 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Restore healthy heartbeat; confirm polling immediately returns to 30 seconds and the status line no longer says “Reconnecting…”.
 - Navigate away from Rooms or background the Activity; confirm fallback polling stops entirely.
 
+## PR 4 — reliable persisted chat outbox
+- Disconnect one phone from the network and send several messages; verify they remain visible as pending and retry in original order after reconnection.
+- Confirm transient failures retry at 1, 2, 4, 8, then 15-second intervals; permanent permission/4xx errors show FAILED with manual retry.
+- Kill Nexus with pending messages, reopen the same room, and verify every queued message sends once with no duplicates or loss.
+- Leave the room or use an expired room; verify its pending queue is discarded and is not sent after rejoining.
+- Fill the outbox to 50 messages; verify the next send is not silently lost and the queue does not exceed 50.
 
-## PR #169 fallback deadline regression
-- Keep Rooms visible with unhealthy realtime and verify unrelated playback/presence/controller state emissions do not postpone the next fallback poll.
-- Verify a real heartbeat-health transition or new chat invalidation wakes the loop early.
-- Confirm state collector and poll loop display one consistent status line.
+
+## PR #170 outbox wake and thread regression
+- Cause a transient send failure, then simulate reconnect catch-up, network recovery and heartbeat health recovery separately; each should wake retry without waiting for the full backoff.
+- Verify HTTP 400/401/403 do not retry; HTTP 408/429/5xx and typed transport errors do.
+- Confirm enqueue, restore, reconcile removal and retry persistence do not execute SharedPreferences work on Main.immediate.
