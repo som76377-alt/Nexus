@@ -116,12 +116,17 @@ internal class RoomRealtimeClient(
                     .put("schema", "public")
                     .put("table", "room_messages")
                     .put("filter", "room_id=eq.$roomId")
+                val receiptFilter = JSONObject()
+                    .put("event", "*")
+                    .put("schema", "public")
+                    .put("table", "room_message_receipts")
+                    .put("filter", "room_id=eq.$roomId")
                 val config = JSONObject()
                     .put("broadcast", JSONObject().put("ack", false).put("self", false))
                     .put("presence", JSONObject().put("enabled", false))
-                    // Chat keeps its Postgres Changes fallback; read receipts use the
-                    // existing private broadcast payload to avoid a duplicate receipt RPC.
-                    .put("postgres_changes", JSONArray().put(chatFilter))
+                    // Chat and receipt Postgres Changes remain as invalidation-only fallbacks.
+                    // Valid private broadcast payloads are consumed directly by the UI.
+                    .put("postgres_changes", JSONArray().put(chatFilter).put(receiptFilter))
                     .put("private", true)
                 val payload = JSONObject()
                     .put("config", config)
@@ -172,6 +177,7 @@ internal class RoomRealtimeClient(
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
                                 "room_messages" -> onChatSignal("postgres_changes_signal", null, SystemClock.elapsedRealtime())
+                                "room_message_receipts" -> onReceiptSignal(null)
                             }
                         }
                         "broadcast" -> {

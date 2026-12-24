@@ -158,6 +158,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var chatReceiptJob: Job? = null
     private var chatCatchUpJob: Job? = null
     private var chatCatchUpPending = false
+    private var receiptFallbackJob: Job? = null
+    private var lastValidPeerReceiptBroadcastAtElapsedMs = 0L
     private val messageTapElapsedById = mutableMapOf<String, Long>()
     private var roomController: RoomController? = null
     private var roomStateJob: Job? = null
@@ -1033,9 +1035,30 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         if (event.roomId != roomId) return
         val receipt = event.receipt
         if (receipt == null) {
-            refreshPeerReadReceipt()
+            val sinceValidPayload = SystemClock.elapsedRealtime() -
+                lastValidPeerReceiptBroadcastAtElapsedMs
+            if (lastValidPeerReceiptBroadcastAtElapsedMs > 0L && sinceValidPayload in 0L..300L) {
+                return
+            }
+            scheduleReceiptFallback()
         } else if (receipt.userId != userId) {
-            if (!applyPeerReadAt(receipt.lastReadAt)) refreshPeerReadReceipt()
+            lastValidPeerReceiptBroadcastAtElapsedMs = SystemClock.elapsedRealtime()
+            receiptFallbackJob?.cancel()
+            receiptFallbackJob = null
+            if (!applyPeerReadAt(receipt.lastReadAt)) scheduleReceiptFallback()
+        }
+    }
+
+    private fun scheduleReceiptFallback() {
+        val id = roomId ?: return
+        val generation = roomSessionGeneration
+        receiptFallbackJob?.cancel()
+        receiptFallbackJob = scope.launch {
+            // Give a paired private broadcast a chance to supersede the Postgres invalidation.
+            delay(250L)
+            if (roomId == id && roomSessionGeneration == generation) {
+                refreshPeerReadReceipt()
+            }
         }
     }
 
@@ -1794,6 +1817,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         chatCatchUpJob?.cancel()
         chatCatchUpJob = null
         chatCatchUpPending = false
+        receiptFallbackJob?.cancel()
+        receiptFallbackJob = null
+        lastValidPeerReceiptBroadcastAtElapsedMs = 0L
         messageTapElapsedById.clear()
         if (clearPersistedRoom) {
             exitingRoomId?.let(pendingMessageOutbox::clear)
