@@ -964,7 +964,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             }
 
             val visibleMessages = messages.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
-            visibleMessages.filter { it.senderId == userId }.forEach { pendingMessageOutbox.remove(id, it.id) }
+            val confirmedLocalIds = visibleMessages.asSequence()
+                .filter { it.senderId == userId }
+                .map { it.id }
+                .toSet()
+            pendingMessageOutbox.removeAll(id, confirmedLocalIds)
             val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
             val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
             val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
@@ -1515,7 +1519,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val runner = PendingRoomMessageQueueRunner(
             roomId = id,
             outbox = pendingMessageOutbox,
-            nowMillis = System::currentTimeMillis,
+            nowMillis = { System.currentTimeMillis() },
             send = { pending ->
                 PlaybackService.awaitRoomsApi().sendMessage(
                     roomId = pending.roomId,
