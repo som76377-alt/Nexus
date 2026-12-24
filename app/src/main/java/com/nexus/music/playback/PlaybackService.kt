@@ -336,6 +336,7 @@ class PlaybackService : MediaSessionService() {
             player = playerPort,
             clock = clock,
             mediaResolver = mediaResolver,
+            networkMonitor = AndroidRoomNetworkMonitor(this),
             diagnosticsDeviceInfo = RoomDiagnosticsDeviceInfo(
                 appVersion = BuildConfig.VERSION_NAME,
                 deviceModel = Build.MODEL,
