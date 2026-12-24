@@ -56,3 +56,12 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Advance peer read receipts from both devices. Confirm the receipt invalidation triggers the existing REST refresh and the displayed peer-read cursor never moves backwards.
 - Verify a non-member cannot join the private topic or publish a typing event.
 - Record the Supabase project region, SQL application timestamp, app commit, device models, and PASS/FAIL/NOT TESTED per item. SQL application is a manual operator action and must not be inferred from the app build.
+
+
+## Weak-network room chat recovery (two physical phones)
+- Send 10 messages from both phones at once; verify every message appears exactly once.
+- Switch Wi-Fi to mobile data mid-chat; verify chat resumes within about 5 seconds.
+- Enable airplane mode for 20 seconds, then disable it; verify queued messages send once with no duplicates or loss (requires the outbox PR).
+- Kill Nexus while messages are pending, reopen the same room, and verify pending messages recover (requires the outbox PR).
+- After each test, copy the Synchronization log on both phones and inspect each `chat.message_received` line's `id`, `created_at`, `received_at`, and `via=` value.
+- Record each phone separately as PASS, FAIL or UNVERIFIED; attach the copied logs and note the transport/network transition.
