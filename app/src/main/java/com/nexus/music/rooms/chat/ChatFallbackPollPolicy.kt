@@ -26,3 +26,34 @@ internal object ChatFallbackPollPolicy {
     fun shouldPoll(pageVisible: Boolean, activityStarted: Boolean): Boolean =
         pageVisible && activityStarted
 }
+
+
+/** Wakes fallback polling only for an actual health transition or a new chat invalidation. */
+internal class ChatFallbackWakeGate(
+    initialHealthy: Boolean,
+    initialChatSignalVersion: Long
+) {
+    private var lastHealthy = initialHealthy
+    private var lastChatSignalVersion = initialChatSignalVersion
+    private val changes = kotlinx.coroutines.channels.Channel<Unit>(
+        kotlinx.coroutines.channels.Channel.CONFLATED
+    )
+
+    fun onState(healthy: Boolean, chatSignalVersion: Long) {
+        val changed = healthy != lastHealthy ||
+            chatSignalVersion != lastChatSignalVersion
+        lastHealthy = healthy
+        lastChatSignalVersion = chatSignalVersion
+        if (changed) changes.trySend(Unit)
+    }
+
+    suspend fun awaitChangeOrTimeout(intervalMs: Long): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(intervalMs) {
+            changes.receive()
+            true
+        } ?: false
+
+    fun close() {
+        changes.close()
+    }
+}
