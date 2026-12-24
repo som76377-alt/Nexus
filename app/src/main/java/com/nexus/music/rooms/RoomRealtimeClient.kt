@@ -39,7 +39,7 @@ internal class RoomRealtimeClient(
     private val onPlaybackSignal: (RoomPlaybackSnapshot?) -> Unit,
     private val onChatSignal: () -> Unit,
     private val onReceiptSignal: () -> Unit,
-    private val onTypingSignal: (Boolean) -> Unit,
+    private val onTypingSignal: (String, Boolean) -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit
 ) {
@@ -165,7 +165,10 @@ internal class RoomRealtimeClient(
                                 "chat_receipt_invalidated" -> onReceiptSignal()
                                 "typing" -> {
                                     val data = payload.optJSONObject("payload")
-                                    onTypingSignal(data?.optBoolean("is_typing", false) == true)
+                                    val typingUserId = data?.optString("user_id").orEmpty()
+                                    if (typingUserId.isNotBlank()) {
+                                        onTypingSignal(typingUserId, data?.optBoolean("is_typing", false) == true)
+                                    }
                                 }
                                 "playback_start_scheduled" -> {
                                     val data = payload.optJSONObject("payload")
