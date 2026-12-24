@@ -16,6 +16,11 @@ Official references:
 - [Firebase pricing plans — FCM is a no-cost product](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 - [Firebase pricing — Cloud Messaging is marked no-cost](https://firebase.google.com/pricing)
 
+The Supabase side has separate Free-plan limits. The current Supabase pricing/billing documentation lists **500,000 Edge Function invocations per month**, **2 million Realtime messages per month**, and **200 peak Realtime connections** on Free; Free projects can pause after a week of inactivity. A webhook-driven function invocation per chat insert counts toward the Edge Function invocation allowance. These quotas are shared at the organization/project-plan level as described by Supabase, and should be checked against the actual organization plan before implementation:
+- [Supabase pricing](https://supabase.com/pricing)
+- [Supabase billing and quotas](https://supabase.com/docs/guides/platform/billing-on-supabase)
+- [Supabase Edge Function invocation pricing](https://supabase.com/docs/guides/functions/pricing)
+
 FCM still enforces delivery quotas and throttles. The current official documentation describes:
 - A default HTTP v1 downstream quota of **600,000 messages per project per minute**.
 - Android per-device limits of **240 messages per minute** and **5,000 messages per hour**.
@@ -32,7 +37,7 @@ For Nexus, a collapsible “room changed” hint is preferable to sending one pu
 2. The owner enables Firebase Cloud Messaging for that project and downloads the Android app's `google-services.json`. This is Firebase client configuration, not the server credential.
 3. A future Android integration adds the Firebase Messaging SDK and a `FirebaseMessagingService`. It obtains the device's FCM registration token and securely registers/refreshes that token with the authenticated Nexus account in Supabase. Token rotation and logout/device removal must be handled.
 4. A new row is inserted into `public.room_messages`.
-5. A Supabase Database Webhook for `INSERT` on `room_messages` invokes a Supabase Edge Function. Supabase documents Database Webhooks as asynchronous and supports calling an Edge Function from a webhook:
+5. A Supabase Database Webhook for `INSERT` on `room_messages` invokes a Supabase Edge Function. Supabase documents Database Webhooks as asynchronous and supports calling an Edge Function from a webhook. **Important privacy detail:** the standard row webhook may include the inserted row's fields, including the message body, in the webhook request to the Edge Function. The function must immediately discard the body and must never forward it or log it. If the owner also wants to keep message text out of the internal webhook request itself, a future owner-approved database-side projection/wrapper must send only `room_id` and message ID; that is not implemented here:
    - [Supabase Database Webhooks](https://supabase.com/docs/guides/database/webhooks)
    - [Supabase Edge Functions](https://supabase.com/docs/guides/functions)
 6. The Edge Function validates that the insert belongs to a valid room, finds the other active room member's current FCM registration token, and sends a data-only FCM HTTP v1 message to that device. It must not trust an arbitrary client-supplied token or room ID without server-side membership checks.
