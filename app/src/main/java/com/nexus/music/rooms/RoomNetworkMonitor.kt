@@ -21,7 +21,7 @@ internal class AndroidRoomNetworkMonitor(context: Context) : RoomNetworkMonitor 
 
     override fun register(onNetworkChanged: () -> Unit): AutoCloseable {
         var currentNetwork: Network? = manager.activeNetwork
-        var lostDefault = false
+        var lostDefault = currentNetwork == null
         var previousCapabilities: String? = currentNetwork
             ?.let(manager::getNetworkCapabilities)
             ?.let(::signature)
