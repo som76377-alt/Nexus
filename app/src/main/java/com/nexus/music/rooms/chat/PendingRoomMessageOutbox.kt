@@ -6,6 +6,8 @@ import com.nexus.music.rooms.RoomMessage
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -177,7 +179,8 @@ internal class PendingRoomMessageQueueRunner(
     private val nowMillis: () -> Long,
     private val send: suspend (PendingRoomMessage) -> RoomMessage,
     private val onSent: (PendingRoomMessage, RoomMessage) -> Unit,
-    private val onFailed: (PendingRoomMessage, Throwable) -> Unit
+    private val onFailed: (PendingRoomMessage, Throwable) -> Unit,
+    private val storageDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
 
@@ -187,7 +190,7 @@ internal class PendingRoomMessageQueueRunner(
 
     fun start(scope: CoroutineScope): Job = scope.launch {
         while (isActive) {
-            val pending = withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.peek(roomId, nowMillis()) }
+            val pending = withContext(storageDispatcher) { outbox.peek(roomId, nowMillis()) }
             if (pending == null) {
                 wakeChannel.receive()
                 continue
