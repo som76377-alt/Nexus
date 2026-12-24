@@ -18,5 +18,13 @@ interface RoomController {
     /** Best-effort ephemeral typing event on the active room's private Realtime channel. */
     suspend fun broadcastTyping(isTyping: Boolean) = Unit
     /** Append a privacy-safe event to the existing synchronization log. */
-    fun recordDiagnostic(event: String, detail: String = "") = Unit
+    fun recordDiagnostic(
+        event: String,
+        detail: String = "",
+        publishLatencyMs: Long? = null,
+        snapshotLatencyMs: Long? = null,
+        applyLatencyMs: Long? = null,
+        driftMs: Long? = null,
+        commandAgeMs: Long? = null
+    ) = Unit
 }
