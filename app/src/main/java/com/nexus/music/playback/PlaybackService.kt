@@ -26,6 +26,7 @@ import com.nexus.music.BuildConfig
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.StreamAddressFamily
 import com.nexus.music.catalog.StreamProvider
+import com.nexus.music.rooms.AndroidRoomNetworkMonitor
 import com.nexus.music.rooms.RoomsApi
 import com.nexus.music.rooms.ServiceRoomController
 import com.nexus.music.rooms.YoutubeRoomMediaResolver
