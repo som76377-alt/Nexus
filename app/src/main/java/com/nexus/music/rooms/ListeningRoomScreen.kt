@@ -13,6 +13,7 @@ import android.media.MediaPlayer
 import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -106,6 +107,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var typingExpiryJob: Job? = null
     private var typingSendJob: Job? = null
     private var lastTypingSentAtMs = 0L
+    private var realtimePeerTyping = false
+    private var fallbackPeerTyping = false
     private var peerReadAtMillis = 0L
     private var peerReadRefreshJob: Job? = null
     private var receiptRequestJob: Job? = null
@@ -754,6 +757,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         exitRoom()
                         return@collect
                     }
+                    realtimePeerTyping = roomState.peerTyping
+                    renderTypingIndicator()
                     status.text = roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
                         RoomConnectionState.CONNECTED ->
                             if (roomState.realtimeConnected) "Connected · live sync"
@@ -900,6 +905,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             val visibleMessages = messages.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
             val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
             val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
+            val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
+            incomingPeerMessages.forEach { incoming ->
+                Log.d("NexusRoomChat", "message_peer_receive id=${incoming.id} peer_receive_elapsed_ms=${SystemClock.elapsedRealtime()} server_created_at=${incoming.createdAt}")
+            }
             val hasIncomingRows = visibleMessages.any { it.id !in oldIds && it.senderId != userId }
             val merged = ChatMessageReducer.reconcile(
                 current = chatMessages,
@@ -1190,12 +1199,14 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             lastTypingSentAtMs = now
             typingSendJob?.cancel()
             typingSendJob = scope.launch {
+                runCatching { roomController?.broadcastTyping(true) }
                 runCatching { PlaybackService.awaitRoomsApi().setTyping(id, true) }
             }
         }
         typingExpiryJob?.cancel()
         typingExpiryJob = scope.launch {
             delay(2_400L)
+            runCatching { roomController?.broadcastTyping(false) }
             runCatching { PlaybackService.awaitRoomsApi().setTyping(id, false) }
         }
     }
@@ -1205,6 +1216,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         typingExpiryJob?.cancel()
         typingSendJob?.cancel()
         typingSendJob = scope.launch {
+            runCatching { roomController?.broadcastTyping(false) }
             runCatching { PlaybackService.awaitRoomsApi().setTyping(id, false) }
         }
     }
@@ -1219,12 +1231,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 val typing = runCatching { PlaybackService.awaitRoomsApi().otherMemberTyping(id) }
                     .getOrDefault(false)
                 if (roomId == id && roomSessionGeneration == generation) {
-                    typingIndicator.visibility = if (typing) View.VISIBLE else View.GONE
-                    updateChatOverlayInsets()
+                    fallbackPeerTyping = typing
+                    renderTypingIndicator()
                 }
                 delay(4_000L)
             }
         }
+    }
+
+    private fun renderTypingIndicator() {
+        if (!::typingIndicator.isInitialized) return
+        typingIndicator.visibility = if (realtimePeerTyping || fallbackPeerTyping) View.VISIBLE else View.GONE
+        updateChatOverlayInsets()
     }
 
     private fun stopTypingSync() {
@@ -1234,8 +1252,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         typingExpiryJob = null
         typingSendJob?.cancel()
         typingSendJob = null
-        typingIndicator.visibility = View.GONE
-        updateChatOverlayInsets()
+        realtimePeerTyping = false
+        fallbackPeerTyping = false
+        renderTypingIndicator()
     }
 
     private fun sendPing() {
@@ -1355,7 +1374,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             scrollToBottom = true
         )
         messageInput.text.clear()
-        sendPendingMessage(optimistic, sessionGeneration)
+        val tappedAt = SystemClock.elapsedRealtime()
+        Log.d("NexusRoomChat", "message_send_tap id=${optimistic.id} tap_elapsed_ms=$tappedAt")
+        sendPendingMessage(optimistic, sessionGeneration, tappedAt)
     }
 
     private fun retryMessage(messageId: String) {
@@ -1368,10 +1389,16 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             ChatMessageReducer.markSending(chatMessages, messageId),
             scrollToBottom = isChatNearBottom()
         )
-        sendPendingMessage(failed.message, sessionGeneration)
+        val tappedAt = SystemClock.elapsedRealtime()
+        Log.d("NexusRoomChat", "message_retry_tap id=${failed.message.id} tap_elapsed_ms=$tappedAt")
+        sendPendingMessage(failed.message, sessionGeneration, tappedAt)
     }
 
-    private fun sendPendingMessage(message: RoomMessage, sessionGeneration: Long) {
+    private fun sendPendingMessage(
+        message: RoomMessage,
+        sessionGeneration: Long,
+        tappedAtElapsedMs: Long
+    ) {
         val id = roomId ?: return
         scope.launch {
             try {
@@ -1381,6 +1408,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     body = message.body,
                     messageId = message.id
                 )
+                val acknowledgedAt = SystemClock.elapsedRealtime()
+                Log.d("NexusRoomChat", "message_server_ack id=${message.id} server_ack_elapsed_ms=$acknowledgedAt tap_to_ack_ms=${(acknowledgedAt - tappedAtElapsedMs).coerceAtLeast(0L)} server_created_at=${confirmed.createdAt}")
                 if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
                 submitChatMessages(
                     ChatMessageReducer.markSent(
