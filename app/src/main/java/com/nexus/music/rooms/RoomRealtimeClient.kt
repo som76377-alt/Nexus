@@ -371,3 +371,23 @@ internal class RoomRealtimeClient(
             .build()
     }
 }
+
+
+/** A conflated reconnect request interrupts one backoff and is cleared only on consumption. */
+internal class ReconnectNowSignal {
+    private val requested = AtomicBoolean(false)
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+
+    fun request() {
+        requested.set(true)
+        requests.trySend(Unit)
+    }
+
+    suspend fun awaitBackoff(delayMs: Long): Boolean {
+        val signalled = withTimeoutOrNull(delayMs) {
+            requests.receive()
+            true
+        } ?: false
+        return signalled && requested.getAndSet(false)
+    }
+}
