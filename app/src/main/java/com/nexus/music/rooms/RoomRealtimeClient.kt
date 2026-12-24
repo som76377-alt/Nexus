@@ -235,6 +235,9 @@ internal class RoomRealtimeClient(
         val request = Request.Builder().url(endpoint).build()
         val socket = client.newWebSocket(request, listener)
         activeSocket = socket
+        if (forcedReconnectRequested.get()) {
+            socket.close(4001, "Default network changed during connect")
+        }
         try {
             val accepted = withTimeoutOrNull(12_000L) { joined.await() } == true
             if (!accepted) {
