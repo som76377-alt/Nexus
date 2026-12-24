@@ -78,3 +78,10 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Interrupt realtime while keeping Rooms visible; confirm incremental fallback polling uses 4-second intervals for the first two minutes, then 10 seconds.
 - Restore healthy heartbeat; confirm polling immediately returns to 30 seconds and the status line no longer says “Reconnecting…”.
 - Navigate away from Rooms or background the Activity; confirm fallback polling stops entirely.
+
+## PR 4 — reliable persisted chat outbox
+- Disconnect one phone from the network and send several messages; verify they remain visible as pending and retry in original order after reconnection.
+- Confirm transient failures retry at 1, 2, 4, 8, then 15-second intervals; permanent permission/4xx errors show FAILED with manual retry.
+- Kill Nexus with pending messages, reopen the same room, and verify every queued message sends once with no duplicates or loss.
+- Leave the room or use an expired room; verify its pending queue is discarded and is not sent after rejoining.
+- Fill the outbox to 50 messages; verify the next send is not silently lost and the queue does not exceed 50.
