@@ -3,6 +3,7 @@ package com.nexus.music.rooms.chat
 import com.nexus.music.rooms.ROOM_PING_MESSAGE_BODY
 import com.nexus.music.rooms.RoomMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
