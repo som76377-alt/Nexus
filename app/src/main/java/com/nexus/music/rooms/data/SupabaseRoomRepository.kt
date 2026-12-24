@@ -117,6 +117,9 @@ internal class SupabaseRoomRepository(
                 onConnectionChanged = { connected ->
                     trySend(RoomRealtimeSignal.ConnectionChanged(connected))
                 },
+                onHeartbeatReply = { receivedAtElapsedMs ->
+                    trySend(RoomRealtimeSignal.HeartbeatReply(receivedAtElapsedMs))
+                },
                 onDiagnostic = { event, detail ->
                     trySend(RoomRealtimeSignal.Diagnostic(event, detail))
                 }
