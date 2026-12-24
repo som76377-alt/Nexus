@@ -205,3 +205,9 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | Task | Status | Code commit | CI run | Learning |
 |---|---|---|---|---|
 | Replace independently bottom-anchored mini-player/navigation with a shared measured vertical host; make edge-to-edge and IME insets explicit; derive shared safe width and scroll clearance from measured geometry | DONE (code/CI) | `9a3dfec07d82ae4c071060a56bff42ec266d8e5d` | [Android CI #47475940554](https://github.com/som76377-alt/Nexus/actions/runs/47475940554) — success: lint, unit tests, debug APK assembly and artifact upload | The player and dock are siblings in one bottom-anchored host with a 10dp design-token gap. System-bar/IME bottom clearance is applied once to that host; both controls share a safe-window-derived width; scroll padding follows the measured host height and margin. Added eight geometry regression tests. No SPEC.md, playback, room, provider, or visual component changes. Physical-device visual validation remains UNVERIFIED. |
+
+
+## Room playback edge-case PR C — stale revisions, start intent and terminal expiry
+| Task | Status | Branch / head | CI | Device evidence |
+|---|---|---|---|---|
+| Prevent stale publish acknowledgements from rolling playback UI backwards; discard superseded local intents; preserve playing intent on seeks during a staged start; use trailing debounce for seek bursts; retain room-expiry error after session cleanup | IMPLEMENTED — exact-head CI pending | `fix/room-playback-pr-c` | Pending Android lint/unit/debug APK and Web Room Test | C5 (late local readiness) and C6 (clock-calibration retry) were not reproduced as independent regressions in the inspected controller/test paths; no speculative changes made. Two-device playback, drift, barrier timing and expiry UI remain UNVERIFIED. |
