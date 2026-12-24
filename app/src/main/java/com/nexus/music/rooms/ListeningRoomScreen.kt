@@ -31,6 +31,7 @@ import com.nexus.music.rooms.chat.ChatMessageState
 import com.nexus.music.rooms.chat.ReceiptCoalescer
 import android.widget.TextView
 import android.widget.Toast
+import android.util.Log
 import com.nexus.music.R
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.MaterialSurface
@@ -39,6 +40,7 @@ import com.nexus.music.playback.PlaybackService
 import com.nexus.music.rooms.domain.RoomConnectionState
 import com.nexus.music.rooms.domain.RoomController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,9 +62,20 @@ import java.util.Locale
  * This view observes room state and refreshes the room's chat history.
  */
 private const val ROOM_PING_MESSAGE_BODY = "[[NEXUS_ROOM_PING_V1]]"
+private const val CHAT_PAGE_SIZE = 50
+private const val MAX_CHAT_CATCH_UP_PAGES = 10
 
 class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error ->
+            if (error is CancellationException) return@CoroutineExceptionHandler
+            Log.e("ListeningRoomScreen", "Unhandled room UI coroutine failure", error)
+            if (::status.isInitialized) {
+                status.visibility = View.VISIBLE
+                status.text = "Room update interrupted. Please try again."
+            }
+        }
+    )
 
     private lateinit var introPanel: LinearLayout
     private lateinit var status: TextView
@@ -79,6 +92,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private lateinit var chatAdapter: ChatMessageAdapter
     private lateinit var memberBadgesRow: LinearLayout
     private lateinit var typingIndicator: TextView
+    private lateinit var historyRetryRow: TextView
     private lateinit var newMessageBadge: TextView
     private lateinit var messageInput: EditText
     private lateinit var sendButton: Button
@@ -100,6 +114,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private var oldestMessageCursor: RoomMessageCursor? = null
     private var hasMoreHistory = false
     private var loadingOlder = false
+    private val historyLoadRetryPolicy = HistoryLoadRetryPolicy()
+    private var historyRetryJob: Job? = null
     private var nextOptimisticOrder = 0L
     private var chatWasAtBottomBeforeResize = false
 
@@ -298,7 +314,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             adapter = chatAdapter
             isNestedScrollingEnabled = false
             clipChildren = true
-            clipToPadding = true
+            clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             setPadding(dp(10), dp(10), dp(10), dp(8))
             setOnTouchListener { view, event ->
@@ -326,6 +342,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             marginStart = dp(8)
             topMargin = dp(8)
         })
+        historyRetryRow = label("Couldn't load earlier messages. Tap to retry", 11f, muted).apply {
+            includeFontPadding = false
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = rounded(raised, 12)
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { retryOlderMessagesManually() }
+        }
+        chatFrame.addView(historyRetryRow, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            marginStart = dp(8)
+            topMargin = dp(34)
+        })
         typingIndicator = label("typing…", 10f, muted).apply {
             includeFontPadding = false
             setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -349,6 +377,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         chatFrame.addView(newMessageBadge, FrameLayout.LayoutParams(-2, dp(30), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(5)
         })
+        memberBadgesRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateChatOverlayInsets()
+        }
+        typingIndicator.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateChatOverlayInsets()
+        }
+        historyRetryRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateChatOverlayInsets()
+        }
         chatRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (isChatNearBottom()) {
@@ -816,74 +853,130 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         val api = PlaybackService.awaitRoomsApi()
         val initialLoad = !initialMessagesLoaded
         val cursor = latestMessageCursor
-        val messages = if (initialLoad || cursor == null) {
-            api.loadMessages(id, limit = 50)
-        } else {
-            api.loadMessagesAfter(id, cursor, limit = 50)
-        }
-        if (roomId != id ||
-            roomSessionGeneration != sessionGeneration ||
-            requestGeneration != messageRefreshGeneration
-        ) return
+        var pagesFetched = 0
+        var pageOffset = 0
+        var lastPageSize = 0
 
-        if (initialLoad) {
-            initialMessagesLoaded = true
-            hasMoreHistory = messages.size >= 50
-            oldestMessageCursor = messages.firstOrNull()?.let {
-                RoomMessageCursor(it.createdAt, it.id)
+        do {
+            val messages = if (initialLoad) {
+                api.loadMessages(id, limit = CHAT_PAGE_SIZE)
+            } else {
+                val incrementalCursor = cursor ?: break
+                api.loadMessagesAfter(
+                    id,
+                    incrementalCursor,
+                    limit = CHAT_PAGE_SIZE,
+                    offset = pageOffset
+                )
             }
-        }
-        advanceNewestCursor(messages.lastOrNull())
+            if (roomId != id ||
+                roomSessionGeneration != sessionGeneration ||
+                requestGeneration != messageRefreshGeneration
+            ) return
 
-        val pingMessages = messages.filter { it.body == ROOM_PING_MESSAGE_BODY }
-        if (initialLoad) {
-            // History pings stay hidden and are never replayed when a room is opened/restored.
-            pingMessages.forEach { handledPingMessageIds.add(it.id) }
-        } else {
-            pingMessages.forEach { ping ->
-                if (handledPingMessageIds.add(ping.id) && ping.senderId != userId) {
-                    playPingSound()
+            if (initialLoad) {
+                initialMessagesLoaded = true
+                hasMoreHistory = messages.size >= CHAT_PAGE_SIZE
+                oldestMessageCursor = messages.firstOrNull()?.let {
+                    RoomMessageCursor(it.createdAt, it.id)
                 }
             }
-        }
+            // Only server-fetched pages advance the incremental cursor. A send ACK must
+            // never move it past a peer row that committed earlier but has not been fetched.
+            advanceNewestCursor(messages.lastOrNull())
 
-        // Ping events are part of the ordered cursor, but never appear as chat rows.
-        val visibleMessages = messages.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
-        val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
-        val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
-        val hasIncomingRows = visibleMessages.any { it.id !in oldIds && it.senderId != userId }
-        val merged = ChatMessageReducer.reconcile(
-            current = chatMessages,
-            incoming = visibleMessages,
-            localUserId = userId,
-            peerReadAtMillis = peerReadAtMillis
-        )
-        submitChatMessages(
-            merged,
-            scrollToBottom = wasAtBottom,
-            showNewBadge = pageVisible && !wasAtBottom && hasIncomingRows
-        )
+            val pingMessages = messages.filter { it.body == ROOM_PING_MESSAGE_BODY }
+            if (initialLoad) {
+                pingMessages.forEach { handledPingMessageIds.add(it.id) }
+            } else {
+                pingMessages.forEach { ping ->
+                    if (handledPingMessageIds.add(ping.id) && ping.senderId != userId) {
+                        playPingSound()
+                    }
+                }
+            }
+
+            val visibleMessages = messages.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
+            val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
+            val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
+            val hasIncomingRows = visibleMessages.any { it.id !in oldIds && it.senderId != userId }
+            val merged = ChatMessageReducer.reconcile(
+                current = chatMessages,
+                incoming = visibleMessages,
+                localUserId = userId,
+                peerReadAtMillis = peerReadAtMillis
+            )
+            submitChatMessages(
+                merged,
+                scrollToBottom = wasAtBottom,
+                showNewBadge = pageVisible && !wasAtBottom && hasIncomingRows
+            )
+
+            pagesFetched += 1
+            lastPageSize = messages.size
+            pageOffset += messages.size
+        } while (!initialLoad && ChatMessageReducer.shouldFetchAnotherPage(
+            pageSize = lastPageSize,
+            limit = CHAT_PAGE_SIZE,
+            pagesFetched = pagesFetched,
+            maxPages = MAX_CHAT_CATCH_UP_PAGES
+        ))
+
+        if (roomId != id || roomSessionGeneration != sessionGeneration ||
+            requestGeneration != messageRefreshGeneration
+        ) return
+        if (initialLoad) ensureHistoryFillsViewport()
         refreshPeerReadReceipt()
     }
 
     private suspend fun loadOlderMessages() {
         val id = roomId ?: return
-        val cursor = oldestMessageCursor ?: return
-        if (!hasMoreHistory || loadingOlder) return
-        loadingOlder = true
+        if (loadingOlder) return
         val sessionGeneration = roomSessionGeneration
         try {
-            val page = PlaybackService.awaitRoomsApi().loadMessagesBefore(id, cursor, limit = 50)
-            if (roomId != id || roomSessionGeneration != sessionGeneration) return
+            loadOlderMessagesPage(id, sessionGeneration)
+            historyLoadRetryPolicy.succeeded()
+            historyRetryJob?.cancel()
+            historyRetryJob = null
+            historyRetryRow.visibility = View.GONE
+            updateChatOverlayInsets()
+            ensureHistoryFillsViewport()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (roomId == id && roomSessionGeneration == sessionGeneration) {
+                historyRetryRow.text = "Couldn't load earlier messages. Tap to retry"
+                historyRetryRow.visibility = View.VISIBLE
+                updateChatOverlayInsets()
+                val backoff = historyLoadRetryPolicy.failed()
+                if (backoff != null) {
+                    historyRetryJob?.cancel()
+                    historyRetryJob = scope.launch {
+                        delay(backoff)
+                        if (roomId == id && roomSessionGeneration == sessionGeneration) {
+                            loadOlderMessages()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadOlderMessagesPage(id: String, sessionGeneration: Long): Boolean {
+        val cursor = oldestMessageCursor ?: return false
+        if (!hasMoreHistory || loadingOlder) return false
+        loadingOlder = true
+        try {
+            val page = PlaybackService.awaitRoomsApi().loadMessagesBefore(id, cursor, limit = CHAT_PAGE_SIZE)
+            if (roomId != id || roomSessionGeneration != sessionGeneration) return false
             if (page.isEmpty()) {
                 hasMoreHistory = false
-                return
+                return false
             }
             oldestMessageCursor = page.firstOrNull()?.let {
                 RoomMessageCursor(it.createdAt, it.id)
             }
-            hasMoreHistory = page.size >= 50
-            // Older history pings are hidden and never replayed.
+            hasMoreHistory = page.size >= CHAT_PAGE_SIZE
             page.filter { it.body == ROOM_PING_MESSAGE_BODY }
                 .forEach { handledPingMessageIds.add(it.id) }
             val visible = page.filterNot { it.body == ROOM_PING_MESSAGE_BODY }
@@ -904,9 +997,74 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     chatLayoutManager.scrollToPositionWithOffset(firstVisible + inserted, firstTop)
                 }
             }
+            return hasMoreHistory
         } finally {
             loadingOlder = false
         }
+    }
+
+    private suspend fun ensureHistoryFillsViewport() {
+        val id = roomId ?: return
+        val generation = roomSessionGeneration
+        while (roomId == id && roomSessionGeneration == generation &&
+            ChatMessageReducer.shouldLoadOlderForViewport(
+                hasMoreHistory = hasMoreHistory,
+                isScrollable = isChatScrollable()
+            )
+        ) {
+            try {
+                val canContinue = loadOlderMessagesPage(id, generation)
+                if (!canContinue) break
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                historyRetryRow.text = "Couldn't load earlier messages. Tap to retry"
+                historyRetryRow.visibility = View.VISIBLE
+                updateChatOverlayInsets()
+                val backoff = historyLoadRetryPolicy.failed()
+                if (backoff != null) {
+                    historyRetryJob?.cancel()
+                    historyRetryJob = scope.launch {
+                        delay(backoff)
+                        if (roomId == id && roomSessionGeneration == generation) loadOlderMessages()
+                    }
+                }
+                break
+            }
+        }
+    }
+
+    private fun retryOlderMessagesManually() {
+        historyLoadRetryPolicy.manualRetry()
+        historyRetryJob?.cancel()
+        historyRetryJob = null
+        scope.launch { loadOlderMessages() }
+    }
+
+    private fun isChatScrollable(): Boolean =
+        chatRecyclerView.computeVerticalScrollRange() > chatRecyclerView.computeVerticalScrollExtent()
+
+    private fun updateChatOverlayInsets() {
+        if (!::chatRecyclerView.isInitialized) return
+        val wasAtBottom = isChatNearBottom()
+        val badgeParams = memberBadgesRow.layoutParams as? FrameLayout.LayoutParams
+        val retryParams = historyRetryRow.layoutParams as? FrameLayout.LayoutParams
+        val typingParams = typingIndicator.layoutParams as? FrameLayout.LayoutParams
+        val topInset = (if (memberBadgesRow.visibility == View.VISIBLE) {
+            memberBadgesRow.height + (badgeParams?.topMargin ?: 0)
+        } else 0) + (if (historyRetryRow.visibility == View.VISIBLE) {
+            historyRetryRow.height + (retryParams?.topMargin ?: 0)
+        } else 0)
+        val bottomInset = if (typingIndicator.visibility == View.VISIBLE) {
+            typingIndicator.height + (typingParams?.bottomMargin ?: 0)
+        } else 0
+        chatRecyclerView.setPadding(
+            dp(10),
+            dp(10) + topInset,
+            dp(10),
+            dp(8) + bottomInset
+        )
+        if (wasAtBottom) chatRecyclerView.post { scrollChatToBottom() }
     }
 
     private fun advanceNewestCursor(message: RoomMessage?) {
@@ -1011,8 +1169,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             }.getOrNull()
             if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
             val parsed = raw?.let(::parseTimestamp) ?: 0L
-            if (parsed != peerReadAtMillis) {
-                peerReadAtMillis = parsed
+            val monotonicReadAt = ChatMessageReducer.monotonicPeerReadAt(peerReadAtMillis, parsed)
+            if (monotonicReadAt != peerReadAtMillis) {
+                peerReadAtMillis = monotonicReadAt
                 val updated = ChatMessageReducer.updatePeerReadAt(
                     current = chatMessages,
                     localUserId = userId,
@@ -1060,6 +1219,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     .getOrDefault(false)
                 if (roomId == id && roomSessionGeneration == generation) {
                     typingIndicator.visibility = if (typing) View.VISIBLE else View.GONE
+                    updateChatOverlayInsets()
                 }
                 delay(4_000L)
             }
@@ -1220,7 +1380,6 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     messageId = message.id
                 )
                 if (roomId != id || roomSessionGeneration != sessionGeneration) return@launch
-                advanceNewestCursor(confirmed)
                 submitChatMessages(
                     ChatMessageReducer.markSent(
                         current = chatMessages,
