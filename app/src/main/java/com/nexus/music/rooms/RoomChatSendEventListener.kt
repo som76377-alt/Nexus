@@ -18,6 +18,7 @@ internal class RoomChatSendEventListener(
 ) : EventListener() {
     private val emitted = AtomicBoolean(false)
     private var startedAtNanos = 0L
+    private var requestBodyCompletedAtNanos = 0L
     private var dnsStartedAtNanos = 0L
     private var connectStartedAtNanos = 0L
     private var tlsStartedAtNanos = 0L
@@ -76,8 +77,14 @@ internal class RoomChatSendEventListener(
         tlsStartedAtNanos = 0L
     }
 
+    override fun requestBodyEnd(call: Call, byteCount: Long) {
+        requestBodyCompletedAtNanos = SystemClock.elapsedRealtimeNanos()
+    }
+
     override fun responseHeadersStart(call: Call) {
-        ttfbMs = elapsedMs(startedAtNanos)
+        ttfbMs = elapsedMs(
+            requestBodyCompletedAtNanos.takeIf { it > 0L } ?: startedAtNanos
+        )
     }
 
     override fun connectionAcquired(call: Call, connection: Connection) {
