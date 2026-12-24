@@ -8,7 +8,7 @@ This is an additive optimization for the existing private room topic. It does no
 - A database trigger emits `chat_receipt_invalidated` after a receipt insert or a meaningful update.
 - The Android client treats both events as invalidation hints and runs the existing incremental message fetch or monotonic peer-receipt refresh. It does not trust broadcast payloads as message content or as an authoritative receipt.
 - Existing Postgres Changes subscriptions and visible-screen polling remain enabled as fallback when this SQL is not installed or a broadcast is missed.
-- Typing uses a small ephemeral private Realtime Broadcast (`typing`) with a three-second client expiry. The existing `set_room_typing` / `other_room_member_is_typing` RPC path and four-second polling remain as fallback.
+- Typing uses a small ephemeral private Realtime Broadcast (`typing`) with a three-second client expiry. A narrowly scoped `realtime.messages` INSERT policy permits authenticated active room members to publish only the `typing` event; message/receipt invalidations remain trigger-only. The existing `set_room_typing` / `other_room_member_is_typing` RPC path and four-second polling remain as fallback.
 
 The broadcast payloads contain only room/message/user identifiers and timestamps. They do not include message bodies, access tokens, or playback data.
 
