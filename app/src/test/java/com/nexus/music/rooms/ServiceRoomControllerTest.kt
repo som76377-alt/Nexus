@@ -1407,6 +1407,202 @@ class ServiceRoomControllerTest {
         }
     }
 
+
+    // SPEC: S3 — the quiet window must restart after each seek tap.
+    @Test
+    fun rapidSeekBurstUsesTrailingDebounceAndPublishesOnlyFinalPosition() = runTest {
+        val canonical = "https://www.youtube.com/watch?v=trailing-seek"
+        val repository = FakeRoomRepository()
+        val player = FakeRoomPlayer(LocalPlaybackSnapshot(
+            sourceId = canonical,
+            canonicalSourceUrl = canonical,
+            title = "Trailing seek",
+            isReady = true,
+            positionMs = 1_000L,
+            durationMs = 90_000L
+        ))
+        val controller = newController(repository, player)
+        try {
+            controller.attach("room-trailing-seek")
+            runCurrent()
+            advanceTimeBy(100L)
+            runCurrent()
+            assertEquals(1, repository.published.size)
+
+            player.emitIntent(RoomPlayerIntent.SeekTo(10_000L))
+            runCurrent()
+            advanceTimeBy(80L)
+            player.emitIntent(RoomPlayerIntent.SeekTo(25_000L))
+            runCurrent()
+            advanceTimeBy(99L)
+            runCurrent()
+            assertEquals("a newer tap must restart the debounce window", 1, repository.published.size)
+
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(2, repository.published.size)
+            assertEquals(RoomActionType.SEEK, repository.published.last().actionType)
+            assertEquals(25_000L, repository.published.last().positionMs)
+        } finally {
+            controller.close()
+        }
+    }
+
+    // SPEC: S2, S3 — seeking while a new track is staged must not turn its play intent into PAUSE.
+    @Test
+    fun seekDuringStartBarrierPreservesPlayingIntent() = runTest {
+        val canonical = "https://www.youtube.com/watch?v=seek-during-barrier"
+        val repository = FakeRoomRepository().apply {
+            scheduledStartAt = "1970-01-01T00:00:40.000Z"
+        }
+        val player = FakeRoomPlayer(LocalPlaybackSnapshot(
+            sourceId = canonical,
+            canonicalSourceUrl = canonical,
+            title = "Barrier seek",
+            playWhenReady = true,
+            isPlaying = true,
+            isReady = true,
+            positionMs = 0L,
+            durationMs = 90_000L
+        ))
+        val controller = newController(repository, player)
+        try {
+            controller.attach("room-seek-barrier")
+            runCurrent()
+            assertEquals(RoomActionType.TRACK, repository.published.single().actionType)
+            assertTrue(repository.published.single().isPlaying)
+            assertFalse(player.snapshot().playWhenReady)
+
+            player.emitIntent(RoomPlayerIntent.SeekTo(32_000L))
+            runCurrent()
+            advanceTimeBy(100L)
+            runCurrent()
+
+            val seek = repository.published.last()
+            assertEquals(RoomActionType.SEEK, seek.actionType)
+            assertEquals(32_000L, seek.positionMs)
+            assertTrue("the barrier's intended play state must survive the seek", seek.isPlaying)
+            assertTrue("the local player must resume rather than remain paused", player.snapshot().playWhenReady)
+        } finally {
+            controller.close()
+        }
+    }
+
+    // SPEC: S3, S7 — an older publish acknowledgement must not replace a newer room snapshot.
+    @Test
+    fun stalePublishAcknowledgementCannotOverwriteNewerPlaybackRevision() = runTest {
+        val canonical = "https://www.youtube.com/watch?v=stale-publish-ack"
+        val repository = FakeRoomRepository().apply {
+            publishGate = CompletableDeferred()
+        }
+        val player = FakeRoomPlayer(LocalPlaybackSnapshot(
+            sourceId = canonical,
+            canonicalSourceUrl = canonical,
+            title = "Local pending",
+            isReady = true,
+            durationMs = 90_000L
+        ))
+        val controller = newController(repository, player)
+        try {
+            controller.attach("room-stale-ack")
+            runCurrent()
+            advanceTimeBy(100L)
+            runCurrent() // publish is now waiting on publishGate
+
+            val newer = RoomPlaybackSnapshot(
+                roomId = "room-stale-ack",
+                sourceId = canonical,
+                canonicalSourceUrl = canonical,
+                title = "Remote authoritative",
+                artist = "Peer",
+                isPlaying = false,
+                positionMs = 18_000L,
+                durationMs = 90_000L,
+                revision = 7L,
+                updatedBy = "other-device",
+                updatedAt = "1970-01-01T00:00:20.000Z",
+                actionId = "remote-newer",
+                actionType = RoomActionType.PAUSE,
+                originDeviceId = "other-device",
+                commandAt = "1970-01-01T00:00:20.000Z"
+            )
+            repository.snapshot = newer
+            repository.emit(RoomRealtimeSignal.PlaybackUpdated(newer))
+            runCurrent()
+            assertEquals(7L, controller.state.value.playback?.revision)
+
+            repository.publishGate?.complete(Unit)
+            runCurrent()
+            assertEquals("a late acknowledgement must not roll UI state backwards", 7L, controller.state.value.playback?.revision)
+            assertTrue(controller.diagnostics.value.events.any { it.contains("rpc.publish_ack_stale") })
+        } finally {
+            controller.close()
+        }
+    }
+
+    // SPEC: S3, S8 — a newer authoritative action invalidates an unsent older local command.
+    @Test
+    fun newerRemoteSnapshotClearsSupersededPendingLocalIntent() = runTest {
+        val canonical = "https://www.youtube.com/watch?v=superseded-local"
+        val repository = FakeRoomRepository()
+        val player = FakeRoomPlayer(LocalPlaybackSnapshot(
+            sourceId = canonical,
+            canonicalSourceUrl = canonical,
+            title = "Pending local",
+            isReady = true,
+            durationMs = 90_000L
+        ))
+        val controller = newController(repository, player)
+        try {
+            controller.attach("room-superseded")
+            runCurrent()
+            val newer = RoomPlaybackSnapshot(
+                roomId = "room-superseded",
+                sourceId = canonical,
+                canonicalSourceUrl = canonical,
+                title = "Peer selected",
+                artist = "Peer",
+                isPlaying = false,
+                positionMs = 12_000L,
+                durationMs = 90_000L,
+                revision = 9L,
+                updatedBy = "other-device",
+                updatedAt = "1970-01-01T00:00:20.000Z",
+                actionId = "peer-wins",
+                actionType = RoomActionType.PAUSE,
+                originDeviceId = "other-device",
+                commandAt = "1970-01-01T00:00:20.000Z"
+            )
+            repository.snapshot = newer
+            repository.emit(RoomRealtimeSignal.PlaybackUpdated(newer))
+            runCurrent()
+            advanceTimeBy(250L)
+            runCurrent()
+
+            assertTrue("superseded local intent must not be published", repository.published.isEmpty())
+            assertEquals(9L, controller.state.value.playback?.revision)
+            assertTrue(controller.diagnostics.value.events.any { it.contains("local.intent_superseded") })
+        } finally {
+            controller.close()
+        }
+    }
+
+    // SPEC: S7 — expiry must survive the session cleanup that stops background work.
+    @Test
+    fun expiredRoomReasonRemainsVisibleAfterSessionStops() = runTest {
+        val repository = FakeRoomRepository().apply { roomActive = false }
+        val controller = newController(repository, FakeRoomPlayer())
+        try {
+            controller.attach("room-expired-terminal")
+            runCurrent()
+            assertEquals("room-expired-terminal", controller.state.value.roomId)
+            assertEquals("This room has expired or your membership ended.", controller.state.value.lastError)
+            assertEquals(com.nexus.music.rooms.domain.RoomConnectionState.ERROR, controller.state.value.connection)
+        } finally {
+            controller.close()
+        }
+    }
+
     private fun TestScope.newController(
         repository: FakeRoomRepository,
         player: FakeRoomPlayer,
@@ -1432,6 +1628,7 @@ class ServiceRoomControllerTest {
         var publishGate: CompletableDeferred<Unit>? = null
         private val actionRevisions = mutableMapOf<String, Long>()
         var serverNowMs: Long = 10_000L
+        var roomActive: Boolean = true
 
         override suspend fun currentUserId(): String = "device-1"
 
@@ -1499,7 +1696,7 @@ class ServiceRoomControllerTest {
         override fun observeRealtimeSignals(roomId: String): SharedFlow<RoomRealtimeSignal> =
             signals
 
-        override suspend fun touchRoom(roomId: String): Boolean = true
+        override suspend fun touchRoom(roomId: String): Boolean = roomActive
 
         fun emit(signal: RoomRealtimeSignal) {
             signals.tryEmit(signal)
