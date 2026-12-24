@@ -28,6 +28,7 @@ import com.nexus.music.rooms.chat.ChatDeliveryState
 import com.nexus.music.rooms.chat.ChatMessageAdapter
 import com.nexus.music.rooms.chat.ChatMessageReducer
 import com.nexus.music.rooms.chat.ChatMessageState
+import com.nexus.music.rooms.chat.HistoryLoadRetryPolicy
 import com.nexus.music.rooms.chat.ReceiptCoalescer
 import android.widget.TextView
 import android.widget.Toast
