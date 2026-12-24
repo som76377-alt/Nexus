@@ -39,6 +39,7 @@ internal class RoomRealtimeClient(
     private val onPlaybackSignal: (RoomPlaybackSnapshot?) -> Unit,
     private val onChatSignal: () -> Unit,
     private val onReceiptSignal: () -> Unit,
+    private val onTypingSignal: (Boolean) -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit
 ) {
@@ -49,6 +50,7 @@ internal class RoomRealtimeClient(
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
+    private val outboundRef = java.util.concurrent.atomic.AtomicInteger(100)
     @Volatile private var lastSuccessfulJoinElapsedMs: Long = 0L
 
     fun start() {
@@ -159,6 +161,12 @@ internal class RoomRealtimeClient(
                                     val row = payload.optJSONObject("payload")
                                     onPlaybackSignal(row?.let(::parsePlaybackSnapshot))
                                 }
+                                "chat_invalidated" -> onChatSignal()
+                                "chat_receipt_invalidated" -> onReceiptSignal()
+                                "typing" -> {
+                                    val data = payload.optJSONObject("payload")
+                                    onTypingSignal(data?.optBoolean("is_typing", false) == true)
+                                }
                                 "playback_start_scheduled" -> {
                                     val data = payload.optJSONObject("payload")
                                     val revision = data?.optLong("revision", -1L) ?: -1L
@@ -249,6 +257,19 @@ internal class RoomRealtimeClient(
             if (activeSocket === socket) activeSocket = null
             socket.close(1000, "Room screen closed")
         }
+    }
+
+    fun sendTypingState(isTyping: Boolean): Boolean {
+        val socket = activeSocket ?: return false
+        val message = JSONObject()
+            .put("topic", "realtime:nexus-room-$roomId")
+            .put("event", "broadcast")
+            .put("payload", JSONObject()
+                .put("event", "typing")
+                .put("payload", JSONObject().put("is_typing", isTyping)))
+            .put("ref", outboundRef.getAndIncrement().toString())
+            .put("join_ref", "1")
+        return socket.send(message.toString())
     }
 
     private fun parsePlaybackSnapshot(row: JSONObject): RoomPlaybackSnapshot? {
