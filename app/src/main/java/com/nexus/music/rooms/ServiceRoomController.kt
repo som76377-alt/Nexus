@@ -100,6 +100,7 @@ internal class ServiceRoomController(
     private var pendingRealtimeSnapshot: RoomPlaybackSnapshot? = null
     private var publishJob: Job? = null
     private var localTrackFallbackJob: Job? = null
+    private var peerTypingExpiryJob: Job? = null
     private data class StartState(val revision: Long)
     private var startJob: Job? = null
     private var start: StartState? = null
@@ -155,6 +156,8 @@ internal class ServiceRoomController(
             connection = RoomConnectionState.CONNECTING
         )
         setPendingAction(null)
+        peerTypingExpiryJob?.cancel()
+        mutableState.value = mutableState.value.copy(peerTyping = false)
         lastRemoteRevision = 0L
         lastAppliedRevision = 0L
         lastRemotePlayback = null
@@ -221,6 +224,19 @@ internal class ServiceRoomController(
                             chatReceiptSignalVersion = mutableState.value.chatReceiptSignalVersion + 1L
                         )
                     }
+                    is RoomRealtimeSignal.TypingChanged -> {
+                        if (signal.userId == userId) return@collect
+                        peerTypingExpiryJob?.cancel()
+                        mutableState.value = mutableState.value.copy(peerTyping = signal.isTyping)
+                        if (signal.isTyping) {
+                            peerTypingExpiryJob = childScope.launch {
+                                delay(3_000L)
+                                if (isCurrent(roomId, generation)) {
+                                    mutableState.value = mutableState.value.copy(peerTyping = false)
+                                }
+                            }
+                        }
+                    }
                     is RoomRealtimeSignal.StartScheduled -> {
                         onBarrierStartScheduled(
                             roomId = roomId,
@@ -276,6 +292,11 @@ internal class ServiceRoomController(
         }
     }
 
+    override suspend fun broadcastTyping(isTyping: Boolean) {
+        val roomId = activeRoomId ?: return
+        repository.broadcastTyping(roomId, isTyping)
+    }
+
     override suspend fun detach() {
         stopRoomSession()
         activeRoomId = null
@@ -325,6 +346,8 @@ internal class ServiceRoomController(
     }
 
     private fun stopRoomSession() {
+        peerTypingExpiryJob?.cancel()
+        peerTypingExpiryJob = null
         sessionGeneration++
         roomJob?.cancel()
         roomJob = null

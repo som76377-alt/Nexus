@@ -15,4 +15,6 @@ interface RoomController {
     val diagnostics: StateFlow<RoomDiagnosticsSnapshot>
     suspend fun attach(roomId: String)
     suspend fun detach()
+    /** Best-effort ephemeral typing event on the active room's private Realtime channel. */
+    suspend fun broadcastTyping(isTyping: Boolean) = Unit
 }
