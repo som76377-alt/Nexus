@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.time.Instant
 
 /**
  * In-app prototype for private two-person listening rooms.
@@ -774,7 +775,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         // Keep chat and incoming ping events current even while another
                         // in-app page is visible; the service-owned realtime room lives on.
                         try {
-                            refreshMessages()
+                            refreshMessages(via = roomState.chatSignalVia)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -838,7 +839,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 delay(30_000L)
                 if (roomId != id || roomSessionGeneration != sessionGeneration) break
                 try {
-                    refreshMessages()
+                    refreshMessages(via = "fallback_poll")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -853,7 +854,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         syncJob = null
     }
 
-    private suspend fun refreshMessages() {
+    private suspend fun refreshMessages(via: String = "manual") {
         val id = roomId ?: return
         val sessionGeneration = roomSessionGeneration
         val requestGeneration = ++messageRefreshGeneration
@@ -907,10 +908,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
             val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
             val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
-            if (!initialLoad) {
-                incomingPeerMessages.forEach { incoming ->
-                    Log.d("NexusRoomChat", "message_peer_receive id=${incoming.id} peer_receive_elapsed_ms=${SystemClock.elapsedRealtime()} server_created_at=${incoming.createdAt}")
-                }
+            val deliveryVia = if (initialLoad) "initial_load" else via
+            incomingPeerMessages.forEach { incoming ->
+                val receivedAt = Instant.now().toString()
+                roomController?.recordDiagnostic(
+                    "chat.message_received",
+                    "id=${incoming.id} created_at=${incoming.createdAt} received_at=$receivedAt via=$deliveryVia"
+                )
             }
             val hasIncomingRows = visibleMessages.any { it.id !in oldIds && it.senderId != userId }
             val merged = ChatMessageReducer.reconcile(
