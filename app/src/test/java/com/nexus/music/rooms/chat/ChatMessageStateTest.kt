@@ -143,14 +143,13 @@ class ChatMessageStateTest {
     }
 
     @Test
-    fun delayedPeerMessageInsideTenSecondOverlapSurvivesLaterOwnConfirmation() {
+    fun peerMessageBeforeOwnConfirmationRemainsInsideTheLastFetchedCursorWindow() {
+        val lastFetched = RoomMessageCursor("2026-12-18T10:00:00.000Z", "previous-row")
         val peer = message("peer-before-confirm", sender = "peer", createdAt = "2026-12-18T10:00:01.000Z")
         val ownConfirmation = message("mine-confirmed", createdAt = "2026-12-18T10:00:02.000Z")
-        val overlapStart = RoomMessageCursorWindow.overlapStart(
-            RoomMessageCursor(ownConfirmation.createdAt, ownConfirmation.id)
-        )
 
-        assertTrue(RoomTimestampParser.parse(peer.createdAt)!! >= RoomTimestampParser.parse(overlapStart)!!)
+        assertTrue(RoomTimestampParser.parse(ownConfirmation.createdAt)!! > RoomTimestampParser.parse(peer.createdAt)!!)
+        assertTrue(RoomMessageCursorWindow.includes(lastFetched, peer))
     }
 
     @Test
