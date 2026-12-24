@@ -50,7 +50,6 @@ internal class RoomRealtimeClient(
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
-    private val outboundRef = java.util.concurrent.atomic.AtomicInteger(100)
     @Volatile private var lastSuccessfulJoinElapsedMs: Long = 0L
 
     fun start() {
@@ -86,6 +85,7 @@ internal class RoomRealtimeClient(
         val ended = CompletableDeferred<Throwable>()
         val topic = "realtime:nexus-room-$roomId"
         val joinRef = "1"
+        var heartbeatRef = 2
         val endpoint = BuildConfig.SUPABASE_URL.toHttpUrl().newBuilder()
             .scheme("wss")
             .addPathSegments("realtime/v1/websocket")
@@ -230,7 +230,7 @@ internal class RoomRealtimeClient(
                     .put("topic", "phoenix")
                     .put("event", "heartbeat")
                     .put("payload", JSONObject())
-                    .put("ref", outboundRef.getAndIncrement().toString())
+                    .put("ref", (heartbeatRef++).toString())
                 if (!socket.send(heartbeat.toString())) {
                     throw IOException("Realtime heartbeat could not be sent.")
                 }
@@ -244,7 +244,7 @@ internal class RoomRealtimeClient(
                         .put("topic", topic)
                         .put("event", "access_token")
                         .put("payload", JSONObject().put("access_token", refreshedToken))
-                        .put("ref", outboundRef.getAndIncrement().toString())
+                        .put("ref", (heartbeatRef++).toString())
                         .put("join_ref", joinRef)
                     if (!socket.send(tokenUpdate.toString())) {
                         throw IOException("Realtime authentication token could not be refreshed.")
@@ -268,7 +268,7 @@ internal class RoomRealtimeClient(
             .put("payload", JSONObject()
                 .put("event", "typing")
                 .put("payload", JSONObject().put("is_typing", isTyping)))
-            .put("ref", outboundRef.getAndIncrement().toString())
+            .put("ref", JSONObject.NULL)
             .put("join_ref", "1")
         return socket.send(message.toString())
     }
