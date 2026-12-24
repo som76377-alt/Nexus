@@ -1,6 +1,8 @@
 package com.nexus.music.rooms.chat
 
 import com.nexus.music.rooms.RoomMessage
+import com.nexus.music.rooms.RoomMessageCursor
+import com.nexus.music.rooms.RoomMessageCursorWindow
 import com.nexus.music.rooms.RoomTimestampParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
