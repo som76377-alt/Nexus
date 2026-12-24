@@ -46,3 +46,13 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Pause, seek and skip from each phone, including a seek during track start.
 - Open the keyboard at the bottom; verify the last message remains visible.
 - Verify the typing pill and member badges never cover a message.
+
+
+## Room chat broadcast optimization (after manual SQL application)
+- On two authenticated room members, send messages in both directions. Confirm each peer receives the invalidation and loads the message through REST; verify no duplicates or missing rows.
+- Confirm the sender's optimistic message becomes sent after the server acknowledgement. Compare `message_send_tap`, `message_server_ack`, and `message_peer_receive` log timestamps by message ID; do not log message bodies.
+- Type continuously, pause, then clear the composer. Confirm the partner's typing indicator appears promptly and expires within about three seconds after typing stops.
+- Temporarily disable the broadcast SQL or test against a project where it has not been applied. Confirm existing Postgres Changes and RPC typing polling still update chat and typing.
+- Advance peer read receipts from both devices. Confirm the receipt invalidation triggers the existing REST refresh and the displayed peer-read cursor never moves backwards.
+- Verify a non-member cannot join the private topic or publish a typing event.
+- Record the Supabase project region, SQL application timestamp, app commit, device models, and PASS/FAIL/NOT TESTED per item. SQL application is a manual operator action and must not be inferred from the app build.

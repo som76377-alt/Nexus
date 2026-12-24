@@ -292,6 +292,14 @@ class RoomsApi(context: Context) {
         )
     }
 
+    suspend fun broadcastTyping(roomId: String, isTyping: Boolean) = withContext(Dispatchers.IO) {
+        apiRequest(
+            "POST",
+            "/rest/v1/rpc/broadcast_room_typing",
+            JSONObject().put("p_room_id", roomId).put("p_is_typing", isTyping).toString()
+        )
+    }
+
     suspend fun otherMemberTyping(roomId: String): Boolean = withContext(Dispatchers.IO) {
         apiRequest(
             "POST",
