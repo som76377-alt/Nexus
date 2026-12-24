@@ -54,25 +54,51 @@ begin
 end;
 $function$;
 
--- Authenticated room members may publish only the ephemeral typing event.
--- Message and receipt invalidations are emitted by database triggers, never by clients.
-drop policy if exists 'nexus room members can send typing broadcasts' on realtime.messages;
-create policy 'nexus room members can send typing broadcasts'
-on realtime.messages
-for insert
-to authenticated
-with check (
-  extension = 'broadcast'
-  and event = 'typing'
-  and exists (
+-- Ephemeral typing is emitted server-side through a membership-checked RPC.
+-- This avoids requiring clients to write directly to realtime.messages.
+create or replace function public.broadcast_room_typing(
+  p_room_id uuid,
+  p_is_typing boolean
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $function$
+declare
+  v_user_id uuid := auth.uid();
+begin
+  if v_user_id is null then
+    raise exception 'Authentication required';
+  end if;
+  if not exists (
     select 1
     from public.room_members rm
     join public.rooms r on r.id = rm.room_id
-    where rm.user_id = (select auth.uid())
-      and (select realtime.topic()) = 'nexus-room-' || rm.room_id::text
+    where rm.room_id = p_room_id
+      and rm.user_id = v_user_id
       and r.last_activity_at > now() - interval '1 hour'
-  )
-);
+  ) then
+    raise exception 'Room membership is missing or expired';
+  end if;
+
+  perform realtime.send(
+    pg_catalog.jsonb_build_object(
+      'user_id', v_user_id,
+      'is_typing', coalesce(p_is_typing, false)
+    ),
+    'typing',
+    'nexus-room-' || p_room_id::text,
+    true
+  );
+  return true;
+end;
+$function$;
+
+revoke all on function public.broadcast_room_typing(uuid, boolean)
+  from public, anon;
+grant execute on function public.broadcast_room_typing(uuid, boolean)
+  to authenticated;
 
 revoke all on function private.broadcast_room_message_invalidation()
   from public, anon, authenticated;
@@ -95,7 +121,7 @@ commit;
 
 -- Rollback (run separately only if reverting this change):
 -- begin;
--- drop policy if exists 'nexus room members can send typing broadcasts' on realtime.messages;
+-- drop function if exists public.broadcast_room_typing(uuid, boolean);
 -- drop trigger if exists room_messages_broadcast_invalidation on public.room_messages;
 -- drop trigger if exists room_message_receipts_broadcast_invalidation on public.room_message_receipts;
 -- drop function if exists private.broadcast_room_message_invalidation();
