@@ -211,3 +211,9 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | Task | Status | Branch head | CI | Device evidence |
 |---|---|---|---|---|
 | Older-history exception containment with bounded 2s/5s/10s retry, incremental catch-up (10 pages/run), 10s cursor overlap, viewport-fill history loading, overlay insets from measured view heights, and monotonic peer receipts | IMPLEMENTED — retry-test assertion corrected; exact-head CI pending | `835dd49eef97c70cd93b1d661f5bee52ca54f168` | Exact-head Android lint/unit/debug APK and Web Room Test pending | Two-phone delivery, 200+ message history, airplane-mode retry, keyboard/overlay visibility and network switching remain UNVERIFIED. |
+
+
+## Room chat broadcast optimization PR D — dependent on PR A
+| Task | Status | Branch / head | CI | Device / backend evidence |
+|---|---|---|---|---|
+| Additive message/receipt invalidation broadcasts, ephemeral private typing broadcasts with three-second expiry, incremental REST refresh integration, and message delivery timing diagnostics | IMPLEMENTED — exact-head CI pending | `feat/room-chat-broadcast-pr-d` (base: `fix/chat-hardening-pr-a`, prerequisite PR #162) | Android lint/unit/debug APK and Web Room Test pending | SQL is documented at `docs/sql/nexus_room_chat_broadcast_invalidation.sql` for manual application to the ap-south-1 (Mumbai) project. It was NOT applied. Existing Postgres Changes and RPC typing fallbacks remain enabled. Two-phone message/receipt/typing validation and manual SQL validation remain UNVERIFIED. `SPEC.md` and playback triggers/functions are unchanged. |
