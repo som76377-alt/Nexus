@@ -1,3 +1,9 @@
+## PR 1 — restore Realtime watchdog and delivery-path diagnostics
+
+| Task | Status | Branch / base | CI | Evidence boundary |
+|---|---|---|---|---|
+| Restore the 10 s Phoenix heartbeat reply watchdog; keep join and heartbeat reply branches separate; record socket/reconnect/heartbeat events and per-message delivery path in the existing copied synchronization log | IMPLEMENTED — exact-head CI pending | `fix/restore-room-realtime-heartbeat-watchdog` from `397ed9a3f14c67476d2e18d4641372c41b648cdc` | Android lint, unit tests, debug APK and Web Room Test pending | #165's PR diff explicitly removed the #163 tracker integration while adding typing. The submitted head was stale relative to its base for this file; no merge-conflict evidence was found. Message delivery root cause remains unproven until copied logs show `via=fallback_poll` after a heartbeat timeout. All two-phone/network behavior remains UNVERIFIED. |
+
 ## PR B — realtime heartbeat reply deadline
 
 | Task | Status | Branch / head | CI | Learning |
