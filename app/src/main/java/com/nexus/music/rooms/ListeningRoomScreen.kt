@@ -756,8 +756,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         exitRoom()
                         return@collect
                     }
-                    realtimePeerTyping = roomState.peerTyping
-                    renderTypingIndicator()
+                    if (realtimePeerTyping != roomState.peerTyping) {
+                        realtimePeerTyping = roomState.peerTyping
+                        renderTypingIndicator()
+                    }
                     status.text = roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
                         RoomConnectionState.CONNECTED ->
                             if (roomState.realtimeConnected) "Connected · live sync"
@@ -905,8 +907,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             val wasAtBottom = chatAdapter.itemCount == 0 || isChatNearBottom()
             val oldIds = chatMessages.mapTo(mutableSetOf()) { it.message.id }
             val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
-            incomingPeerMessages.forEach { incoming ->
-                Log.d("NexusRoomChat", "message_peer_receive id=${incoming.id} peer_receive_elapsed_ms=${SystemClock.elapsedRealtime()} server_created_at=${incoming.createdAt}")
+            if (!initialLoad) {
+                incomingPeerMessages.forEach { incoming ->
+                    Log.d("NexusRoomChat", "message_peer_receive id=${incoming.id} peer_receive_elapsed_ms=${SystemClock.elapsedRealtime()} server_created_at=${incoming.createdAt}")
+                }
             }
             val hasIncomingRows = visibleMessages.any { it.id !in oldIds && it.senderId != userId }
             val merged = ChatMessageReducer.reconcile(
