@@ -223,6 +223,7 @@ internal class ServiceRoomController(
                         )
                     }
                     is RoomRealtimeSignal.TypingChanged -> {
+                        if (signal.userId == userId) return@collect
                         peerTypingExpiryJob?.cancel()
                         mutableState.value = mutableState.value.copy(peerTyping = signal.isTyping)
                         if (signal.isTyping) {
