@@ -36,6 +36,8 @@ import com.nexus.music.rooms.chat.PendingRoomMessage
 import com.nexus.music.rooms.chat.PendingRoomMessageOutbox
 import com.nexus.music.rooms.chat.PendingRoomMessageQueueRunner
 import com.nexus.music.rooms.chat.SharedPreferencesPendingRoomMessageStorage
+import com.nexus.music.rooms.chat.RoomMessageCache
+import com.nexus.music.rooms.chat.SharedPreferencesRoomMessageCacheStorage
 import android.widget.TextView
 import android.widget.Toast
 import com.nexus.music.R
@@ -69,13 +71,15 @@ import java.util.Locale
  * which observes the MediaSession's one ExoPlayer and reconciles the authoritative room snapshot.
  * This view observes room state and refreshes the room's chat history.
  */
-private const val ROOM_PING_MESSAGE_BODY = "[[NEXUS_ROOM_PING_V1]]"
 private const val CHAT_PAGE_SIZE = 50
 private const val MAX_CHAT_CATCH_UP_PAGES = 10
 
 class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val pendingMessageOutbox by lazy {
         PendingRoomMessageOutbox(SharedPreferencesPendingRoomMessageStorage(host.applicationContext))
+    }
+    private val roomMessageCache by lazy {
+        RoomMessageCache(SharedPreferencesRoomMessageCacheStorage(host.applicationContext))
     }
     private var pendingOutboxJob: Job? = null
     private var pendingOutboxRunner: PendingRoomMessageQueueRunner? = null
@@ -728,8 +732,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         chatMessages = emptyList()
         chatAdapter.submitList(emptyList())
         nextOptimisticOrder = 0L
-        restorePendingMessages(id)
         peerReadAtMillis = 0L
+        restoreCachedMessages(id)
+        restorePendingMessages(id)
         handledPingMessageIds.clear()
         introPanel.visibility = View.GONE
         roomPanel.visibility = View.VISIBLE
@@ -816,7 +821,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             startChatFallbackSync()
             startPresenceSync()
             startTypingSync()
-            refreshMessages(via = "initial_load")
+            try {
+                refreshMessages(via = "initial_load")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (chatMessages.isEmpty()) throw error
+                status.text = "Reconnecting…"
+                roomController?.recordDiagnostic(
+                    "chat.cache_server_refresh_failed",
+                    "cached_count=${chatMessages.size} error=${error.javaClass.simpleName}"
+                )
+            }
             startPendingOutboxWorker(id, sessionGeneration)
         } catch (cancelled: CancellationException) {
             if (roomId == id && roomSessionGeneration == sessionGeneration) {
@@ -992,6 +1008,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 scrollToBottom = wasAtBottom,
                 showNewBadge = pageVisible && !wasAtBottom && hasIncomingRows
             )
+            roomMessageCache.save(
+                id,
+                merged.asSequence().filterNot { it.isPending }.map { it.message }.toList()
+            )
 
             pagesFetched += 1
             lastPageSize = messages.size
@@ -1078,6 +1098,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     chatLayoutManager.scrollToPositionWithOffset(firstVisible + inserted, firstTop)
                 }
             }
+            roomMessageCache.save(
+                id,
+                merged.asSequence().filterNot { it.isPending }.map { it.message }.toList()
+            )
             return hasMoreHistory
         } finally {
             loadingOlder = false
@@ -1490,6 +1514,18 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         pendingOutboxRunner?.wake()
     }
 
+    private fun restoreCachedMessages(id: String) {
+        val cached = roomMessageCache.restore(id)
+        if (cached.isEmpty()) return
+        chatMessages = ChatMessageReducer.reconcile(
+            current = chatMessages,
+            incoming = cached,
+            localUserId = userId,
+            peerReadAtMillis = peerReadAtMillis
+        )
+        submitChatMessages(chatMessages, scrollToBottom = false)
+    }
+
     private fun restorePendingMessages(id: String) {
         val restored = pendingMessageOutbox.restore(id, System.currentTimeMillis())
         restored.forEach { pending ->
@@ -1599,7 +1635,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         // Detaching cancels only this room session. It never releases the service/player.
         val exitingRoomId = roomId
         stopPendingOutboxWorker()
-        if (clearPersistedRoom) exitingRoomId?.let(pendingMessageOutbox::clear)
+        if (clearPersistedRoom) {
+            exitingRoomId?.let(pendingMessageOutbox::clear)
+            exitingRoomId?.let(roomMessageCache::clear)
+        }
         roomSessionGeneration += 1L
         messageRefreshGeneration += 1L
         stopChatFallbackSync()
