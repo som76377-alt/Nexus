@@ -767,7 +767,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     if (roomId != id || roomSessionGeneration != sessionGeneration) {
                         return@collect
                     }
-                    if (roomState.roomId == null) {
+                    if (roomState.roomId == null ||
+                        roomState.lastError == "This room has expired or your membership ended."
+                    ) {
                         exitRoom()
                         return@collect
                     }
