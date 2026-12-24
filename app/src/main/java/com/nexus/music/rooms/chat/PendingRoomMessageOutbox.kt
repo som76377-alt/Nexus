@@ -6,11 +6,15 @@ import com.nexus.music.rooms.RoomMessage
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -158,16 +162,12 @@ internal class PendingRoomMessageOutbox(
         }
 
         fun isTransientFailure(error: Throwable): Boolean {
-            if (error is RoomApiException) {
-                return error.statusCode == 408 || error.statusCode == 429 ||
-                    error.statusCode in 500..599
+            return when (error) {
+                is RoomApiException -> error.statusCode == 408 ||
+                    error.statusCode == 429 || error.statusCode in 500..599
+                is com.nexus.music.rooms.RoomTransportException -> true
+                else -> false
             }
-            if (error !is IOException) return false
-            val message = error.message.orEmpty()
-            if (listOf("session expired", "sign-in", "permission", "not authorized", "anonymous sign-in")
-                    .any { message.contains(it, ignoreCase = true) }
-            ) return false
-            return true
         }
     }
 }
@@ -179,7 +179,8 @@ internal class PendingRoomMessageQueueRunner(
     private val nowMillis: () -> Long,
     private val send: suspend (PendingRoomMessage) -> RoomMessage,
     private val onSent: (PendingRoomMessage, RoomMessage) -> Unit,
-    private val onFailed: (PendingRoomMessage, Throwable) -> Unit
+    private val onFailed: (PendingRoomMessage, Throwable) -> Unit,
+    private val storageDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
 
@@ -189,24 +190,24 @@ internal class PendingRoomMessageQueueRunner(
 
     fun start(scope: CoroutineScope): Job = scope.launch {
         while (isActive) {
-            val pending = outbox.peek(roomId, nowMillis())
+            val pending = withContext(storageDispatcher) { outbox.peek(roomId, nowMillis()) }
             if (pending == null) {
                 wakeChannel.receive()
                 continue
             }
             try {
                 val confirmed = send(pending)
-                outbox.remove(roomId, pending.id)
+                withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.remove(roomId, pending.id) }
                 onSent(pending, confirmed)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (PendingRoomMessageOutbox.isTransientFailure(error)) {
-                    val updated = outbox.incrementAttempt(roomId, pending.id)
+                    val updated = withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.incrementAttempt(roomId, pending.id) }
                     val attempts = updated?.attemptCount ?: (pending.attemptCount + 1)
-                    delay(PendingRoomMessageOutbox.retryDelayMs(attempts))
+                    withTimeoutOrNull(PendingRoomMessageOutbox.retryDelayMs(attempts)) { wakeChannel.receive() }
                 } else {
-                    outbox.remove(roomId, pending.id)
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { outbox.remove(roomId, pending.id) }
                     onFailed(pending, error)
                 }
             }
