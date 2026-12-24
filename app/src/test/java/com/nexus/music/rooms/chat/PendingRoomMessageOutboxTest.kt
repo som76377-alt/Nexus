@@ -36,7 +36,7 @@ class PendingRoomMessageOutboxTest {
             "r", outbox, { 1_000L },
             send = { pending ->
                 sentIds += pending.id
-                if (failures-- > 0) throw IOException("network unavailable")
+                if (failures-- > 0) throw RoomTransportException("network unavailable")
                 RoomMessage(pending.id, pending.senderId, pending.body, pending.createdAt)
             },
             onSent = { _, _ -> successes++ },
@@ -124,7 +124,7 @@ class PendingRoomMessageOutboxTest {
         var attempts = 0
         val runner = PendingRoomMessageQueueRunner(
             "r", outbox, { 1_000L },
-            send = { attempts++; throw IOException("offline") },
+            send = { attempts++; throw RoomTransportException("offline") },
             onSent = { _, _ -> },
             onFailed = { _, _ -> }
         )
