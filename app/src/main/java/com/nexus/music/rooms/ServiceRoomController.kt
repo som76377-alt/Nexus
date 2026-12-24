@@ -291,6 +291,27 @@ internal class ServiceRoomController(
         player.resetPlaybackSpeed()
     }
 
+    private fun expireRoomSession(message: String) {
+        stopRoomSession()
+        activeRoomId = null
+        playbackPhase = PlaybackPhase.LOCAL
+        userId = null
+        setPendingAction(null)
+        lastRemotePlayback = null
+        lastRemoteRevision = 0L
+        lastAppliedRevision = 0L
+        localActionGeneration = 0L
+        retryPolicy.reset()
+        driftController.reset()
+        driftSeekGate.reset()
+        player.resetPlaybackSpeed()
+        mutableState.value = mutableState.value.copy(
+            connection = RoomConnectionState.ERROR,
+            lastError = message,
+            statusMessage = null
+        )
+    }
+
     fun close() {
         stopRoomSession()
         activeRoomId = null
@@ -476,7 +497,12 @@ internal class ServiceRoomController(
             // Keep the requested state in the pending TRACK command for the shared barrier.
             player.pause()
         }
-        if (!isPendingTrackPlay) cancelStartBarrier("new local playback intent")
+        val seekDuringStart = intent is RoomPlayerIntent.SeekTo &&
+            start != null &&
+            playbackPhase.holdsPlay
+        if (!isPendingTrackPlay && !seekDuringStart) {
+            cancelStartBarrier("new local playback intent")
+        }
         localTrackFallbackJob?.cancel()
         localTrackFallbackJob = null
         playbackAnchorRevision = null
@@ -552,10 +578,17 @@ internal class ServiceRoomController(
             var retryGeneration = Long.MIN_VALUE
             var retryCount = 0
             try {
-                if (pendingAction?.let {
-                        it.actionType != RoomActionType.RECOVERY &&
-                            (it.actionType != RoomActionType.TRACK || !it.shouldPlay)
-                    } == true) delay(100L)
+                val initial = pendingAction
+                val shouldDebounce = initial != null &&
+                    initial.actionType != RoomActionType.RECOVERY &&
+                    (initial.actionType != RoomActionType.TRACK || !initial.shouldPlay)
+                if (shouldDebounce) {
+                    while (isCurrent(roomId, generation)) {
+                        val candidateGeneration = pendingAction?.generation ?: break
+                        delay(PUBLISH_DEBOUNCE_MS)
+                        if (pendingAction?.generation == candidateGeneration) break
+                    }
+                }
                 while (isCurrent(roomId, generation)) {
                     val pending = pendingAction ?: break
                     if (pending.generation != retryGeneration) { retryGeneration = pending.generation; retryCount = 0 }
@@ -626,6 +659,7 @@ internal class ServiceRoomController(
             shouldPlay = when (type) {
                 RoomActionType.PLAY -> true
                 RoomActionType.PAUSE -> false
+                RoomActionType.SEEK -> snapshot.playWhenReady || playbackPhase.holdsPlay
                 else -> snapshot.playWhenReady
             },
             requestedPositionMs = requestedPositionMs?.coerceAtLeast(0L)
@@ -657,11 +691,7 @@ internal class ServiceRoomController(
                     val active = repository.touchRoom(roomId)
                     if (!isCurrent(roomId, generation)) return
                     if (!active) {
-                        mutableState.value = mutableState.value.copy(
-                            connection = RoomConnectionState.ERROR,
-                            lastError = "This room has expired or your membership ended."
-                        )
-                        detach()
+                        expireRoomSession("This room has expired or your membership ended.")
                         return
                     }
                     lastHeartbeat = clock.elapsedRealtimeMs()
@@ -883,6 +913,16 @@ internal class ServiceRoomController(
         lastRemoteRevision = maxOf(lastRemoteRevision, revision)
         lastAppliedRevision = maxOf(lastAppliedRevision, revision)
         retryPolicy.recordSuccess(revision)
+        if (revision < lastRemoteRevision ||
+            mutableState.value.playback?.revision?.let { it > revision } == true
+        ) {
+            recordDiagnostic(
+                "rpc.publish_ack_stale",
+                "action_id=${pending.actionId} ack_revision=$revision current_revision=${lastRemoteRevision}"
+            )
+            requestReconciliation(command.roomId, sessionGeneration)
+            return
+        }
         val newerPending = pendingAction?.generation?.let { it != pending.generation } == true
         if (pendingAction?.generation == pending.generation) {
             setPendingAction(null)
@@ -924,6 +964,9 @@ internal class ServiceRoomController(
             lastError = null,
             statusMessage = null
         )
+        if (command.actionType == RoomActionType.SEEK && command.isPlaying) {
+            player.play()
+        }
         if (command.isPlaying && command.actionType == RoomActionType.TRACK && !newerPending) {
             beginPlaybackStartBarrier(
                 roomId = command.roomId,
@@ -979,9 +1022,20 @@ internal class ServiceRoomController(
             )
             val local = player.snapshot()
             val pending = pendingAction
-            if (pending != null && localActionIsNewer(pending, remote)) {
-                shouldPublishLocal = true
-                return@withLock
+            if (pending != null) {
+                if (localActionIsNewer(pending, remote)) {
+                    shouldPublishLocal = true
+                    return@withLock
+                }
+                if (pendingAction?.generation == pending.generation) {
+                    setPendingAction(null)
+                    localTrackFallbackJob?.cancel()
+                    localTrackFallbackJob = null
+                    recordDiagnostic(
+                        "local.intent_superseded",
+                        "generation=${pending.generation} remote_revision=${remote.revision}"
+                    )
+                }
             }
 
             // An idle/ended/error player may retain the same media ID after its extracted
@@ -1816,6 +1870,7 @@ internal class ServiceRoomController(
         const val BARRIER_FINAL_READY_TIMEOUT_MS = 5_000L
         const val LOCAL_TRACK_FALLBACK_TIMEOUT_MS = 3_000L
         const val LOCAL_ACTION_WIN_MARGIN_MS = 200L
+        const val PUBLISH_DEBOUNCE_MS = 100L
         const val PUBLISH_RETRY_BASE_MS = 500L
         const val PUBLISH_RETRY_MAX_MS = 8_000L
         const val DRIFT_BURST_SAMPLE_INTERVAL_MS = 1_000L
