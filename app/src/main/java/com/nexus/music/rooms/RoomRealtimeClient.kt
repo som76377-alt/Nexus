@@ -220,7 +220,7 @@ internal class RoomRealtimeClient(
             lastSuccessfulJoinElapsedMs = android.os.SystemClock.elapsedRealtime()
             setConnectionState(true)
 
-            var heartbeatRef = 2
+            // One ref sequence is shared by heartbeat, token refresh and typing sends.
             var nextTokenRefreshAt = android.os.SystemClock.elapsedRealtime() +
                 TOKEN_REFRESH_INTERVAL_MS
             while (currentCoroutineContext().isActive) {
@@ -230,7 +230,7 @@ internal class RoomRealtimeClient(
                     .put("topic", "phoenix")
                     .put("event", "heartbeat")
                     .put("payload", JSONObject())
-                    .put("ref", (heartbeatRef++).toString())
+                    .put("ref", outboundRef.getAndIncrement().toString())
                 if (!socket.send(heartbeat.toString())) {
                     throw IOException("Realtime heartbeat could not be sent.")
                 }
