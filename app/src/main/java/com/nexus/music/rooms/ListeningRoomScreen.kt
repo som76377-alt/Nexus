@@ -54,7 +54,6 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.time.Instant
 
 /**
  * In-app prototype for private two-person listening rooms.
@@ -910,7 +909,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             val incomingPeerMessages = messages.filter { it.id !in oldIds && it.senderId != userId }
             val deliveryVia = if (initialLoad) "initial_load" else via
             incomingPeerMessages.forEach { incoming ->
-                val receivedAt = Instant.now().toString()
+                val receivedAt = System.currentTimeMillis()
                 roomController?.recordDiagnostic(
                     "chat.message_received",
                     "id=${incoming.id} created_at=${incoming.createdAt} received_at=$receivedAt via=$deliveryVia"
