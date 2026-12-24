@@ -1177,6 +1177,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             requestGeneration != messageRefreshGeneration
         ) return
         if (bootstrapLoad) ensureHistoryFillsViewport()
+        // Hydrate the existing peer-read state once when no receipt payload has arrived.
+        // Incremental message refreshes and valid receipt broadcasts never issue this RPC.
+        if (initialLoad && peerReadAtMillis == 0L) {
+            receiptFallbackJob?.cancel()
+            receiptFallbackJob = null
+            if (peerReadRefreshJob?.isActive != true) refreshPeerReadReceipt()
+        }
     }
 
     private suspend fun loadOlderMessages() {
