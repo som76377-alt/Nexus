@@ -837,6 +837,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     }
                     if (roomState.chatReceiptSignalVersion > lastChatReceiptSignalVersion) {
                         lastChatReceiptSignalVersion = roomState.chatReceiptSignalVersion
+                        // The version counter is durable state; use it to recover if the
+                        // non-replaying receipt event was emitted before this UI collector
+                        // could consume it. A valid direct broadcast cancels this fallback.
+                        scheduleReceiptFallback()
                     }
                 }
             }
