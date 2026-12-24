@@ -1379,6 +1379,7 @@ class ServiceRoomControllerTest {
             runCurrent()
 
             assertEquals(1L, controller.state.value.chatSignalVersion)
+            assertEquals("broadcast_signal", controller.state.value.chatSignalVia)
             assertEquals(1L, controller.state.value.chatReceiptSignalVersion)
             assertEquals(0L, controller.state.value.playback?.revision ?: 0L)
             assertTrue(repository.published.isEmpty())
