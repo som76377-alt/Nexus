@@ -252,3 +252,10 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | PR 2 — network-aware room recovery | IMPLEMENTED; exact-head CI pending | `fix/rooms-network-aware-recovery` (stacked on PR #167; merge #167 first) | Pending | Adds a session-scoped default-network callback, 500 ms debounce, 3 s forced-reconnect throttle, one forced socket reconnect plus playback/chat/receipt catch-up, and foreground catch-up without socket closure. Uses existing ACCESS_NETWORK_STATE. Fake-monitor tests cover callback bursts and foreground recovery. Real Wi-Fi/mobile/airplane-mode behavior remains UNVERIFIED. |
 
 | PR 3 — adaptive chat fallback and honest health state | IMPLEMENTED; exact-head CI pending | `fix/rooms-adaptive-chat-fallback` (stacked on PR #168; merge #167 → #168 → #169) | Pending | Chat polling uses actual joined + recent-heartbeat state: 30 s healthy, 4 s for the first two unhealthy minutes, then 10 s; it stops unless the Rooms page is visible and Activity started. The status line shows “Reconnecting…” unless the heartbeat is fresh. Policy tests cover health, intervals, recovery and visibility. Battery trade-off: the 4 s incremental REST poll is limited to a visible, unhealthy room. Device behavior remains UNVERIFIED. |
+
+
+## PR #169 review correction — stable fallback poll deadlines
+- The fallback watcher now signals only on computed heartbeat-health transitions or a new chat signal version. Unrelated controller-state emissions no longer restart the timeout.
+- Added `ChatFallbackWakeGate` and regression tests proving repeated unrelated emissions do not postpone the due poll, while health/chat changes wake early.
+- The room state collector and fallback loop route status-line updates through `setRoomStatus` to avoid competing direct writes.
+- Physical polling cadence and status behavior remain UNVERIFIED on device.
