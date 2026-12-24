@@ -78,3 +78,9 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Interrupt realtime while keeping Rooms visible; confirm incremental fallback polling uses 4-second intervals for the first two minutes, then 10 seconds.
 - Restore healthy heartbeat; confirm polling immediately returns to 30 seconds and the status line no longer says “Reconnecting…”.
 - Navigate away from Rooms or background the Activity; confirm fallback polling stops entirely.
+
+
+## PR #169 fallback deadline regression
+- Keep Rooms visible with unhealthy realtime and verify unrelated playback/presence/controller state emissions do not postpone the next fallback poll.
+- Verify a real heartbeat-health transition or new chat invalidation wakes the loop early.
+- Confirm state collector and poll loop display one consistent status line.
