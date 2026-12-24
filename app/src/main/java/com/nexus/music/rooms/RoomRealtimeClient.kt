@@ -43,6 +43,7 @@ internal class RoomRealtimeClient(
     private val onTypingSignal: (String, Boolean) -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit,
+    private val onHeartbeatReply: (Long) -> Unit,
     private val onDiagnostic: (String, String) -> Unit
 ) {
     // Shared across room lifetimes. The Phoenix heartbeat loop below is the application
@@ -162,6 +163,7 @@ internal class RoomRealtimeClient(
                                 )?.let { latencyMs ->
                                     Log.d(TAG, "heartbeat_reply ref=${message.optString("ref")} latency_ms=$latencyMs")
                                     onDiagnostic("realtime.heartbeat_reply", "ref=${message.optString("ref")} latency_ms=$latencyMs")
+                                    onHeartbeatReply(android.os.SystemClock.elapsedRealtime())
                                 }
                             }
                         }
