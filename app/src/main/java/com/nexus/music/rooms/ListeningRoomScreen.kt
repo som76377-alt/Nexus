@@ -788,7 +788,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     )
                     if (heartbeatHealthy && !previousHeartbeatHealthy) pendingOutboxRunner?.wake()
                     previousHeartbeatHealthy = heartbeatHealthy
-                    status.text = if (!heartbeatHealthy) "Reconnecting…" else roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
+                    setRoomStatus(if (!heartbeatHealthy) "Reconnecting…" else roomState.lastError ?: roomState.statusMessage ?: when (roomState.connection) {
                         RoomConnectionState.CONNECTED ->
                             if (roomState.realtimeConnected) "Connected · live sync"
                             else "Connected · restoring live sync"
@@ -796,7 +796,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         RoomConnectionState.RECONCILING -> "Connected · reconciling playback…"
                         RoomConnectionState.ERROR -> "Room connection needs attention."
                         RoomConnectionState.DISCONNECTED -> "Room disconnected."
-                    }
+                    })
                     if (roomState.chatSignalVersion > lastChatSignalVersion) {
                         lastChatSignalVersion = roomState.chatSignalVersion
                         if (roomState.chatSignalVia == "reconnect_catchup") pendingOutboxRunner?.wake()
@@ -807,7 +807,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
-                            status.text = "Chat reconnecting · ${error.message ?: "retrying"}"
+                            setRoomStatus("Chat reconnecting · ${error.message ?: "retrying"}")
                         }
                     }
                     if (roomState.chatReceiptSignalVersion > lastChatReceiptSignalVersion) {
@@ -864,9 +864,27 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         syncJob = scope.launch {
             var unhealthySinceElapsedMs: Long? = null
-            val healthChanges = Channel<Unit>(Channel.CONFLATED)
+            val initialState = roomController?.state?.value
+            val initialHealthy = ChatFallbackPollPolicy.isHealthy(
+                joined = initialState?.realtimeConnected == true,
+                lastHeartbeatReplyElapsedMs = initialState?.lastHeartbeatReplyElapsedMs ?: 0L,
+                nowElapsedMs = SystemClock.elapsedRealtime()
+            )
+            val wakeGate = ChatFallbackWakeGate(
+                initialHealthy = initialHealthy,
+                initialChatSignalVersion = initialState?.chatSignalVersion ?: 0L
+            )
             val healthWatcher = roomController?.state?.let { state ->
-                launch { state.collect { healthChanges.trySend(Unit) } }
+                launch {
+                    state.collect { next ->
+                        val healthy = ChatFallbackPollPolicy.isHealthy(
+                            joined = next.realtimeConnected,
+                            lastHeartbeatReplyElapsedMs = next.lastHeartbeatReplyElapsedMs,
+                            nowElapsedMs = SystemClock.elapsedRealtime()
+                        )
+                        wakeGate.onState(healthy, next.chatSignalVersion)
+                    }
+                }
             }
             try {
                 while (isActive &&
@@ -874,43 +892,46 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     roomSessionGeneration == sessionGeneration &&
                     ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
                 ) {
-                val now = SystemClock.elapsedRealtime()
-                val roomState = roomController?.state?.value
-                val healthy = ChatFallbackPollPolicy.isHealthy(
-                    joined = roomState?.realtimeConnected == true,
-                    lastHeartbeatReplyElapsedMs = roomState?.lastHeartbeatReplyElapsedMs ?: 0L,
-                    nowElapsedMs = now
-                )
-                if (healthy) unhealthySinceElapsedMs = null
-                else if (unhealthySinceElapsedMs == null) unhealthySinceElapsedMs = now
-                status.text = if (healthy) {
-                    roomState?.lastError ?: roomState?.statusMessage ?: "Connected · live sync"
-                } else {
-                    "Reconnecting…"
-                }
-                val interval = ChatFallbackPollPolicy.intervalMs(
-                    healthy = healthy,
-                    unhealthySinceElapsedMs = unhealthySinceElapsedMs,
-                    nowElapsedMs = now
-                )
-                val healthChanged = withTimeoutOrNull(interval) { healthChanges.receive() } != null
-                if (healthChanged) continue
-                if (roomId != id || roomSessionGeneration != sessionGeneration ||
-                    !ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
-                ) break
-                try {
-                    refreshMessages(via = "fallback_poll")
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    status.text = "Reconnecting…"
-                }
+                    val now = SystemClock.elapsedRealtime()
+                    val roomState = roomController?.state?.value
+                    val healthy = ChatFallbackPollPolicy.isHealthy(
+                        joined = roomState?.realtimeConnected == true,
+                        lastHeartbeatReplyElapsedMs = roomState?.lastHeartbeatReplyElapsedMs ?: 0L,
+                        nowElapsedMs = now
+                    )
+                    if (healthy) unhealthySinceElapsedMs = null
+                    else if (unhealthySinceElapsedMs == null) unhealthySinceElapsedMs = now
+                    setRoomStatus(if (healthy) {
+                        roomState?.lastError ?: roomState?.statusMessage ?: "Connected · live sync"
+                    } else {
+                        "Reconnecting…"
+                    })
+                    val interval = ChatFallbackPollPolicy.intervalMs(
+                        healthy = healthy,
+                        unhealthySinceElapsedMs = unhealthySinceElapsedMs,
+                        nowElapsedMs = now
+                    )
+                    if (wakeGate.awaitChangeOrTimeout(interval)) continue
+                    if (roomId != id || roomSessionGeneration != sessionGeneration ||
+                        !ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
+                    ) break
+                    try {
+                        refreshMessages(via = "fallback_poll")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        setRoomStatus("Reconnecting…")
+                    }
                 }
             } finally {
                 healthWatcher?.cancel()
-                healthChanges.close()
+                wakeGate.close()
             }
         }
+    }
+
+    private fun setRoomStatus(message: String) {
+        if (::status.isInitialized) status.text = message
     }
 
     private fun stopChatFallbackSync() {
