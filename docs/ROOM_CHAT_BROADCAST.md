@@ -28,7 +28,7 @@ The SQL is in [`sql/nexus_room_chat_broadcast_invalidation.sql`](sql/nexus_room_
 
 ## Rollback
 
-The SQL file contains a separate rollback block. Run it only if reverting the optimization. It removes only the two new triggers and their two private trigger functions; it leaves existing tables, policies, RPCs, Postgres Changes publication entries, playback functions and playback triggers untouched.
+The SQL file contains a separate rollback block. Run it only if reverting the optimization. It removes only the two new triggers, their two private trigger functions, and the new `public.broadcast_room_typing(uuid, boolean)` RPC. It leaves existing tables, policies, RPCs, Postgres Changes publication entries, playback functions and playback triggers untouched.
 
 ## Operational notes
 
