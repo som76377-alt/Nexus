@@ -248,3 +248,5 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | Physical two-device checks | UNVERIFIED |
 | Supabase migration | Manual SQL retained at `docs/sql/nexus_room_chat_broadcast_invalidation.sql`; not applied to live project |
 
+
+| PR 2 — network-aware room recovery | IMPLEMENTED; exact-head CI pending | `fix/rooms-network-aware-recovery` (stacked on PR #167; merge #167 first) | Pending | Adds a session-scoped default-network callback, 500 ms debounce, 3 s forced-reconnect throttle, one forced socket reconnect plus playback/chat/receipt catch-up, and foreground catch-up without socket closure. Uses existing ACCESS_NETWORK_STATE. Fake-monitor tests cover callback bursts and foreground recovery. Real Wi-Fi/mobile/airplane-mode behavior remains UNVERIFIED. |
