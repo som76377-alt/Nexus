@@ -33,7 +33,6 @@ import com.nexus.music.rooms.chat.HistoryLoadRetryPolicy
 import com.nexus.music.rooms.chat.ReceiptCoalescer
 import android.widget.TextView
 import android.widget.Toast
-import android.util.Log
 import com.nexus.music.R
 import com.nexus.music.ui.NexusDesignSystem
 import com.nexus.music.ui.MaterialSurface
