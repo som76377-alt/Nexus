@@ -260,6 +260,7 @@ internal class RoomRealtimeClient(
     }
 
     fun sendTypingState(isTyping: Boolean): Boolean {
+        if (!connectionState.get()) return false
         val socket = activeSocket ?: return false
         val message = JSONObject()
             .put("topic", "realtime:nexus-room-$roomId")
