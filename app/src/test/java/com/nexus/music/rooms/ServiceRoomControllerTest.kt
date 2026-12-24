@@ -1646,17 +1646,81 @@ class ServiceRoomControllerTest {
         }
     }
 
+    @Test
+    fun networkCallbackBurstDebouncesToOneReconnectAndOneCatchUp() = runTest {
+        val repository = FakeRoomRepository()
+        val monitor = FakeRoomNetworkMonitor()
+        val controller = newController(repository, FakeRoomPlayer(), networkMonitor = monitor)
+        try {
+            controller.attach("room-network")
+            runCurrent()
+            val fetchesBeforeNetwork = repository.snapshotFetchCount
+
+            monitor.emit()
+            advanceTimeBy(100L)
+            monitor.emit()
+            advanceTimeBy(100L)
+            monitor.emit()
+            advanceTimeBy(499L)
+            runCurrent()
+            assertEquals(0, repository.forcedReconnectCount)
+
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(1, repository.forcedReconnectCount)
+            assertEquals(1L, controller.state.value.chatSignalVersion)
+            assertEquals(1L, controller.state.value.chatReceiptSignalVersion)
+            assertEquals(fetchesBeforeNetwork + 1, repository.snapshotFetchCount)
+        } finally {
+            controller.close()
+            assertEquals(1, monitor.unregisterCount)
+        }
+    }
+
+    @Test
+    fun foregroundCatchUpDoesNotForceSocketReconnect() = runTest {
+        val repository = FakeRoomRepository()
+        val monitor = FakeRoomNetworkMonitor()
+        val controller = newController(repository, FakeRoomPlayer(), networkMonitor = monitor)
+        try {
+            controller.attach("room-foreground")
+            runCurrent()
+            controller.onAppForeground()
+            runCurrent()
+            assertEquals(0, repository.forcedReconnectCount)
+            assertEquals(1L, controller.state.value.chatSignalVersion)
+            assertEquals(1L, controller.state.value.chatReceiptSignalVersion)
+        } finally {
+            controller.close()
+        }
+    }
+
+    private class FakeRoomNetworkMonitor : RoomNetworkMonitor {
+        private var callback: (() -> Unit)? = null
+        var unregisterCount = 0
+        override fun register(onNetworkChanged: () -> Unit): AutoCloseable {
+            callback = onNetworkChanged
+            return AutoCloseable {
+                callback = null
+                unregisterCount += 1
+            }
+        }
+        fun emit() { callback?.invoke() }
+    }
+
     private fun TestScope.newController(
         repository: FakeRoomRepository,
         player: FakeRoomPlayer,
         mediaResolver: FakeRoomMediaResolver = FakeRoomMediaResolver(),
-        clock: FakeRoomClock = FakeRoomClock()
+        clock: FakeRoomClock = FakeRoomClock(),
+        networkMonitor: RoomNetworkMonitor = NoopRoomNetworkMonitor
     ) = ServiceRoomController(
         parentScope = this,
         repository = repository,
         player = player,
         clock = clock,
-        mediaResolver = mediaResolver
+        mediaResolver = mediaResolver,
+        networkMonitor = networkMonitor
     )
 
     private class FakeRoomRepository(
@@ -1672,11 +1736,20 @@ class ServiceRoomControllerTest {
         private val actionRevisions = mutableMapOf<String, Long>()
         var serverNowMs: Long = 10_000L
         var roomActive: Boolean = true
+        var forcedReconnectCount = 0
+        var snapshotFetchCount = 0
 
         override suspend fun currentUserId(): String = "device-1"
 
-        override suspend fun fetchPlaybackSnapshot(roomId: String): RoomPlaybackSnapshot? =
-            snapshot?.takeIf { it.roomId == roomId }
+        override suspend fun fetchPlaybackSnapshot(roomId: String): RoomPlaybackSnapshot? {
+            snapshotFetchCount += 1
+            return snapshot?.takeIf { it.roomId == roomId }
+        }
+
+        override fun forceRealtimeReconnect(roomId: String): Boolean {
+            forcedReconnectCount += 1
+            return true
+        }
 
         override suspend fun publishPlayback(command: RoomCommand): RoomPublishResult {
             val gate = publishGate
