@@ -15,6 +15,19 @@ data class ChatMessageState(
 }
 
 object ChatMessageReducer {
+    fun monotonicPeerReadAt(currentMillis: Long, incomingMillis: Long): Long =
+        maxOf(currentMillis, incomingMillis)
+
+    fun shouldFetchAnotherPage(
+        pageSize: Int,
+        limit: Int = 50,
+        pagesFetched: Int,
+        maxPages: Int = 10
+    ): Boolean = pageSize >= limit && pagesFetched < maxPages
+
+    fun shouldLoadOlderForViewport(hasMoreHistory: Boolean, isScrollable: Boolean): Boolean =
+        hasMoreHistory && !isScrollable
+
     fun insertOptimistic(
         current: List<ChatMessageState>,
         message: RoomMessage,
@@ -142,4 +155,26 @@ class ReceiptCoalescer {
         inFlight = false
         trailing = false
     }
+}
+
+
+/** Bounded automatic retries for older history; a fourth failure waits for an explicit tap. */
+internal class HistoryLoadRetryPolicy {
+    private val backoffMs = longArrayOf(2_000L, 5_000L, 10_000L)
+    private var failures = 0
+
+    fun failed(): Long? {
+        failures += 1
+        return backoffMs.getOrNull(failures - 1)
+    }
+
+    fun succeeded() {
+        failures = 0
+    }
+
+    fun manualRetry() {
+        failures = 0
+    }
+
+    fun shouldOfferRetry(): Boolean = failures > 0
 }
