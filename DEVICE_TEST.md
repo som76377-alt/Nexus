@@ -92,3 +92,7 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Simulate unavailable/corrupt local cache; confirm chat still opens and server-backed chat continues normally.
 - Confirm hidden ping rows and pending/failed outbox messages never appear from the cache.
 - Leave the room and reopen it; confirm the old local cache is cleared and the new view is populated from the server.
+
+
+## PR #172 backup exclusion
+- Inspect the merged manifest on Android 12+ and confirm cloud backup and device-transfer extraction exclude `nexus_room_chat_outbox.xml` and `nexus_room_message_cache.xml`.
