@@ -20,6 +20,8 @@ interface RoomRepository {
     ): RoomPlaybackReadyResult
     fun observeRealtimeSignals(roomId: String): Flow<RoomRealtimeSignal>
     suspend fun touchRoom(roomId: String): Boolean
+    /** Best-effort private Realtime typing event; durable RPC remains the fallback. */
+    suspend fun broadcastTyping(roomId: String, isTyping: Boolean) = Unit
 }
 
 /**
