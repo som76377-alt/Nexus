@@ -89,6 +89,9 @@ internal class RoomChatSendEventListener(
     }
 
     override fun callFailed(call: Call, ioe: IOException) {
+        if (dnsStartedAtNanos > 0L) dnsMs += elapsedMs(dnsStartedAtNanos)
+        if (connectStartedAtNanos > 0L) connectMs += elapsedMs(connectStartedAtNanos)
+        if (tlsStartedAtNanos > 0L) tlsMs += elapsedMs(tlsStartedAtNanos)
         emit("failed_${ioe.javaClass.simpleName}")
     }
 

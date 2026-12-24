@@ -20,9 +20,8 @@ internal object RoomBroadcastPayloadParser {
     fun parseChat(payload: JSONObject?, expectedRoomId: String): RoomChatBroadcastParseResult {
         if (payload == null) return RoomChatBroadcastParseResult.InvalidateOnly
         val payloadRoomId = payload.optString("room_id").clean()
-        if (payloadRoomId != null && payloadRoomId != expectedRoomId) {
-            return RoomChatBroadcastParseResult.Ignore
-        }
+            ?: return RoomChatBroadcastParseResult.InvalidateOnly
+        if (payloadRoomId != expectedRoomId) return RoomChatBroadcastParseResult.Ignore
         val id = payload.optString("id").clean()
             ?: return RoomChatBroadcastParseResult.InvalidateOnly
         val senderId = payload.optString("sender_id").clean()
@@ -42,9 +41,8 @@ internal object RoomBroadcastPayloadParser {
     fun parseReceipt(payload: JSONObject?, expectedRoomId: String): RoomReceiptBroadcastParseResult {
         if (payload == null) return RoomReceiptBroadcastParseResult.Invalid
         val payloadRoomId = payload.optString("room_id").clean()
-        if (payloadRoomId != null && payloadRoomId != expectedRoomId) {
-            return RoomReceiptBroadcastParseResult.Ignore
-        }
+            ?: return RoomReceiptBroadcastParseResult.Invalid
+        if (payloadRoomId != expectedRoomId) return RoomReceiptBroadcastParseResult.Ignore
         val userId = payload.optString("user_id").clean()
             ?: return RoomReceiptBroadcastParseResult.Invalid
         val lastReadAt = payload.optString("last_read_at").clean()

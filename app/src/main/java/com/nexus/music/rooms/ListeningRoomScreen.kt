@@ -1609,6 +1609,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
             }
             if (roomId != id || roomSessionGeneration != generation) return@launch
             if (!queued) {
+                messageTapElapsedById.remove(optimistic.id)
                 submitChatMessages(ChatMessageReducer.markFailed(chatMessages, optimistic.id), scrollToBottom = false)
                 status.text = "Message queue is full or local storage is unavailable. Tap retry."
                 return@launch
