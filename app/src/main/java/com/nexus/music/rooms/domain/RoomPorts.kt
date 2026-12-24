@@ -19,6 +19,8 @@ interface RoomRepository {
         sourceId: String
     ): RoomPlaybackReadyResult
     fun observeRealtimeSignals(roomId: String): Flow<RoomRealtimeSignal>
+    /** Force the active private socket to reconnect after a default-network transition. */
+    fun forceRealtimeReconnect(roomId: String): Boolean = false
     suspend fun touchRoom(roomId: String): Boolean
     /** Best-effort private Realtime typing event; durable RPC remains the fallback. */
     suspend fun broadcastTyping(roomId: String, isTyping: Boolean) = Unit
