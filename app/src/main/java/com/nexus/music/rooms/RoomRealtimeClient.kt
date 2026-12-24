@@ -244,7 +244,7 @@ internal class RoomRealtimeClient(
                         .put("topic", topic)
                         .put("event", "access_token")
                         .put("payload", JSONObject().put("access_token", refreshedToken))
-                        .put("ref", (heartbeatRef++).toString())
+                        .put("ref", outboundRef.getAndIncrement().toString())
                         .put("join_ref", joinRef)
                     if (!socket.send(tokenUpdate.toString())) {
                         throw IOException("Realtime authentication token could not be refreshed.")
