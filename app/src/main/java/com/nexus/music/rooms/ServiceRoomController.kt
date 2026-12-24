@@ -935,19 +935,21 @@ internal class ServiceRoomController(
         revision: Long,
         pending: PendingLocalAction
     ) {
-        lastRemoteRevision = maxOf(lastRemoteRevision, revision)
-        lastAppliedRevision = maxOf(lastAppliedRevision, revision)
-        retryPolicy.recordSuccess(revision)
-        if (revision < lastRemoteRevision ||
-            mutableState.value.playback?.revision?.let { it > revision } == true
-        ) {
+        val currentRevision = maxOf(
+            lastRemoteRevision,
+            mutableState.value.playback?.revision ?: 0L
+        )
+        if (revision < currentRevision) {
             recordDiagnostic(
                 "rpc.publish_ack_stale",
-                "action_id=${pending.actionId} ack_revision=$revision current_revision=${lastRemoteRevision}"
+                "action_id=${pending.actionId} ack_revision=$revision current_revision=$currentRevision"
             )
             requestReconciliation(command.roomId, sessionGeneration)
             return
         }
+        lastRemoteRevision = maxOf(lastRemoteRevision, revision)
+        lastAppliedRevision = maxOf(lastAppliedRevision, revision)
+        retryPolicy.recordSuccess(revision)
         val newerPending = pendingAction?.generation?.let { it != pending.generation } == true
         if (pendingAction?.generation == pending.generation) {
             setPendingAction(null)
