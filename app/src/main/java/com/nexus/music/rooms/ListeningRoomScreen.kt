@@ -1234,6 +1234,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
         typingSendJob?.cancel()
         typingSendJob = null
         typingIndicator.visibility = View.GONE
+        updateChatOverlayInsets()
     }
 
     private fun sendPing() {
