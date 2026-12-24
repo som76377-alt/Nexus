@@ -134,6 +134,7 @@ sealed interface RoomRealtimeSignal {
         val startAt: String
     ) : RoomRealtimeSignal
     data class ConnectionChanged(val connected: Boolean) : RoomRealtimeSignal
+    data class HeartbeatReply(val receivedAtElapsedMs: Long) : RoomRealtimeSignal
 }
 
 data class RoomPlaybackReadyResult(
@@ -148,6 +149,7 @@ data class RoomControllerState(
     val playback: RoomPlaybackSnapshot? = null,
     val lastError: String? = null,
     val realtimeConnected: Boolean = false,
+    val lastHeartbeatReplyElapsedMs: Long = 0L,
     val chatSignalVersion: Long = 0L,
     val chatSignalVia: String = "broadcast_signal",
     val chatReceiptSignalVersion: Long = 0L,
