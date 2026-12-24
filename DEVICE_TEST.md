@@ -65,3 +65,10 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Kill Nexus while messages are pending, reopen the same room, and verify pending messages recover (requires the outbox PR).
 - After each test, copy the Synchronization log on both phones and inspect each `chat.message_received` line's `id`, `created_at`, `received_at`, and `via=` value.
 - Record each phone separately as PASS, FAIL or UNVERIFIED; attach the copied logs and note the transport/network transition.
+
+## PR 2 — network-aware room recovery
+- While a room is open, switch Wi-Fi to mobile data and back; confirm the default-network callback produces one debounced recovery and chat/playback catch-up.
+- Toggle airplane mode off after 20 seconds; confirm the room catches up and the socket rejoins without repeated reconnect storms.
+- Background Nexus and return with the room open; confirm incremental chat and receipt catch-up occurs without closing a healthy socket.
+- Repeat rapid network callback transitions; confirm no more than one forced reconnect per three seconds.
+- Record copied synchronization-log entries for network callback, forced reconnect, catch-up, and subsequent socket join. Physical-device results remain UNVERIFIED until recorded.
