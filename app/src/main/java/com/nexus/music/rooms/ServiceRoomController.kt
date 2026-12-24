@@ -497,9 +497,7 @@ internal class ServiceRoomController(
             // Keep the requested state in the pending TRACK command for the shared barrier.
             player.pause()
         }
-        val seekDuringStart = intent is RoomPlayerIntent.SeekTo &&
-            start != null &&
-            playbackPhase.holdsPlay
+        val seekDuringStart = intent is RoomPlayerIntent.SeekTo && start != null
         if (!isPendingTrackPlay && !seekDuringStart) {
             cancelStartBarrier("new local playback intent")
         }
@@ -659,7 +657,7 @@ internal class ServiceRoomController(
             shouldPlay = when (type) {
                 RoomActionType.PLAY -> true
                 RoomActionType.PAUSE -> false
-                RoomActionType.SEEK -> snapshot.playWhenReady || playbackPhase.holdsPlay
+                RoomActionType.SEEK -> snapshot.playWhenReady || start != null || playbackPhase.holdsPlay
                 else -> snapshot.playWhenReady
             },
             requestedPositionMs = requestedPositionMs?.coerceAtLeast(0L)
@@ -965,6 +963,8 @@ internal class ServiceRoomController(
             statusMessage = null
         )
         if (command.actionType == RoomActionType.SEEK && command.isPlaying) {
+            clearStart()
+            playbackPhase = PlaybackPhase.ROOM_PLAYING
             player.play()
         }
         if (command.isPlaying && command.actionType == RoomActionType.TRACK && !newerPending) {
