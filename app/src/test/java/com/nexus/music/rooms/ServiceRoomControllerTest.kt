@@ -1415,7 +1415,7 @@ class ServiceRoomControllerTest {
             controller.attach("room-typing")
             runCurrent()
 
-            repository.emit(RoomRealtimeSignal.TypingChanged(isTyping = true))
+            repository.emit(RoomRealtimeSignal.TypingChanged(userId = "peer", isTyping = true))
             runCurrent()
             assertTrue(controller.state.value.peerTyping)
 
