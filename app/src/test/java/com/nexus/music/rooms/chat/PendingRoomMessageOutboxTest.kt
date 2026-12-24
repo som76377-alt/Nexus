@@ -2,6 +2,7 @@ package com.nexus.music.rooms.chat
 
 import com.nexus.music.rooms.RoomApiException
 import com.nexus.music.rooms.RoomMessage
+import com.nexus.music.rooms.RoomTransportException
 import java.io.IOException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
