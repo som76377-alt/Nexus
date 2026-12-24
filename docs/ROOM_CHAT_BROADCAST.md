@@ -34,6 +34,6 @@ The SQL file contains a separate rollback block. Run it only if reverting the op
 
 - Private-topic receive authorization continues to use the existing membership policy for `nexus-room-<room UUID>`. The typing RPC separately checks active membership before emitting; no client-side Realtime INSERT policy is added.
 - Message and receipt broadcasts are hints only. Duplicate, delayed or missing hints are safe because clients fetch the current state through existing authenticated endpoints.
-- The typing event is intentionally ephemeral and is not persisted by Broadcast. A missed event naturally expires; the existing RPC polling path provides compatibility.
+- The typing event is intentionally ephemeral and is not persisted by Broadcast. A missed event naturally expires; the existing RPC polling path provides compatibility. If the optional broadcast RPC is missing on first use, the client caches that capability result for the service/repository lifetime and continues using the existing typing RPC; restart Nexus after manually installing the SQL to activate the broadcast path.
 - D5 diagnostics log only message IDs and monotonic/server timestamps. Message bodies and authentication material are never logged.
 - Physical two-device validation remains required after the SQL is manually installed.
