@@ -56,6 +56,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -857,11 +859,16 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         syncJob = scope.launch {
             var unhealthySinceElapsedMs: Long? = null
-            while (isActive &&
-                roomId == id &&
-                roomSessionGeneration == sessionGeneration &&
-                ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
-            ) {
+            val healthChanges = Channel<Unit>(Channel.CONFLATED)
+            val healthWatcher = roomController?.state?.let { state ->
+                launch { state.collect { healthChanges.trySend(Unit) } }
+            }
+            try {
+                while (isActive &&
+                    roomId == id &&
+                    roomSessionGeneration == sessionGeneration &&
+                    ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
+                ) {
                 val now = SystemClock.elapsedRealtime()
                 val roomState = roomController?.state?.value
                 val healthy = ChatFallbackPollPolicy.isHealthy(
@@ -881,7 +888,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     unhealthySinceElapsedMs = unhealthySinceElapsedMs,
                     nowElapsedMs = now
                 )
-                delay(interval)
+                val healthChanged = withTimeoutOrNull(interval) { healthChanges.receive() } != null
+                if (healthChanged) continue
                 if (roomId != id || roomSessionGeneration != sessionGeneration ||
                     !ChatFallbackPollPolicy.shouldPoll(pageVisible, isActivityStarted)
                 ) break
@@ -892,6 +900,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                 } catch (_: Exception) {
                     status.text = "Reconnecting…"
                 }
+                }
+            } finally {
+                healthWatcher?.cancel()
+                healthChanges.close()
             }
         }
     }
