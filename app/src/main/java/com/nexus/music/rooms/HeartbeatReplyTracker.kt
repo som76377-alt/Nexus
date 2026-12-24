@@ -30,7 +30,9 @@ internal class HeartbeatReplyTracker {
             if (current.ref != ref) return null
             val latency = (receivedAtElapsedMs - current.sentAtElapsedMs).coerceAtLeast(0L)
             if (!current.replyLatencyMs.complete(latency)) return null
-            pending = null
+            // Keep the completed entry until awaitOrTimeout consumes it. The WebSocket
+            // callback can win the race and deliver the reply before the IO coroutine
+            // begins awaiting it.
             return latency
         }
     }
@@ -43,7 +45,12 @@ internal class HeartbeatReplyTracker {
         val current = synchronized(lock) { pending?.takeIf { it.ref == ref } }
             ?: return null
         val latency = withTimeoutOrNull(timeoutMs) { current.replyLatencyMs.await() }
-        if (latency != null) return latency
+        if (latency != null) {
+            synchronized(lock) {
+                if (pending === current) pending = null
+            }
+            return latency
+        }
 
         val expired = synchronized(lock) {
             if (pending === current) {
