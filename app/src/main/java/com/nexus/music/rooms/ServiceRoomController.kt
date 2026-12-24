@@ -575,21 +575,37 @@ internal class ServiceRoomController(
             val publishingJob = coroutineContext[Job]
             var retryGeneration = Long.MIN_VALUE
             var retryCount = 0
+            var debouncedGeneration = Long.MIN_VALUE
             try {
-                val initial = pendingAction
-                val shouldDebounce = initial != null &&
-                    initial.actionType != RoomActionType.RECOVERY &&
-                    (initial.actionType != RoomActionType.TRACK || !initial.shouldPlay)
-                if (shouldDebounce) {
-                    while (isCurrent(roomId, generation)) {
-                        val candidateGeneration = pendingAction?.generation ?: break
-                        delay(PUBLISH_DEBOUNCE_MS)
-                        if (pendingAction?.generation == candidateGeneration) break
-                    }
-                }
                 while (isCurrent(roomId, generation)) {
-                    val pending = pendingAction ?: break
-                    if (pending.generation != retryGeneration) { retryGeneration = pending.generation; retryCount = 0 }
+                    var pending = pendingAction ?: break
+                    if (pending.generation != retryGeneration) {
+                        retryGeneration = pending.generation
+                        retryCount = 0
+                    }
+                    if (pending.generation != debouncedGeneration &&
+                        pending.actionType != RoomActionType.RECOVERY &&
+                        (pending.actionType != RoomActionType.TRACK || !pending.shouldPlay)
+                    ) {
+                        // Apply a trailing quiet window to every new generation, not only
+                        // the first action that starts this publisher. A newer tap during
+                        // an RPC/retry wait is therefore coalesced before it is sent.
+                        while (isCurrent(roomId, generation)) {
+                            val candidateGeneration = pendingAction?.generation ?: break
+                            delay(PUBLISH_DEBOUNCE_MS)
+                            val currentGeneration = pendingAction?.generation ?: break
+                            if (currentGeneration == candidateGeneration) {
+                                debouncedGeneration = currentGeneration
+                                break
+                            }
+                            pending = checkNotNull(pendingAction)
+                        }
+                        if (!isCurrent(roomId, generation)) break
+                        pending = pendingAction ?: break
+                        if (pending.generation != debouncedGeneration) continue
+                    } else {
+                        debouncedGeneration = pending.generation
+                    }
                     try {
                         publishPendingAction(roomId, generation)
                     } catch (cancelled: CancellationException) {
@@ -825,7 +841,7 @@ internal class ServiceRoomController(
                 // New tracks start at zero unless an explicit seek was captured before publish.
                 // The requested play state is retained while the local player stays paused.
                 isPlaying = when (pending.actionType) {
-                    RoomActionType.TRACK, RoomActionType.PLAY, RoomActionType.RECOVERY -> pending.shouldPlay
+                    RoomActionType.TRACK, RoomActionType.PLAY, RoomActionType.SEEK, RoomActionType.RECOVERY -> pending.shouldPlay
                     RoomActionType.PAUSE -> false
                     else -> local.playWhenReady
                 },
