@@ -1,5 +1,9 @@
 package com.nexus.music.rooms.chat
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,5 +36,37 @@ class ChatFallbackPollPolicyTest {
         assertFalse(ChatFallbackPollPolicy.shouldPoll(false, true))
         assertFalse(ChatFallbackPollPolicy.shouldPoll(true, false))
         assertTrue(ChatFallbackPollPolicy.shouldPoll(true, true))
+    }
+    @Test
+    fun unrelatedStateEmissionsDoNotPostponeDuePoll() = runTest {
+        val gate = ChatFallbackWakeGate(initialHealthy = false, initialChatSignalVersion = 4L)
+        val wait = async { gate.awaitChangeOrTimeout(4_000L) }
+        runCurrent()
+        repeat(8) {
+            advanceTimeBy(400L)
+            gate.onState(healthy = false, chatSignalVersion = 4L)
+            runCurrent()
+        }
+        assertFalse(wait.isCompleted)
+        advanceTimeBy(800L)
+        runCurrent()
+        assertTrue(wait.await())
+        assertEquals(4_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun healthChangeAndChatSignalWakeFallbackEarly() = runTest {
+        val gate = ChatFallbackWakeGate(initialHealthy = false, initialChatSignalVersion = 4L)
+        val healthWait = async { gate.awaitChangeOrTimeout(30_000L) }
+        runCurrent()
+        gate.onState(healthy = true, chatSignalVersion = 4L)
+        runCurrent()
+        assertTrue(healthWait.await())
+
+        val chatWait = async { gate.awaitChangeOrTimeout(30_000L) }
+        runCurrent()
+        gate.onState(healthy = true, chatSignalVersion = 5L)
+        runCurrent()
+        assertTrue(chatWait.await())
     }
 }
