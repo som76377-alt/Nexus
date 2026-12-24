@@ -130,6 +130,16 @@ class PendingRoomMessageOutboxTest {
     }
 
     @Test
+    fun retryScheduleCapsAtFifteenSeconds() {
+        assertEquals(1_000L, PendingRoomMessageOutbox.retryDelayMs(1))
+        assertEquals(2_000L, PendingRoomMessageOutbox.retryDelayMs(2))
+        assertEquals(4_000L, PendingRoomMessageOutbox.retryDelayMs(3))
+        assertEquals(8_000L, PendingRoomMessageOutbox.retryDelayMs(4))
+        assertEquals(15_000L, PendingRoomMessageOutbox.retryDelayMs(5))
+        assertEquals(15_000L, PendingRoomMessageOutbox.retryDelayMs(12))
+    }
+
+    @Test
     fun authAndPermissionErrorsArePermanentButRateLimitsRetry() {
         assertFalse(PendingRoomMessageOutbox.isTransientFailure(RoomApiException(403, "forbidden")))
         assertFalse(PendingRoomMessageOutbox.isTransientFailure(RoomApiException(400, "bad request")))
