@@ -218,16 +218,18 @@ class RoomsApi(context: Context) {
     suspend fun loadMessagesAfter(
         roomId: String,
         cursor: RoomMessageCursor,
-        limit: Int = 50
+        limit: Int = 50,
+        offset: Int = 0
     ): List<RoomMessage> = withContext(Dispatchers.IO) {
-        val created = encodeFilter(cursor.createdAt)
-        val id = encodeFilter(cursor.id)
+        val overlapStart = encodeFilter(RoomMessageCursorWindow.overlapStart(cursor))
+        val safeLimit = limit.coerceIn(1, 100)
+        val safeOffset = offset.coerceAtLeast(0)
         val rows = apiRequest(
             "GET",
             "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
                 "&room_id=eq.${encodeFilter(roomId)}" +
-                "&or=(created_at.gt.$created,and(created_at.eq.$created,id.gt.$id))" +
-                "&order=created_at.asc,id.asc&limit=${limit.coerceIn(1, 100)}",
+                "&created_at=gte.$overlapStart" +
+                "&order=created_at.asc,id.asc&limit=$safeLimit&offset=$safeOffset",
             null
         )
         parseRoomMessages(rows)
