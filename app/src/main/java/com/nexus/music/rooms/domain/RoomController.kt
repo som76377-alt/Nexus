@@ -1,6 +1,8 @@
 package com.nexus.music.rooms.domain
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Lifecycle owner for a single active listening-room session.
@@ -13,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface RoomController {
     val state: StateFlow<RoomControllerState>
     val diagnostics: StateFlow<RoomDiagnosticsSnapshot>
+    val chatBroadcastEvents: Flow<RoomChatBroadcastEvent> get() = emptyFlow()
+    val chatReceiptEvents: Flow<RoomReceiptBroadcastEvent> get() = emptyFlow()
     suspend fun attach(roomId: String)
     suspend fun detach()
     /** Catch up after the host returns to the foreground without disrupting a healthy socket. */

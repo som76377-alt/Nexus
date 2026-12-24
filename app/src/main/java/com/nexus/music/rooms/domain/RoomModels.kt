@@ -1,5 +1,7 @@
 package com.nexus.music.rooms.domain
 
+import com.nexus.music.rooms.RoomMessage
+
 /**
  * Stable domain vocabulary for the listening-room engine.
  *
@@ -121,12 +123,28 @@ enum class RoomConnectionState {
     ERROR
 }
 
+data class RoomReceiptInvalidation(val userId: String, val lastReadAt: String)
+data class RoomChatBroadcastEvent(
+    val roomId: String,
+    val message: RoomMessage,
+    val receivedAtElapsedMs: Long
+)
+data class RoomReceiptBroadcastEvent(
+    val roomId: String,
+    val receipt: RoomReceiptInvalidation?,
+    val receivedAtElapsedMs: Long
+)
+
 sealed interface RoomRealtimeSignal {
     data object PlaybackInvalidated : RoomRealtimeSignal
     data class PlaybackUpdated(val snapshot: RoomPlaybackSnapshot) : RoomRealtimeSignal
-    data class ChatInvalidated(val via: String) : RoomRealtimeSignal
+    data class ChatInvalidated(
+        val via: String,
+        val message: RoomMessage?,
+        val receivedAtElapsedMs: Long
+    ) : RoomRealtimeSignal
     data class Diagnostic(val event: String, val detail: String) : RoomRealtimeSignal
-    data object ChatReceiptInvalidated : RoomRealtimeSignal
+    data class ChatReceiptInvalidated(val receipt: RoomReceiptInvalidation?) : RoomRealtimeSignal
     data class TypingChanged(val userId: String, val isTyping: Boolean) : RoomRealtimeSignal
     data class StartScheduled(
         val revision: Long,

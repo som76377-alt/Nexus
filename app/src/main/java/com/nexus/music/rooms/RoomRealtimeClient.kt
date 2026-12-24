@@ -2,6 +2,7 @@ package com.nexus.music.rooms
 
 import com.nexus.music.BuildConfig
 import com.nexus.music.rooms.domain.RoomActionType
+import com.nexus.music.rooms.domain.RoomReceiptInvalidation
 import com.nexus.music.rooms.domain.RoomPlaybackSnapshot
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import android.os.SystemClock
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -39,8 +41,8 @@ internal class RoomRealtimeClient(
     private val roomId: String,
     private val scope: CoroutineScope,
     private val onPlaybackSignal: (RoomPlaybackSnapshot?) -> Unit,
-    private val onChatSignal: (String) -> Unit,
-    private val onReceiptSignal: () -> Unit,
+    private val onChatSignal: (String, RoomMessage?, Long) -> Unit,
+    private val onReceiptSignal: (RoomReceiptInvalidation?) -> Unit,
     private val onTypingSignal: (String, Boolean) -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit,
@@ -172,8 +174,8 @@ internal class RoomRealtimeClient(
                             val data = message.optJSONObject("payload")
                                 ?.optJSONObject("data")
                             when (data?.optString("table")) {
-                                "room_messages" -> onChatSignal("postgres_changes_signal")
-                                "room_message_receipts" -> onReceiptSignal()
+                                "room_messages" -> onChatSignal("postgres_changes_signal", null, SystemClock.elapsedRealtime())
+                                "room_message_receipts" -> onReceiptSignal(null)
                             }
                         }
                         "broadcast" -> {
@@ -183,8 +185,28 @@ internal class RoomRealtimeClient(
                                     val row = payload.optJSONObject("payload")
                                     onPlaybackSignal(row?.let(::parsePlaybackSnapshot))
                                 }
-                                "chat_invalidated" -> onChatSignal("broadcast_signal")
-                                "chat_receipt_invalidated" -> onReceiptSignal()
+                                "chat_invalidated" -> {
+                                    when (val parsed = RoomBroadcastPayloadParser.parseChat(
+                                        payload.optJSONObject("payload"),
+                                        roomId
+                                    )) {
+                                        RoomChatBroadcastParseResult.Ignore -> Unit
+                                        RoomChatBroadcastParseResult.InvalidateOnly ->
+                                            onChatSignal("broadcast_signal", null, SystemClock.elapsedRealtime())
+                                        is RoomChatBroadcastParseResult.Message ->
+                                            onChatSignal("broadcast_payload", parsed.message, SystemClock.elapsedRealtime())
+                                    }
+                                }
+                                "chat_receipt_invalidated" -> {
+                                    when (val parsed = RoomBroadcastPayloadParser.parseReceipt(
+                                        payload.optJSONObject("payload"),
+                                        roomId
+                                    )) {
+                                        RoomReceiptBroadcastParseResult.Ignore -> Unit
+                                        RoomReceiptBroadcastParseResult.Invalid -> onReceiptSignal(null)
+                                        is RoomReceiptBroadcastParseResult.Valid -> onReceiptSignal(parsed.receipt)
+                                    }
+                                }
                                 "typing" -> {
                                     val data = payload.optJSONObject("payload")
                                     val typingUserId = data?.optString("user_id").orEmpty()
