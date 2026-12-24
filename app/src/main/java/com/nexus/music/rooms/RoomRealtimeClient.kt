@@ -145,13 +145,13 @@ internal class RoomRealtimeClient(
                                     ended.complete(IOException(detail.ifBlank {
                                         "Realtime subscription was rejected."
                                     }))
-                                } else {
-                                    heartbeatReplies.acknowledge(
-                                        message.optString("ref"),
-                                        android.os.SystemClock.elapsedRealtime()
-                                    )?.let { latencyMs ->
-                                        Log.d(TAG, "heartbeat_reply ref=${message.optString("ref")} latency_ms=$latencyMs")
-                                    }
+                                }
+                            } else {
+                                heartbeatReplies.acknowledge(
+                                    message.optString("ref"),
+                                    android.os.SystemClock.elapsedRealtime()
+                                )?.let { latencyMs ->
+                                    Log.d(TAG, "heartbeat_reply ref=${message.optString("ref")} latency_ms=$latencyMs")
                                 }
                             }
                         }
