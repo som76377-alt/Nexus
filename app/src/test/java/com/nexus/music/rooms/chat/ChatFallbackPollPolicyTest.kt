@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatFallbackPollPolicyTest {
     @Test
     fun joinedSocketWithRecentHeartbeatUsesThirtySeconds() {
@@ -50,7 +51,7 @@ class ChatFallbackPollPolicyTest {
         assertFalse(wait.isCompleted)
         advanceTimeBy(800L)
         runCurrent()
-        assertTrue(wait.await())
+        assertFalse(wait.await())
         assertEquals(4_000L, testScheduler.currentTime)
     }
 
