@@ -15,6 +15,8 @@ interface RoomController {
     val diagnostics: StateFlow<RoomDiagnosticsSnapshot>
     suspend fun attach(roomId: String)
     suspend fun detach()
+    /** Catch up after the host returns to the foreground without disrupting a healthy socket. */
+    fun onAppForeground() = Unit
     /** Best-effort ephemeral typing event on the active room's private Realtime channel. */
     suspend fun broadcastTyping(isTyping: Boolean) = Unit
     /** Append a privacy-safe event to the existing synchronization log. */

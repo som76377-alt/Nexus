@@ -10,6 +10,7 @@ import com.nexus.music.rooms.domain.RoomPublishResult
 import com.nexus.music.rooms.domain.RoomRealtimeSignal
 import com.nexus.music.rooms.domain.RoomRepository
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -23,6 +24,10 @@ internal class SupabaseRoomRepository(
 ) : RoomRepository {
 
     @Volatile private var typingBroadcastAvailable: Boolean? = null
+    private val activeRealtimeClients = ConcurrentHashMap<String, RoomRealtimeClient>()
+
+    override fun forceRealtimeReconnect(roomId: String): Boolean =
+        activeRealtimeClients[roomId]?.forceReconnect() ?: false
 
     override suspend fun currentUserId(): String = api.identity().userId
 
@@ -116,8 +121,12 @@ internal class SupabaseRoomRepository(
                     trySend(RoomRealtimeSignal.Diagnostic(event, detail))
                 }
             )
+            activeRealtimeClients[roomId] = client
             client.start()
-            awaitClose { client.close() }
+            awaitClose {
+                activeRealtimeClients.remove(roomId, client)
+                client.close()
+            }
         }
 
     override suspend fun touchRoom(roomId: String): Boolean = api.touchRoom(roomId)

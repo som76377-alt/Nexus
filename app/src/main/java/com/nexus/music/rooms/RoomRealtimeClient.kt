@@ -5,6 +5,7 @@ import com.nexus.music.rooms.domain.RoomActionType
 import com.nexus.music.rooms.domain.RoomPlaybackSnapshot
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,7 @@ internal class RoomRealtimeClient(
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
     private val heartbeatReplies = HeartbeatReplyTracker()
+    private val reconnectNow = ReconnectNowSignal()
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
@@ -77,8 +79,13 @@ internal class RoomRealtimeClient(
                         lastSuccessfulJoinElapsedMs = 0L
                     }
                     onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
-                    delay(retryDelayMs)
-                    retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
+                    val interrupted = reconnectNow.awaitBackoff(retryDelayMs)
+                    if (interrupted) {
+                        retryDelayMs = 1_000L
+                        onDiagnostic("realtime.reconnect_scheduled", "delay_ms=0 forced=network_change")
+                    } else {
+                        retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
+                    }
                 }
             }
         }
@@ -334,6 +341,13 @@ internal class RoomRealtimeClient(
         }
     }
 
+    fun forceReconnect(): Boolean {
+        reconnectNow.request()
+        setConnectionState(false)
+        onDiagnostic("realtime.network_reconnect_requested", "forced=true")
+        return activeSocket?.close(4001, "Default network changed") ?: false
+    }
+
     fun close() {
         job?.cancel()
         job = null
@@ -353,5 +367,25 @@ internal class RoomRealtimeClient(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .build()
+    }
+}
+
+
+/** A conflated reconnect request interrupts one backoff and is cleared only on consumption. */
+internal class ReconnectNowSignal {
+    private val requested = AtomicBoolean(false)
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+
+    fun request() {
+        requested.set(true)
+        requests.trySend(Unit)
+    }
+
+    suspend fun awaitBackoff(delayMs: Long): Boolean {
+        val signalled = withTimeoutOrNull(delayMs) {
+            requests.receive()
+            true
+        } ?: false
+        return signalled && requested.getAndSet(false)
     }
 }
