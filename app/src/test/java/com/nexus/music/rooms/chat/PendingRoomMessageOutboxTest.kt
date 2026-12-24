@@ -3,13 +3,11 @@ package com.nexus.music.rooms.chat
 import com.nexus.music.rooms.RoomApiException
 import com.nexus.music.rooms.RoomMessage
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,6 +88,16 @@ class PendingRoomMessageOutboxTest {
         outbox.enqueue(item("first", created = 2_000L), 2_000L)
         outbox.enqueue(item("second", created = 1_000L), 2_000L)
         assertEquals(listOf("first", "second"), outbox.restore("r", 2_000L).map { it.id })
+    }
+
+    @Test
+    fun confirmedServerRowsCanRemoveSeveralPendingIdsTogether() {
+        val outbox = PendingRoomMessageOutbox(MemoryStorage())
+        outbox.enqueue(item("one"), 1_000L)
+        outbox.enqueue(item("two"), 1_000L)
+        outbox.enqueue(item("three"), 1_000L)
+        outbox.removeAll("r", setOf("one", "three"))
+        assertEquals(listOf("two"), outbox.restore("r", 1_000L).map { it.id })
     }
 
     @Test
