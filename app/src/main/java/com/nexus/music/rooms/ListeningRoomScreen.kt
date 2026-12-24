@@ -1575,14 +1575,16 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         "chat.message_server_ack",
                         "id=${pending.id} created_at=${confirmed.createdAt}"
                     )
-                    submitChatMessages(
-                        ChatMessageReducer.markSent(
-                            current = chatMessages,
-                            confirmed = confirmed,
-                            localUserId = userId,
-                            peerReadAtMillis = peerReadAtMillis
-                        ),
-                        scrollToBottom = isChatNearBottom()
+                    val updated = ChatMessageReducer.markSent(
+                        current = chatMessages,
+                        confirmed = confirmed,
+                        localUserId = userId,
+                        peerReadAtMillis = peerReadAtMillis
+                    )
+                    submitChatMessages(updated, scrollToBottom = isChatNearBottom())
+                    roomMessageCache.save(
+                        id,
+                        updated.asSequence().filterNot { it.isPending }.map { it.message }.toList()
                     )
                 }
             },
