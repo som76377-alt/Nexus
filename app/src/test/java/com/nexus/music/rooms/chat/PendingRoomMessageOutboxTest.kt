@@ -3,6 +3,7 @@ package com.nexus.music.rooms.chat
 import com.nexus.music.rooms.RoomApiException
 import com.nexus.music.rooms.RoomMessage
 import java.io.IOException
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,11 +37,12 @@ class PendingRoomMessageOutboxTest {
             "r", outbox, { 1_000L },
             send = { pending ->
                 sentIds += pending.id
-                if (failures-- > 0) throw IOException("network unavailable")
+                if (failures-- > 0) throw RoomTransportException("network unavailable")
                 RoomMessage(pending.id, pending.senderId, pending.body, pending.createdAt)
             },
             onSent = { _, _ -> successes++ },
-            onFailed = { _, _ -> }
+            onFailed = { _, _ -> },
+            storageDispatcher = StandardTestDispatcher(testScheduler)
         )
         val job = runner.start(this)
         runCurrent()
@@ -63,7 +65,8 @@ class PendingRoomMessageOutboxTest {
             "r", outbox, { 1_000L },
             send = { attempts++; throw RoomApiException(403, "forbidden") },
             onSent = { _, _ -> },
-            onFailed = { _, _ -> failed++ }
+            onFailed = { _, _ -> failed++ },
+            storageDispatcher = StandardTestDispatcher(testScheduler)
         )
         val job = runner.start(this)
         runCurrent()
@@ -124,9 +127,10 @@ class PendingRoomMessageOutboxTest {
         var attempts = 0
         val runner = PendingRoomMessageQueueRunner(
             "r", outbox, { 1_000L },
-            send = { attempts++; throw IOException("offline") },
+            send = { attempts++; throw RoomTransportException("offline") },
             onSent = { _, _ -> },
-            onFailed = { _, _ -> }
+            onFailed = { _, _ -> },
+            storageDispatcher = StandardTestDispatcher(testScheduler)
         )
         val job = runner.start(this)
         runCurrent()
@@ -135,6 +139,33 @@ class PendingRoomMessageOutboxTest {
         advanceTimeBy(10_000L)
         runCurrent()
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun wakeInterruptsRetryDelayAndRetriesWithoutWaitingForBackoff() = runTest {
+        val outbox = PendingRoomMessageOutbox(MemoryStorage())
+        outbox.enqueue(item("wake"), 1_000L)
+        var attempts = 0
+        val runner = PendingRoomMessageQueueRunner(
+            "r", outbox, { 1_000L },
+            send = { attempts++; throw java.io.IOException("temporary transport") },
+            onSent = { _, _ -> },
+            onFailed = { _, _ -> }
+        )
+        val job = runner.start(this)
+        runCurrent()
+        assertEquals(1, attempts)
+        advanceTimeBy(250L)
+        runner.wake()
+        runCurrent()
+        assertEquals("wake must bypass the remaining retry delay", 2, attempts)
+        job.cancel()
+    }
+
+    @Test
+    fun onlyTypedTransportFailuresAreRetriedWithoutHttpStatus() {
+        assertFalse(PendingRoomMessageOutbox.isTransientFailure(IOException("temporary transport")))
+        assertTrue(PendingRoomMessageOutbox.isTransientFailure(RoomTransportException("offline")))
     }
 
     @Test
