@@ -148,9 +148,10 @@ class PendingRoomMessageOutboxTest {
         var attempts = 0
         val runner = PendingRoomMessageQueueRunner(
             "r", outbox, { 1_000L },
-            send = { attempts++; throw java.io.IOException("temporary transport") },
+            send = { attempts++; throw RoomTransportException("temporary transport") },
             onSent = { _, _ -> },
-            onFailed = { _, _ -> }
+            onFailed = { _, _ -> },
+            storageDispatcher = StandardTestDispatcher(testScheduler)
         )
         val job = runner.start(this)
         runCurrent()
