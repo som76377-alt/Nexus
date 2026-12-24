@@ -17,4 +17,6 @@ interface RoomController {
     suspend fun detach()
     /** Best-effort ephemeral typing event on the active room's private Realtime channel. */
     suspend fun broadcastTyping(isTyping: Boolean) = Unit
+    /** Append a privacy-safe event to the existing synchronization log. */
+    fun recordDiagnostic(event: String, detail: String = "") = Unit
 }
