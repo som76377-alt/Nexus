@@ -5,6 +5,7 @@ import com.nexus.music.rooms.domain.RoomActionType
 import com.nexus.music.rooms.domain.RoomPlaybackSnapshot
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,7 @@ internal class RoomRealtimeClient(
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
     private val heartbeatReplies = HeartbeatReplyTracker()
-    private val forcedReconnectRequested = AtomicBoolean(false)
+    private val reconnectNow = ReconnectNowSignal()
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
@@ -78,12 +79,12 @@ internal class RoomRealtimeClient(
                         retryDelayMs = 1_000L
                         lastSuccessfulJoinElapsedMs = 0L
                     }
-                    if (forcedReconnectRequested.getAndSet(false)) {
+                    onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
+                    val interrupted = reconnectNow.awaitBackoff(retryDelayMs)
+                    if (interrupted) {
                         retryDelayMs = 1_000L
                         onDiagnostic("realtime.reconnect_scheduled", "delay_ms=0 forced=network_change")
                     } else {
-                        onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
-                        delay(retryDelayMs)
                         retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
                     }
                 }
@@ -237,9 +238,6 @@ internal class RoomRealtimeClient(
         val request = Request.Builder().url(endpoint).build()
         val socket = client.newWebSocket(request, listener)
         activeSocket = socket
-        if (forcedReconnectRequested.get()) {
-            socket.close(4001, "Default network changed during connect")
-        }
         try {
             val accepted = withTimeoutOrNull(12_000L) { joined.await() } == true
             if (!accepted) {
@@ -346,7 +344,7 @@ internal class RoomRealtimeClient(
     }
 
     fun forceReconnect(): Boolean {
-        forcedReconnectRequested.set(true)
+        reconnectNow.request()
         setConnectionState(false)
         onDiagnostic("realtime.network_reconnect_requested", "forced=true")
         return activeSocket?.close(4001, "Default network changed") ?: false
