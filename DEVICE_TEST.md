@@ -56,3 +56,7 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Advance peer read receipts from both devices. Confirm the receipt invalidation triggers the existing REST refresh and the displayed peer-read cursor never moves backwards.
 - Verify a non-member cannot join the private topic or publish a typing event.
 - Record the Supabase project region, SQL application timestamp, app commit, device models, and PASS/FAIL/NOT TESTED per item. SQL application is a manual operator action and must not be inferred from the app build.
+
+## FCM wake-up design note
+- Not applicable to runtime testing: this PR changes documentation only and adds no Firebase configuration, FCM receiver, Supabase webhook, Edge Function, or database change.
+- If the owner later approves implementation, add separate screen-off, Doze, vendor battery-management, offline/online, token-rotation, and duplicate-wakeup tests before claiming background delivery.

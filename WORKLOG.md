@@ -242,3 +242,5 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 | Physical two-device checks | UNVERIFIED |
 | Supabase migration | Manual SQL retained at `docs/sql/nexus_room_chat_broadcast_invalidation.sql`; not applied to live project |
 
+
+| FCM room-chat wake-up | DESIGN NOTE ONLY | `docs/FCM_CHAT_WAKEUP.md` | N/A — documentation-only; no runtime code or configuration changed | Describes FCM no-cost/quota limits, Supabase Free-plan invocation limits, data-only wake-up flow, webhook payload privacy, server-side OAuth credentials, battery trade-offs and owner decisions. No Firebase or Supabase changes applied. |
