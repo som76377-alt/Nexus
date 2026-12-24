@@ -85,3 +85,10 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Kill Nexus with pending messages, reopen the same room, and verify every queued message sends once with no duplicates or loss.
 - Leave the room or use an expired room; verify its pending queue is discarded and is not sent after rejoining.
 - Fill the outbox to 50 messages; verify the next send is not silently lost and the queue does not exceed 50.
+
+## PR 5 — best-effort local message cache
+- Open a room after previously loading messages; confirm cached rows render before the server response.
+- Reconnect and confirm the server incremental fetch reconciles/deduplicates cached rows without hiding any rows returned by the server.
+- Simulate unavailable/corrupt local cache; confirm chat still opens and server-backed chat continues normally.
+- Confirm hidden ping rows and pending/failed outbox messages never appear from the cache.
+- Leave the room and reopen it; confirm the old local cache is cleared and the new view is populated from the server.
