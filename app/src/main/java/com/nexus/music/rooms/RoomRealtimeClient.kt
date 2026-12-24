@@ -50,6 +50,7 @@ internal class RoomRealtimeClient(
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
     private val heartbeatReplies = HeartbeatReplyTracker()
+    private val forcedReconnectRequested = AtomicBoolean(false)
 
     private var job: Job? = null
     @Volatile private var activeSocket: WebSocket? = null
@@ -76,9 +77,14 @@ internal class RoomRealtimeClient(
                         retryDelayMs = 1_000L
                         lastSuccessfulJoinElapsedMs = 0L
                     }
-                    onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
-                    delay(retryDelayMs)
-                    retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
+                    if (forcedReconnectRequested.getAndSet(false)) {
+                        retryDelayMs = 1_000L
+                        onDiagnostic("realtime.reconnect_scheduled", "delay_ms=0 forced=network_change")
+                    } else {
+                        onDiagnostic("realtime.reconnect_scheduled", "delay_ms=$retryDelayMs")
+                        delay(retryDelayMs)
+                        retryDelayMs = (retryDelayMs * 2L).coerceAtMost(20_000L)
+                    }
                 }
             }
         }
@@ -332,6 +338,13 @@ internal class RoomRealtimeClient(
         if (connectionState.getAndSet(connected) != connected) {
             onConnectionChanged(connected)
         }
+    }
+
+    fun forceReconnect(): Boolean {
+        forcedReconnectRequested.set(true)
+        setConnectionState(false)
+        onDiagnostic("realtime.network_reconnect_requested", "forced=true")
+        return activeSocket?.close(4001, "Default network changed") ?: false
     }
 
     fun close() {
