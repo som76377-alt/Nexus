@@ -259,20 +259,6 @@ internal class RoomRealtimeClient(
         }
     }
 
-    fun sendTypingState(isTyping: Boolean): Boolean {
-        if (!connectionState.get()) return false
-        val socket = activeSocket ?: return false
-        val message = JSONObject()
-            .put("topic", "realtime:nexus-room-$roomId")
-            .put("event", "broadcast")
-            .put("payload", JSONObject()
-                .put("event", "typing")
-                .put("payload", JSONObject().put("is_typing", isTyping)))
-            .put("ref", JSONObject.NULL)
-            .put("join_ref", "1")
-        return socket.send(message.toString())
-    }
-
     private fun parsePlaybackSnapshot(row: JSONObject): RoomPlaybackSnapshot? {
         val incomingRoomId = row.optString("room_id")
         if (incomingRoomId != roomId) return null
