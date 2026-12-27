@@ -60,6 +60,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var roomController: ServiceRoomController? = null
     private var roomsApi: RoomsApi? = null
+    private var playbackNetworkRegistration: AutoCloseable? = null
     private lateinit var serviceScope: CoroutineScope
 
     companion object {
@@ -198,6 +199,19 @@ class PlaybackService : MediaSessionService() {
             return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
+        var waitingForNetworkSource: String? = null
+        playbackNetworkRegistration = AndroidRoomNetworkMonitor(this).register {
+            serviceScope.launch {
+                val waitingSource = waitingForNetworkSource
+                if (waitingSource != null && hasValidatedNetwork() &&
+                    exoPlayer.currentMediaItem?.mediaId == waitingSource
+                ) {
+                    waitingForNetworkSource = null
+                    Log.i("NexusPlaybackRecovery", "network_restored source=$waitingSource; retrying")
+                    activeRecoveryRetry?.invoke()
+                }
+            }
+        }
         fun responseCode(cause: Throwable?): Int? {
             var current = cause
             val seen = mutableSetOf<Throwable>()
@@ -224,6 +238,7 @@ class PlaybackService : MediaSessionService() {
             resumePositionMs: Long,
             resumeWhenReady: Boolean
         ) {
+            waitingForNetworkSource = null
             activeRecoverySource = sourceUrl
             mutableRecoveryStatus.value = PlaybackRecoveryStatus("Recovering audio…", canRetry = false)
             serviceScope.launch {
@@ -270,6 +285,7 @@ class PlaybackService : MediaSessionService() {
                     mutableRecoveryStatus.value = null
                     activeRecoverySource = null
                     activeRecoveryRetry = null
+                    waitingForNetworkSource = null
                 }
             }
 
@@ -285,23 +301,19 @@ class PlaybackService : MediaSessionService() {
                         mutableRecoveryStatus.value = null
                         activeRecoverySource = null
                         activeRecoveryRetry = null
+                        waitingForNetworkSource = null
                     }
                     return
                 }
                 val failedItem = exoPlayer.currentMediaItem ?: return
                 val sourceUrl = failedItem.mediaId.takeIf(String::isNotBlank) ?: return
                 val failedStreamUrl = failedItem.localConfiguration?.uri?.toString() ?: return
-                val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: return
-                val attempted = failedProvidersBySource.getOrPut(sourceUrl) { mutableSetOf() }
-                if (!attempted.add(failedProvider)) {
-                    publishRecoveryFailure(sourceUrl)
-                    return
-                }
                 val resumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val resumeWhenReady = exoPlayer.playWhenReady
                 activeRecoveryRetry = {
                     if (exoPlayer.currentMediaItem?.mediaId == sourceUrl) {
                         failedProvidersBySource.remove(sourceUrl)
+                        waitingForNetworkSource = null
                         attemptRecovery(
                             sourceUrl = sourceUrl,
                             failedStreamUrl = exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
@@ -311,6 +323,22 @@ class PlaybackService : MediaSessionService() {
                             resumeWhenReady = exoPlayer.playWhenReady
                         )
                     }
+                }
+                if (recoveryReason == StreamRecoveryReason.WAITING_FOR_NETWORK) {
+                    waitingForNetworkSource = sourceUrl
+                    activeRecoverySource = sourceUrl
+                    mutableRecoveryStatus.value = PlaybackRecoveryStatus(
+                        message = "Waiting for internet connection…",
+                        canRetry = false
+                    )
+                    Log.i("NexusPlaybackRecovery", "waiting_for_network source=$sourceUrl")
+                    return
+                }
+                val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: return
+                val attempted = failedProvidersBySource.getOrPut(sourceUrl) { mutableSetOf() }
+                if (!attempted.add(failedProvider)) {
+                    publishRecoveryFailure(sourceUrl)
+                    return
                 }
                 // Recovery changes only the raw ExoPlayer. It never calls the MediaSession
                 // forwarding player, so it cannot publish a room command.
@@ -369,6 +397,8 @@ class PlaybackService : MediaSessionService() {
     // after the app is reopened. Do not claim an indefinitely running paused service.
 
     override fun onDestroy() {
+        playbackNetworkRegistration?.close()
+        playbackNetworkRegistration = null
         if (activeRoomController.value === roomController) {
             activeRoomController.value = null
         }
