@@ -165,6 +165,10 @@ internal class RoomRealtimeClient(
                                 } else {
                                     val detail = payload?.optJSONObject("response")
                                         ?.optString("reason").orEmpty()
+                                    onDiagnostic(
+                                        "realtime.join_rejected",
+                                        "reason=${detail.ifBlank { "unspecified" }.take(160)}"
+                                    )
                                     joined.complete(false)
                                     ended.complete(IOException(detail.ifBlank {
                                         "Realtime subscription was rejected."
@@ -255,6 +259,7 @@ internal class RoomRealtimeClient(
                             if (payload?.optString("status") == "error") {
                                 val detail = payload.optString("message")
                                     .ifBlank { "Realtime could not deliver a database change." }
+                                onDiagnostic("realtime.system_error", "detail=${detail.take(160)}")
                                 joined.complete(false)
                                 ended.complete(IOException(detail))
                             }
