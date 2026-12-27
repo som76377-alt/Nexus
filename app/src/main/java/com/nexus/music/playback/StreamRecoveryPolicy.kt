@@ -13,11 +13,11 @@ internal object StreamRecoveryPolicy {
         if (errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
             return StreamRecoveryReason.READ_POSITION_OUT_OF_RANGE
         }
-        if (!networkAvailable) return null
         return when (errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-                StreamRecoveryReason.NETWORK
+                if (networkAvailable) StreamRecoveryReason.NETWORK
+                else StreamRecoveryReason.WAITING_FOR_NETWORK
             else -> null
         }
     }
@@ -28,5 +28,6 @@ internal object StreamRecoveryPolicy {
 internal enum class StreamRecoveryReason {
     STALE_OR_REJECTED_URL,
     NETWORK,
+    WAITING_FOR_NETWORK,
     READ_POSITION_OUT_OF_RANGE
 }
