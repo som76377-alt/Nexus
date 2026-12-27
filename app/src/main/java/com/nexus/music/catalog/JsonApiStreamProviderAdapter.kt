@@ -45,7 +45,8 @@ class PipedStreamProviderAdapter(
     maxInstanceAttempts: Int = JsonApiStreamProviderAdapter.DEFAULT_MAX_INSTANCE_ATTEMPTS_UNVERIFIED,
     callDeadlineMs: Long = JsonApiStreamProviderAdapter.DEFAULT_CALL_DEADLINE_MS_UNVERIFIED,
     nowEpochMs: () -> Long = System::currentTimeMillis,
-    monotonicNowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }
+    monotonicNowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    private val preferLowBitrate: () -> Boolean = { false }
 ) : JsonApiStreamProviderAdapter(
     StreamProvider.PIPED, endpoints, client, maxInstanceAttempts, callDeadlineMs, nowEpochMs, monotonicNowMs
 ) {
@@ -97,7 +98,8 @@ class PipedStreamProviderAdapter(
         val selected = AudioTrackPreference.bestOriginalOrUnclassified(
             candidates = candidates,
             trackType = JSONObject::audioTrackTypeForSelection,
-            bitrate = { it.optInt("bitrate", 0) }
+            bitrate = { it.optInt("bitrate", 0) },
+            preferLowBitrate = preferLowBitrate()
         ) ?: throw ProviderContentException("Piped returned no directly playable original audio stream.")
 
         return ResolvedAudio(
@@ -120,7 +122,8 @@ class InvidiousStreamProviderAdapter(
     maxInstanceAttempts: Int = JsonApiStreamProviderAdapter.DEFAULT_MAX_INSTANCE_ATTEMPTS_UNVERIFIED,
     callDeadlineMs: Long = JsonApiStreamProviderAdapter.DEFAULT_CALL_DEADLINE_MS_UNVERIFIED,
     nowEpochMs: () -> Long = System::currentTimeMillis,
-    monotonicNowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }
+    monotonicNowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    private val preferLowBitrate: () -> Boolean = { false }
 ) : JsonApiStreamProviderAdapter(
     StreamProvider.INVIDIOUS, endpoints, client, maxInstanceAttempts, callDeadlineMs, nowEpochMs, monotonicNowMs
 ) {
@@ -174,7 +177,8 @@ class InvidiousStreamProviderAdapter(
         val selected = AudioTrackPreference.bestOriginalOrUnclassified(
             candidates = candidates,
             trackType = JSONObject::audioTrackTypeForSelection,
-            bitrate = { it.optInt("bitrate", 0) }
+            bitrate = { it.optInt("bitrate", 0) },
+            preferLowBitrate = preferLowBitrate()
         ) ?: throw ProviderContentException("Invidious returned no directly playable original audio stream.")
 
         val thumbnails = json.optJSONArray("videoThumbnails") ?: JSONArray()
