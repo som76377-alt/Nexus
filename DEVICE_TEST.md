@@ -111,6 +111,7 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 
 - Verify the sender records `chat.message_server_ack`, then `realtime.client_chat_broadcast` with `sent=true`.
 - Verify the peer receives `chat_invalidated` over the existing private socket and fetches the authoritative row from Postgres; force-drop the event and confirm Postgres Changes / REST catch-up still recovers it.
+- Verify chat history/catch-up requests fail within their dedicated 12-second deadline on a stalled connection and later recover without blocking new invalidations indefinitely.
 - Confirm the new Realtime INSERT policy only permits `extension='broadcast'`, `event='chat_invalidated'`, and a currently active room member on the matching `nexus-room-<room_id>` topic.
 - Repeat sender/peer delivery and seen-receipt checks on Wi-Fi, mobile data, network handoff, and a deliberately constrained link. Compare tap-to-ack and peer-display timestamps.
 - With Android Data Saver enabled or a low advertised downstream bandwidth, verify NewPipe, Piped, and Invidious choose the highest available original-audio stream at or below 128 kbps; when none exists, verify they choose the lowest available original stream. Confirm normal-network selection remains highest quality.
