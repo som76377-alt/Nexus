@@ -164,11 +164,15 @@ internal class RoomRealtimeClient(
                                 if (payload?.optString("status") == "ok") {
                                     joined.complete(true)
                                 } else {
-                                    val detail = payload?.optJSONObject("response")
-                                        ?.optString("reason").orEmpty()
+                                    val response = payload?.optJSONObject("response")
+                                    val detail = response?.optString("reason")
+                                        ?.takeIf { it.isNotBlank() && it != "null" }
+                                        ?: response?.optString("error")
+                                        ?.takeIf { it.isNotBlank() && it != "null" }
+                                        ?: "unspecified"
                                     onDiagnostic(
                                         "realtime.join_rejected",
-                                        "reason=${detail.ifBlank { "unspecified" }.take(160)}"
+                                        "reason=${detail.take(160)}"
                                     )
                                     joined.complete(false)
                                     ended.complete(IOException(detail.ifBlank {
@@ -266,6 +270,12 @@ internal class RoomRealtimeClient(
                             }
                         }
                         "phx_error", "phx_close" -> {
+                            val detail = message.optJSONObject("payload")?.toString()
+                                ?.take(160).orEmpty()
+                            onDiagnostic(
+                                "realtime.channel_error",
+                                "event=${message.optString("event")} detail=$detail"
+                            )
                             joined.complete(false)
                             ended.complete(IOException("Realtime channel closed."))
                         }
@@ -274,7 +284,13 @@ internal class RoomRealtimeClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                onDiagnostic("realtime.socket_closed", "reason=failure error=${t.javaClass.simpleName}")
+                val responseCode = response?.code ?: -1
+                val responseMessage = response?.message.orEmpty().take(80)
+                val errorMessage = t.message.orEmpty().take(120)
+                onDiagnostic(
+                    "realtime.socket_failure",
+                    "http_code=$responseCode response=$responseMessage error=${t.javaClass.simpleName}:$errorMessage"
+                )
                 joined.complete(false)
                 ended.complete(t)
             }
