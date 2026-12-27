@@ -81,9 +81,9 @@ internal class StreamProbe(
         fun defaultClient(): OkHttpClient =
             OkHttpClient.Builder()
                 .dns(StreamAddressFamily.dns)
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(5, TimeUnit.SECONDS)
-                .callTimeout(7, TimeUnit.SECONDS)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .callTimeout(15, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(false)
                 .build()
