@@ -2,7 +2,7 @@ package com.nexus.music.rooms.chat
 
 /** Timing policy for the visible-room incremental chat fallback. */
 internal object ChatFallbackPollPolicy {
-    const val HEALTHY_INTERVAL_MS = 30_000L
+    const val HEALTHY_INTERVAL_MS = 5_000L
     const val UNHEALTHY_FAST_INTERVAL_MS = 4_000L
     const val UNHEALTHY_SLOW_INTERVAL_MS = 10_000L
     const val FAST_RECOVERY_WINDOW_MS = 2L * 60L * 1_000L

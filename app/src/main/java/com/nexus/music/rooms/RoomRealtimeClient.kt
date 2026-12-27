@@ -121,12 +121,21 @@ internal class RoomRealtimeClient(
                     .put("schema", "public")
                     .put("table", "room_message_receipts")
                     .put("filter", "room_id=eq.$roomId")
+                val playbackFilter = JSONObject()
+                    .put("event", "*")
+                    .put("schema", "public")
+                    .put("table", "room_playback")
+                    .put("filter", "room_id=eq.$roomId")
                 val config = JSONObject()
                     .put("broadcast", JSONObject().put("ack", false).put("self", false))
                     .put("presence", JSONObject().put("enabled", false))
-                    // Chat and receipt Postgres Changes remain as invalidation-only fallbacks.
-                    // Valid private broadcast payloads are consumed directly by the UI.
-                    .put("postgres_changes", JSONArray().put(chatFilter).put(receiptFilter))
+                    // Postgres Changes are the durable database-change fallback. This
+                    // remains independent of realtime.messages Broadcast partitions.
+                    // Broadcast payloads are still consumed directly when available.
+                    .put(
+                        "postgres_changes",
+                        JSONArray().put(chatFilter).put(receiptFilter).put(playbackFilter)
+                    )
                     .put("private", true)
                 val payload = JSONObject()
                     .put("config", config)
@@ -156,6 +165,10 @@ internal class RoomRealtimeClient(
                                 } else {
                                     val detail = payload?.optJSONObject("response")
                                         ?.optString("reason").orEmpty()
+                                    onDiagnostic(
+                                        "realtime.join_rejected",
+                                        "reason=${detail.ifBlank { "unspecified" }.take(160)}"
+                                    )
                                     joined.complete(false)
                                     ended.complete(IOException(detail.ifBlank {
                                         "Realtime subscription was rejected."
@@ -173,11 +186,22 @@ internal class RoomRealtimeClient(
                             }
                         }
                         "postgres_changes" -> {
-                            val data = message.optJSONObject("payload")
-                                ?.optJSONObject("data")
-                            when (data?.optString("table")) {
-                                "room_messages" -> onChatSignal("postgres_changes_signal", null, SystemClock.elapsedRealtime())
+                            val payload = message.optJSONObject("payload")
+                            val data = payload?.optJSONObject("data") ?: payload
+                            val table = data?.optString("table").orEmpty()
+                            val eventType = data?.optString("type").orEmpty()
+                            onDiagnostic(
+                                "realtime.postgres_change_received",
+                                "table=$table event=$eventType"
+                            )
+                            when (table) {
+                                "room_messages" -> onChatSignal(
+                                    "postgres_changes_signal",
+                                    null,
+                                    SystemClock.elapsedRealtime()
+                                )
                                 "room_message_receipts" -> onReceiptSignal(null)
+                                "room_playback" -> onPlaybackSignal(null)
                             }
                         }
                         "broadcast" -> {
@@ -235,6 +259,7 @@ internal class RoomRealtimeClient(
                             if (payload?.optString("status") == "error") {
                                 val detail = payload.optString("message")
                                     .ifBlank { "Realtime could not deliver a database change." }
+                                onDiagnostic("realtime.system_error", "detail=${detail.take(160)}")
                                 joined.complete(false)
                                 ended.complete(IOException(detail))
                             }

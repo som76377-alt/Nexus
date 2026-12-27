@@ -12,9 +12,9 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatFallbackPollPolicyTest {
     @Test
-    fun joinedSocketWithRecentHeartbeatUsesThirtySeconds() {
+    fun joinedSocketWithRecentHeartbeatUsesFiveSeconds() {
         assertTrue(ChatFallbackPollPolicy.isHealthy(true, 70_000L, 100_000L))
-        assertEquals(30_000L, ChatFallbackPollPolicy.intervalMs(true, 1_000L, 100_000L))
+        assertEquals(5_000L, ChatFallbackPollPolicy.intervalMs(true, 1_000L, 100_000L))
     }
 
     @Test
@@ -26,10 +26,10 @@ class ChatFallbackPollPolicyTest {
     }
 
     @Test
-    fun healthRecoveryImmediatelyReturnsToThirtySeconds() {
+    fun healthRecoveryImmediatelyReturnsToFiveSeconds() {
         assertEquals(10_000L, ChatFallbackPollPolicy.intervalMs(false, 1_000L, 130_000L))
         assertTrue(ChatFallbackPollPolicy.isHealthy(true, 150_000L, 151_000L))
-        assertEquals(30_000L, ChatFallbackPollPolicy.intervalMs(true, null, 151_000L))
+        assertEquals(5_000L, ChatFallbackPollPolicy.intervalMs(true, null, 151_000L))
     }
 
     @Test
