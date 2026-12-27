@@ -187,13 +187,16 @@ internal class RoomRealtimeClient(
                                 if (chatSentAt != null) {
                                     val reply = message.optJSONObject("payload")
                                     val status = reply?.optString("status").orEmpty()
-                                    val detail = reply?.optJSONObject("response")?.toString()
+                                    val response = reply?.optJSONObject("response")
+                                    val errorCode = response?.optString("error")
+                                        ?.takeIf { it.isNotBlank() && it != "null" }
+                                    val detail = errorCode ?: response?.toString()
                                         ?.take(120).orEmpty()
                                     val latencyMs = (android.os.SystemClock.elapsedRealtime() - chatSentAt)
                                         .coerceAtLeast(0L)
                                     onDiagnostic(
                                         "realtime.client_chat_broadcast_ack",
-                                        "status=${status.ifBlank { "unknown" }} latency_ms=$latencyMs detail=$detail"
+                                        "status=${status.ifBlank { "unknown" }} error=${errorCode ?: "none"} latency_ms=$latencyMs detail=$detail"
                                     )
                                 } else {
                                     heartbeatReplies.acknowledge(
