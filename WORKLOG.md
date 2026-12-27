@@ -283,7 +283,7 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Provider hedge delay is now network-aware: 350 ms normally and 1.2 s under constrained-network hints.
 - DNS retains the preferred address family first but includes other resolved addresses as fallback, and re-pins if the previously selected family disappears after a network transition.
 - Playback network failures can remain in a waiting state while offline and automatically retry after Android reports validated connectivity. Recovery uses the existing local-only replacement path, preserves position/play intent, and does not emit a room command.
-- Stream URL validation has a longer bounded deadline for slow links (8 s connect / 12 s read / 15 s total).
+- Stream URL validation has a longer bounded deadline for slow links (8 s connect / 12 s read / 15 s total). Chat history/catch-up reads use a dedicated 12 s deadline so a stalled poll cannot monopolize the serialized refresh lane for the general 25 s API timeout.
 - Chat fallback catch-up is limited to three pages per pass and repeated REST failures back off up to 30 seconds; event-driven wakes remain immediate.
 - Added unit coverage for constrained bitrate selection, network-policy thresholds, DNS fallback, offline recovery classification, chat invalidation payloads, and poll backoff.
 - Two-phone Wi-Fi/mobile/airplane-mode latency and real constrained-bandwidth audio playback remain **UNVERIFIED** pending physical-device testing. CI must pass on the exact PR head before an APK is supplied.
