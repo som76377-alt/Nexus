@@ -234,6 +234,11 @@ class PlaybackService : MediaSessionService() {
                     canRetry = false
                 )
                 Log.i("NexusPlaybackRecovery", "recovery_interrupted_offline source=$sourceUrl")
+                // Close the race where connectivity returns just before the waiting state is set.
+                if (hasValidatedNetwork() && waitingForNetworkSource == sourceUrl) {
+                    waitingForNetworkSource = null
+                    activeRecoveryRetry?.invoke()
+                }
             } else {
                 mutableRecoveryStatus.value = PlaybackRecoveryStatus(
                     message = "Couldn't recover audio.",
@@ -342,6 +347,12 @@ class PlaybackService : MediaSessionService() {
                         canRetry = false
                     )
                     Log.i("NexusPlaybackRecovery", "waiting_for_network source=$sourceUrl")
+                    // Recheck after registering the wait so a near-simultaneous network return
+                    // cannot leave the failed item parked until another network transition.
+                    if (hasValidatedNetwork() && waitingForNetworkSource == sourceUrl) {
+                        waitingForNetworkSource = null
+                        activeRecoveryRetry?.invoke()
+                    }
                     return
                 }
                 val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: return
