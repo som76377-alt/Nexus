@@ -96,3 +96,12 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 
 ## PR #172 backup exclusion
 - Inspect the merged manifest on Android 12+ and confirm cloud backup and device-transfer extraction exclude `nexus_room_chat_outbox.xml` and `nexus_room_message_cache.xml`.
+
+## PR — Postgres Changes recovery and chat request bounds
+- Join a room on two authenticated devices and confirm both logs contain `realtime.join_ok`; if not, inspect `realtime.join_rejected` and the reason before treating the socket as healthy.
+- Send a message and confirm the receiving device logs `realtime.postgres_change_received table=room_messages`, then `chat.message_received` with `via=postgres_changes_signal`.
+- Confirm receipts update through `room_message_receipts` Postgres Changes even when database Broadcast delivery is unavailable.
+- Confirm playback updates reconcile through the `room_playback` Postgres Changes subscription when Broadcast is unavailable.
+- Verify the healthy visible-chat fallback catches up within 5 seconds when no Postgres Changes event arrives; confirm it stops when Rooms is hidden or Activity is stopped.
+- Switch Wi-Fi/mobile data and airplane mode; confirm the outbox wakes on network recovery, retries the same message UUID, and produces no duplicates.
+- Compare tap-to-server-ack and peer-receive timestamps. Physical-device behavior remains UNVERIFIED until tested on two phones.
