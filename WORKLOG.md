@@ -1,3 +1,11 @@
+## 2026-12-27 — Chat Broadcast acknowledgement instrumentation (PR #177 follow-up)
+
+- Enabled server acknowledgements for the private client Broadcast channel. Chat invalidation frames now use tracked UUID refs; matching `phx_reply` status/latency is logged, with a 5 s missing-ACK diagnostic. The send call still reports local socket queue acceptance and does not block the sender UI waiting for the ACK.
+- Extended `RoomRealtimeClientWiringTest` to guard ACK configuration, ref tracking, ACK handling, and timeout diagnostics.
+- Corrected the live HTML diagnostic: Broadcast ACKs are enabled, direct-delivery timing is separated from database insert timing, and the page explicitly identifies itself as two clients in one browser—not a two-phone test.
+- Live Supabase inspection: the INSERT policy authorizes authenticated active room members by private topic and event; it does not inspect payload room_id. The current daily `realtime.messages` partitions are present through 2026-12-30 (the earlier missing-partition condition recovered when Realtime initialized). The three database Broadcast triggers remain installed; the PR #177 migration is not applied.
+- The five diagnostic inserts had PostgREST origin processing around 282–317 ms; the 2.5 s client-side outlier was not matched by a comparable database processing spike. Two-device latency, Android client Broadcast delivery, and read-tick behavior remain **UNVERIFIED** until tested on the phones.
+
 ## PR 1 — restore Realtime watchdog and delivery-path diagnostics
 
 | Task | Status | Branch / base | CI | Evidence boundary |
