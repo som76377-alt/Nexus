@@ -92,6 +92,13 @@ class RoomsApi(
         .writeTimeout(10, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS)
         .build()
+    // Keep a stalled incremental catch-up from holding the serialized refresh lane too long.
+    // Failed reads are retried by event-driven catch-up and the adaptive visible-room poller.
+    private val chatFetchClient = client.newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val apiKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
@@ -226,7 +233,8 @@ class RoomsApi(
                     "GET",
                     "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
                         "&room_id=eq.${encodeFilter(roomId)}&order=created_at.desc,id.desc&limit=${limit.coerceIn(1, 100)}",
-                    null
+                    null,
+                    requestClient = chatFetchClient
                 )
             ).asReversed()
         }
@@ -246,7 +254,8 @@ class RoomsApi(
                 "&room_id=eq.${encodeFilter(roomId)}" +
                 "&created_at=gte.$overlapStart" +
                 "&order=created_at.asc,id.asc&limit=$safeLimit&offset=$safeOffset",
-            null
+            null,
+            requestClient = chatFetchClient
         )
         parseRoomMessages(rows)
     }
