@@ -336,6 +336,11 @@ internal class ServiceRoomController(
         repository.broadcastTyping(roomId, isTyping)
     }
 
+    override fun broadcastChatInvalidation(messageId: String): Boolean {
+        val roomId = activeRoomId ?: return false
+        return repository.broadcastChatInvalidation(roomId, messageId)
+    }
+
     override fun onAppForeground() {
         val roomId = activeRoomId ?: return
         val generation = sessionGeneration

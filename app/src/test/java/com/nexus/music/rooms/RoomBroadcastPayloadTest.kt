@@ -48,6 +48,17 @@ class RoomBroadcastPayloadTest {
     }
 
     @Test
+    fun clientWebSocketChatInvalidationTriggersAuthoritativeFetch() {
+        val parsed = RoomBroadcastPayloadParser.parseChat(
+            JSONObject()
+                .put("room_id", "room-a")
+                .put("message_id", "message-2"),
+            "room-a"
+        )
+        assertTrue(parsed is RoomChatBroadcastParseResult.InvalidateOnly)
+    }
+
+    @Test
     fun missingBodyFallsBackToInvalidationOnly() {
         val parsed = RoomBroadcastPayloadParser.parseChat(chatPayload(body = null), "room-a")
         assertTrue(parsed is RoomChatBroadcastParseResult.InvalidateOnly)

@@ -28,6 +28,7 @@ import java.io.IOException
 import android.os.SystemClock
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.UUID
 
 /**
  * Authenticated Supabase Realtime private Broadcast subscription for one room.
@@ -390,6 +391,37 @@ internal class RoomRealtimeClient(
         if (connectionState.getAndSet(connected) != connected) {
             onConnectionChanged(connected)
         }
+    }
+
+    /**
+     * Sends a tiny invalidation over the already-joined private WebSocket. This uses
+     * Supabase's client Broadcast transport and does not insert into realtime.messages.
+     * The message row remains authoritative in Postgres; receivers fetch it by cursor.
+     */
+    fun broadcastChatInvalidation(messageId: String): Boolean {
+        if (messageId.isBlank() || !connectionState.get()) return false
+        val socket = activeSocket ?: return false
+        val payload = JSONObject()
+            .put("type", "broadcast")
+            .put("event", "chat_invalidated")
+            .put(
+                "payload",
+                JSONObject()
+                    .put("room_id", roomId)
+                    .put("message_id", messageId)
+            )
+        val frame = JSONObject()
+            .put("topic", "realtime:nexus-room-$roomId")
+            .put("event", "broadcast")
+            .put("payload", payload)
+            .put("ref", "chat-${UUID.randomUUID()}")
+            .put("join_ref", "1")
+        val sent = socket.send(frame.toString())
+        onDiagnostic(
+            "realtime.client_chat_broadcast",
+            "message_id=$messageId sent=$sent"
+        )
+        return sent
     }
 
     fun forceReconnect(): Boolean {

@@ -105,3 +105,19 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Verify the healthy visible-chat fallback catches up within 5 seconds when no Postgres Changes event arrives; confirm it stops when Rooms is hidden or Activity is stopped.
 - Switch Wi-Fi/mobile data and airplane mode; confirm the outbox wakes on network recovery, retries the same message UUID, and produces no duplicates.
 - Compare tap-to-server-ack and peer-receive timestamps. Physical-device behavior remains UNVERIFIED until tested on two phones.
+
+
+## Network resilience follow-up (stacked on PR #175)
+
+- Verify the sender records `chat.message_server_ack`, then `realtime.client_chat_broadcast` with `sent=true`.
+- Verify the peer receives `chat_invalidated` over the existing private socket and fetches the authoritative row from Postgres; force-drop the event and confirm Postgres Changes / REST catch-up still recovers it.
+- Verify chat history/catch-up requests fail within their dedicated 12-second deadline on a stalled connection and later recover without blocking new invalidations indefinitely.
+- Confirm the new Realtime INSERT policy only permits `extension='broadcast'`, `event='chat_invalidated'`, and a currently active room member on the matching `nexus-room-<room_id>` topic.
+- Repeat sender/peer delivery and seen-receipt checks on Wi-Fi, mobile data, network handoff, and a deliberately constrained link. Compare tap-to-ack and peer-display timestamps.
+- With Android Data Saver enabled or a low advertised downstream bandwidth, verify NewPipe, Piped, and Invidious choose the highest available original-audio stream at or below 128 kbps; when none exists, verify they choose the lowest available original stream. Confirm normal-network selection remains highest quality.
+- Verify a fresh cached high-bitrate URL is bypassed for provider re-resolution in constrained mode, while complete local audio cache still works offline and normal-network cached URL behavior remains unchanged.
+- Force an audio network failure while offline, restore a validated network, and verify Nexus retries resolution and resumes from the saved position without publishing a new room playback command.
+- Test Wi-Fi/mobile transitions against IPv4-only, IPv6-only, and dual-stack stream hosts. DNS should prefer the previously selected family but retain the other addresses as connection fallbacks.
+- Confirm constrained-network provider resolution uses the longer 8 s hedge delay and normal-network resolution retains 350 ms.
+- Verify repeated fallback REST failures back off (5/10/20/30 s), while a new realtime invalidation or health transition still wakes catch-up immediately.
+- Physical-device latency, audio recovery, and constrained-network results remain **UNVERIFIED** until run on two real phones. CI is not a substitute for this section.
