@@ -64,6 +64,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -150,6 +152,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     // Distinguishes a new join session even when the same room ID is re-entered.
     private var roomSessionGeneration = 0L
     private var messageRefreshGeneration = 0L
+    // Polling and Realtime invalidations share one incremental cursor. Serialize reads so
+    // a slow fallback request cannot race a newer event-driven catch-up and waste bandwidth.
+    private val messageRefreshMutex = Mutex()
     private var userId: String? = null
     private var inviteCode: String? = null
     // This Activity observes service-owned synchronization; it only polls chat as a UI fallback.
@@ -1082,6 +1087,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     }
 
     private suspend fun refreshMessages(via: String = "manual") {
+        messageRefreshMutex.withLock { refreshMessagesLocked(via) }
+    }
+
+    private suspend fun refreshMessagesLocked(via: String) {
         val id = roomId ?: return
         val sessionGeneration = roomSessionGeneration
         val requestGeneration = ++messageRefreshGeneration
