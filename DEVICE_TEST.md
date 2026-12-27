@@ -118,6 +118,6 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Verify a fresh cached high-bitrate URL is bypassed for provider re-resolution in constrained mode, while complete local audio cache still works offline and normal-network cached URL behavior remains unchanged.
 - Force an audio network failure while offline, restore a validated network, and verify Nexus retries resolution and resumes from the saved position without publishing a new room playback command.
 - Test Wi-Fi/mobile transitions against IPv4-only, IPv6-only, and dual-stack stream hosts. DNS should prefer the previously selected family but retain the other addresses as connection fallbacks.
-- Confirm constrained-network provider resolution uses the longer 1.2 s hedge delay and normal-network resolution retains 350 ms.
+- Confirm constrained-network provider resolution uses the longer 8 s hedge delay and normal-network resolution retains 350 ms.
 - Verify repeated fallback REST failures back off (5/10/20/30 s), while a new realtime invalidation or health transition still wakes catch-up immediately.
 - Physical-device latency, audio recovery, and constrained-network results remain **UNVERIFIED** until run on two real phones. CI is not a substitute for this section.
