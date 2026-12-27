@@ -1765,6 +1765,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                         "chat.message_server_ack",
                         "id=${pending.id} created_at=${confirmed.createdAt} tap_to_ack_ms=${tapToAckMs ?: "unknown"}"
                     )
+                    val notified = roomController?.broadcastChatInvalidation(pending.id) == true
+                    roomController?.recordDiagnostic(
+                        "chat.client_broadcast_attempt",
+                        "id=${pending.id} sent=$notified"
+                    )
                     val updated = ChatMessageReducer.markSent(
                         current = chatMessages,
                         confirmed = confirmed,
