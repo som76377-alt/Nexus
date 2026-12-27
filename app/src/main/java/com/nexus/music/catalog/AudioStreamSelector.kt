@@ -12,7 +12,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
  * stream is never chosen as a substitute for original audio.
  */
 object AudioStreamSelector {
-    fun bestPlayable(streams: List<AudioStream>): AudioStream? {
+    fun bestPlayable(streams: List<AudioStream>, preferLowBitrate: Boolean = false): AudioStream? {
         val playable = streams.filter {
             it.isUrl() && CatalogUrlValidator.isValidHttpsUrl(it.content)
         }
