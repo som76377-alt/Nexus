@@ -8,7 +8,7 @@ internal object AudioNetworkPolicy {
     const val LOW_BANDWIDTH_LIMIT_KBPS = 768
     const val LOW_BITRATE_TARGET_BPS = 128_000
     const val NORMAL_PROVIDER_HEDGE_DELAY_MS = 350L
-    const val CONSTRAINED_PROVIDER_HEDGE_DELAY_MS = 1_200L
+    const val CONSTRAINED_PROVIDER_HEDGE_DELAY_MS = 8_000L
 
     fun isConstrained(dataSaverEnabled: Boolean, downstreamKbps: Int?): Boolean =
         dataSaverEnabled || (downstreamKbps != null && downstreamKbps in 1..LOW_BANDWIDTH_LIMIT_KBPS)
