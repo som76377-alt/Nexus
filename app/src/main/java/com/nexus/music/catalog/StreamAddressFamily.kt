@@ -41,15 +41,22 @@ internal object StreamAddressFamily {
             pinnedFamilies.putIfAbsent(key, it)
         } ?: return addresses
         val matching = addresses.filter(selectedFamily::accepts)
-        NexusPerformance.logEvent("dns_family_selected",
-            "host=" + key + " family=" + selectedFamily +
-                " addresses=" + matching.size + " total=" + addresses.size)
+        val fallback = addresses.filterNot(selectedFamily::accepts)
+        NexusPerformance.logEvent(
+            "dns_family_selected",
+            "host=" + key + " preferred=" + selectedFamily +
+                " preferred_addresses=" + matching.size + " fallback_addresses=" + fallback.size
+        )
         if (matching.isEmpty()) {
-            throw UnknownHostException(
-                "Host $hostname has no $selectedFamily address; refusing to switch address family."
-            )
+            // DNS answers can change when Android switches between Wi-Fi and mobile data.
+            // Re-pin to the currently available family instead of making the stream unresolvable.
+            familyOf(addresses.first())?.let { pinnedFamilies[key] = it }
+            NexusPerformance.logEvent("dns_family_fallback", "host=" + key + " reason=preferred_family_missing")
+            return addresses
         }
-        return matching
+        // Keep the probe-selected family first, but retain alternate addresses so OkHttp
+        // can fall back when that family resolves but is unreachable on the new network.
+        return matching + fallback
     }
 
     internal fun clear(hostname: String) {

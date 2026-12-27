@@ -12,24 +12,34 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatFallbackPollPolicyTest {
     @Test
-    fun joinedSocketWithRecentHeartbeatUsesThirtySeconds() {
+    fun joinedSocketWithRecentHeartbeatUsesTwoSeconds() {
         assertTrue(ChatFallbackPollPolicy.isHealthy(true, 70_000L, 100_000L))
-        assertEquals(30_000L, ChatFallbackPollPolicy.intervalMs(true, 1_000L, 100_000L))
+        assertEquals(2_000L, ChatFallbackPollPolicy.intervalMs(true, 1_000L, 100_000L))
     }
 
     @Test
-    fun unjoinedOrStaleHeartbeatUsesFourSecondsThenTen() {
+    fun unjoinedOrStaleHeartbeatUsesOneSecondThenTwo() {
         assertFalse(ChatFallbackPollPolicy.isHealthy(false, 90_000L, 100_000L))
         assertFalse(ChatFallbackPollPolicy.isHealthy(true, 69_999L, 100_000L))
-        assertEquals(4_000L, ChatFallbackPollPolicy.intervalMs(false, 10_000L, 129_999L))
-        assertEquals(10_000L, ChatFallbackPollPolicy.intervalMs(false, 10_000L, 130_000L))
+        assertEquals(1_000L, ChatFallbackPollPolicy.intervalMs(false, 10_000L, 129_999L))
+        assertEquals(2_000L, ChatFallbackPollPolicy.intervalMs(false, 10_000L, 130_000L))
     }
 
     @Test
-    fun healthRecoveryImmediatelyReturnsToThirtySeconds() {
-        assertEquals(10_000L, ChatFallbackPollPolicy.intervalMs(false, 1_000L, 130_000L))
+    fun healthRecoveryImmediatelyReturnsToTwoSeconds() {
+        assertEquals(2_000L, ChatFallbackPollPolicy.intervalMs(false, 1_000L, 130_000L))
         assertTrue(ChatFallbackPollPolicy.isHealthy(true, 150_000L, 151_000L))
-        assertEquals(30_000L, ChatFallbackPollPolicy.intervalMs(true, null, 151_000L))
+        assertEquals(2_000L, ChatFallbackPollPolicy.intervalMs(true, null, 151_000L))
+    }
+
+    @Test
+    fun repeatedFallbackFailuresUseBoundedExponentialBackoff() {
+        assertEquals(0L, ChatFallbackPollPolicy.failureBackoffMs(0))
+        assertEquals(2_000L, ChatFallbackPollPolicy.failureBackoffMs(1))
+        assertEquals(4_000L, ChatFallbackPollPolicy.failureBackoffMs(2))
+        assertEquals(8_000L, ChatFallbackPollPolicy.failureBackoffMs(3))
+        assertEquals(15_000L, ChatFallbackPollPolicy.failureBackoffMs(4))
+        assertEquals(15_000L, ChatFallbackPollPolicy.failureBackoffMs(99))
     }
 
     @Test

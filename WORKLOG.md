@@ -1,3 +1,19 @@
+## 2026-12-27 — Fix Realtime client Broadcast authorization
+
+- Root cause confirmed from Supabase Realtime's own `realtime.authorize` implementation: its INSERT authorization probe creates rows with `topic` and `extension` but leaves `event` NULL. The prior Nexus INSERT policy additionally required `event = 'chat_invalidated'`, so it denied all client-originated private Broadcast sends even though room membership/topic were valid.
+- Applied live migration `20261227092629_nexus_fix_realtime_broadcast_client_authorization_probe`. The replacement policy retains `TO authenticated`, `extension = 'broadcast'`, active `room_members` membership, exact `nexus-room-<room_id>` topic match, and one-hour active-room check; it no longer filters on `event`.
+- Verified the live `pg_policies` definition contains the expected membership/topic/activity checks and no event predicate.
+- Added the matching migration file to this PR. Removed the proposed migration that dropped the message, receipt, and playback Broadcast triggers: those are useful fallback paths for message delivery, seen ticks, and playback; Postgres Changes and visible polling remain additional recovery paths.
+- Android diagnostics now distinguish local WebSocket queue acceptance from server delivery and explicitly log the Realtime ACK `response.error` code. Physical-device verification remains **UNVERIFIED** until both phones rejoin after the policy update and are tested.
+
+## 2026-12-27 — Chat Broadcast acknowledgement instrumentation (PR #177 follow-up)
+
+- Enabled server acknowledgements for the private client Broadcast channel. Chat invalidation frames now use tracked UUID refs; matching `phx_reply` status/latency is logged, with a 5 s missing-ACK diagnostic. The send call still reports local socket queue acceptance and does not block the sender UI waiting for the ACK.
+- Extended `RoomRealtimeClientWiringTest` to guard ACK configuration, ref tracking, ACK handling, and timeout diagnostics.
+- Corrected the live HTML diagnostic: Broadcast ACKs are enabled, direct-delivery timing is separated from database insert timing, and the page explicitly identifies itself as two clients in one browser—not a two-phone test.
+- Live Supabase inspection: the INSERT policy authorizes authenticated active room members by private topic and event; it does not inspect payload room_id. The current daily `realtime.messages` partitions are present through 2026-12-30 (the earlier missing-partition condition recovered when Realtime initialized). The three database Broadcast triggers remain installed; the PR #177 migration is not applied.
+- The five diagnostic inserts had PostgREST origin processing around 282–317 ms; the 2.5 s client-side outlier was not matched by a comparable database processing spike. Two-device latency, Android client Broadcast delivery, and read-tick behavior remain **UNVERIFIED** until tested on the phones.
+
 ## PR 1 — restore Realtime watchdog and delivery-path diagnostics
 
 | Task | Status | Branch / base | CI | Evidence boundary |
@@ -271,3 +287,28 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - E4 adds debug synchronization-log timing for chat-send HTTP calls (`dns_ms`, `connect_ms`, `tls_ms`, `ttfb_ms`, `connection_reused`), tap-to-ack, and receiver signal-to-display.
 - Regression tests cover payload/fetch deduplication, wrong-room filtering, missing-body fallback, monotonic receipts, and per-send timing instrumentation.
 - Exact-head validation for `2c79b86d7110a72bf029fc19c365519d0fe6d8c6`: Android lint, unit tests, debug APK assembly/upload PASS ([Android CI run 51570363659](https://github.com/som76377-alt/Nexus/actions/runs/51570363659)); Web Room Test PASS ([run 51570363723](https://github.com/som76377-alt/Nexus/actions/runs/51570363723)). Debug artifact: `nexus-debug-apk` (artifact 17762301234). Two-device delivery latency and receipt latency remain UNVERIFIED; SQL application remains NOT DONE.
+
+| PR — Postgres Changes recovery and chat latency | IMPLEMENTED; exact-head CI pending | `fix/rooms-postgres-change-delivery` (stacked on PR #174; merge #174 first) | Pending | Use Postgres Changes for chat, receipt and playback invalidations independent of the broken `realtime.messages` Broadcast partition path; record join rejection and Postgres Changes diagnostics; reduce healthy visible-chat fallback from 30s to 5s; serialize incremental catch-up requests; give chat sends a 15s dedicated HTTP deadline and skip the redundant verification GET after transport failure. Two-phone behavior remains UNVERIFIED. |
+
+
+## 2026-12-27 — Network resilience follow-up (stacked on #175)
+
+- Added best-effort client Broadcast invalidation after a chat row receives its durable REST acknowledgement. The message remains stored in Postgres; the peer fetches by cursor, and Postgres Changes plus REST catch-up remain independent fallbacks.
+- Added a narrow live Supabase INSERT policy for private chat invalidations only: authenticated active room members, matching room topic, `extension='broadcast'`, and `event='chat_invalidated'`. Applied as migration `20261227042727_nexus_room_client_chat_broadcast_policy` and verified in `pg_policies`. No managed Realtime table or partition was modified.
+- Added Android Data Saver / advertised-downlink network hints. Constrained networks prefer the highest original audio stream at or below 128 kbps (or the lowest original stream when none meet the target); normal networks retain the existing highest-quality selection. In constrained mode, bypass a fresh cached high-bitrate URL and avoid overwriting the normal-network URL metadata; complete local audio cache still wins offline.
+- Provider hedge delay is now network-aware: 350 ms normally and 8 s under constrained-network hints.
+- DNS retains the preferred address family first but includes other resolved addresses as fallback, and re-pins if the previously selected family disappears after a network transition.
+- Playback network failures can remain in a waiting state while offline and automatically retry after Android reports validated connectivity. Recovery uses the existing local-only replacement path, preserves position/play intent, and does not emit a room command.
+- Stream URL validation has a longer bounded deadline for slow links (8 s connect / 12 s read / 15 s total). Chat history/catch-up reads use a dedicated 12 s deadline so a stalled poll cannot monopolize the serialized refresh lane for the general 25 s API timeout.
+- Chat fallback catch-up is limited to three pages per pass and repeated REST failures back off up to 30 seconds; event-driven wakes remain immediate.
+- Added unit coverage for constrained bitrate selection, network-policy thresholds, DNS fallback, offline recovery classification, chat invalidation payloads, and poll backoff.
+- Two-phone Wi-Fi/mobile/airplane-mode latency and real constrained-bandwidth audio playback remain **UNVERIFIED** pending physical-device testing. CI must pass on the exact PR head before an APK is supplied.
+
+
+## 2026-12-27 — Final chat delivery repair (stacked on PR #176)
+- Reduced visible-room fallback catch-up from 5s/4s/10s to 2s/1s/2s, with bounded REST-failure backoff reduced to 2s/4s/8s/15s. This directly addresses the measured 5–10 second delay when Realtime delivery is unavailable.
+- Reduced the dedicated chat-history/catch-up HTTP deadline from 12s to 8s so a stalled read cannot monopolize the serialized refresh lane as long.
+- Expanded Realtime join/socket/channel failure diagnostics with HTTP response code and bounded error detail, without logging credentials.
+- Added migration `20261227061000_nexus_rooms_use_postgres_changes_without_database_broadcast.sql` to remove partition-dependent database Broadcast triggers for messages, receipts and playback, and to make the legacy send RPC persist-only. Postgres Changes remains the durable invalidation path; client Broadcast remains best-effort for chat.
+- The migration has **NOT BEEN APPLIED** to the live Supabase project. Live database inspection confirmed the three database Broadcast triggers still exist and the `realtime.messages` daily partitions are stale. Do not claim this is fixed on the live backend until the migration is applied and verified.
+- Exact-head Android CI, Web Room Test, and two-device delivery latency must be checked on this repair PR. Physical-device latency remains **UNVERIFIED**.

@@ -19,7 +19,8 @@ internal interface AudioCacheLookup {
 internal class CachedAudioResolver(
     private val cache: AudioCacheLookup,
     private val resolveFromProviders: suspend (String) -> ResolvedAudio,
-    private val nowEpochMs: () -> Long = System::currentTimeMillis
+    private val nowEpochMs: () -> Long = System::currentTimeMillis,
+    private val preferLowBitrate: () -> Boolean = { false }
 ) {
     suspend fun resolve(
         sourceUrl: String,
@@ -39,13 +40,15 @@ internal class CachedAudioResolver(
         fullyCached?.let { return it }
 
         val now = nowEpochMs()
+        val constrainedNetwork = preferLowBitrate()
         stageStartedAt = if (tracing) NexusPerformance.nowMs() else 0L
         if (tracing) NexusPerformance.event(trace!!, "audio_cache_fresh_url_lookup_begin")
-        val freshUrl = cache.freshUrl(sourceUrl, now)
+        val freshUrl = if (constrainedNetwork) null else cache.freshUrl(sourceUrl, now)
         if (tracing) {
             NexusPerformance.event(trace!!, "audio_cache_fresh_url_lookup_complete",
                 "duration_ms=" + (NexusPerformance.nowMs() - stageStartedAt) +
-                    " result=" + if (freshUrl == null) "miss" else "hit")
+                    " result=" + if (constrainedNetwork) "bypassed_constrained_network"
+                    else if (freshUrl == null) "miss" else "hit")
         }
         freshUrl?.let { return it }
 
@@ -80,10 +83,11 @@ internal class CachedAudioResolver(
 
         stageStartedAt = if (tracing) NexusPerformance.nowMs() else 0L
         if (tracing) NexusPerformance.event(trace!!, "audio_cache_metadata_save_begin")
-        cache.remember(resolved, nowEpochMs())
+        if (!constrainedNetwork) cache.remember(resolved, nowEpochMs())
         if (tracing) {
             NexusPerformance.event(trace!!, "audio_cache_metadata_save_complete",
-                "duration_ms=" + (NexusPerformance.nowMs() - stageStartedAt))
+                "duration_ms=" + (NexusPerformance.nowMs() - stageStartedAt) +
+                    " saved=" + !constrainedNetwork)
         }
         return resolved
     }

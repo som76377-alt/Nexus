@@ -23,6 +23,8 @@ interface RoomController {
     fun onAppForeground() = Unit
     /** Best-effort ephemeral typing event on the active room's private Realtime channel. */
     suspend fun broadcastTyping(isTyping: Boolean) = Unit
+    /** Best-effort ephemeral chat invalidation; Postgres Changes and REST remain fallbacks. */
+    fun broadcastChatInvalidation(messageId: String): Boolean = false
     /** Append a privacy-safe event to the existing synchronization log. */
     fun recordDiagnostic(
         event: String,

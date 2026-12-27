@@ -2,9 +2,11 @@ package com.nexus.music.rooms.chat
 
 /** Timing policy for the visible-room incremental chat fallback. */
 internal object ChatFallbackPollPolicy {
-    const val HEALTHY_INTERVAL_MS = 30_000L
-    const val UNHEALTHY_FAST_INTERVAL_MS = 4_000L
-    const val UNHEALTHY_SLOW_INTERVAL_MS = 10_000L
+    // The REST fallback is a safety net, not the primary delivery path. Keep it
+    // frequent enough that a missed Realtime join cannot create 5-10 second chat lag.
+    const val HEALTHY_INTERVAL_MS = 2_000L
+    const val UNHEALTHY_FAST_INTERVAL_MS = 1_000L
+    const val UNHEALTHY_SLOW_INTERVAL_MS = 2_000L
     const val FAST_RECOVERY_WINDOW_MS = 2L * 60L * 1_000L
     const val HEARTBEAT_FRESHNESS_MS = 30_000L
 
@@ -21,6 +23,15 @@ internal object ChatFallbackPollPolicy {
         } else {
             UNHEALTHY_SLOW_INTERVAL_MS
         }
+    }
+
+    /** Additional backoff after failed REST catch-ups, without delaying event-driven wakes. */
+    fun failureBackoffMs(consecutiveFailures: Int): Long = when (consecutiveFailures.coerceAtLeast(0)) {
+        0 -> 0L
+        1 -> 2_000L
+        2 -> 4_000L
+        3 -> 8_000L
+        else -> 15_000L
     }
 
     fun shouldPoll(pageVisible: Boolean, activityStarted: Boolean): Boolean =

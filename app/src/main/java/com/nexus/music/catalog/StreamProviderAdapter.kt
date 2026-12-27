@@ -31,7 +31,8 @@ interface StreamProviderAdapter {
  * is process-wide; this preserves the current working path while other adapters are added.
  */
 class NewPipeStreamProviderAdapter(
-    private val downloader: OkHttpDownloader = ExtractorRuntime.normalDownloader
+    private val downloader: OkHttpDownloader = ExtractorRuntime.normalDownloader,
+    private val preferLowBitrate: () -> Boolean = { false }
 ) : StreamProviderAdapter, SearchPageProvider {
 
     private data class Continuation(
@@ -107,7 +108,7 @@ class NewPipeStreamProviderAdapter(
                 val info = StreamInfo.getInfo(service, videoUrl)
                 val canonicalSourceUrl = info.url.takeIf(CatalogUrlValidator::isValidHttpsUrl)
                     ?: throw ProviderResponseException("The source returned an invalid video URL.")
-                val selected = AudioStreamSelector.bestPlayable(info.audioStreams)
+                val selected = AudioStreamSelector.bestPlayable(info.audioStreams, preferLowBitrate())
                     ?: throw ProviderContentException("No directly playable audio stream was returned for this item.")
 
                 ResolvedAudio(

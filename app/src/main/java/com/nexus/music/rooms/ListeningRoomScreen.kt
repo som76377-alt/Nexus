@@ -64,6 +64,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -76,7 +78,7 @@ import java.util.Locale
  * This view observes room state and refreshes the room's chat history.
  */
 private const val CHAT_PAGE_SIZE = 50
-private const val MAX_CHAT_CATCH_UP_PAGES = 10
+private const val MAX_CHAT_CATCH_UP_PAGES = 3
 
 class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val pendingMessageOutbox by lazy {
@@ -150,6 +152,9 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     // Distinguishes a new join session even when the same room ID is re-entered.
     private var roomSessionGeneration = 0L
     private var messageRefreshGeneration = 0L
+    // Polling and Realtime invalidations share one incremental cursor. Serialize reads so
+    // a slow fallback request cannot race a newer event-driven catch-up and waste bandwidth.
+    private val messageRefreshMutex = Mutex()
     private var userId: String? = null
     private var inviteCode: String? = null
     // This Activity observes service-owned synchronization; it only polls chat as a UI fallback.
@@ -903,6 +908,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         syncJob = scope.launch {
             var unhealthySinceElapsedMs: Long? = null
+            var consecutivePollFailures = 0
             val initialState = roomController?.state?.value
             val initialHealthy = ChatFallbackPollPolicy.isHealthy(
                 joined = initialState?.realtimeConnected == true,
@@ -945,10 +951,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     } else {
                         "Reconnecting…"
                     })
-                    val interval = ChatFallbackPollPolicy.intervalMs(
-                        healthy = healthy,
-                        unhealthySinceElapsedMs = unhealthySinceElapsedMs,
-                        nowElapsedMs = now
+                    val interval = maxOf(
+                        ChatFallbackPollPolicy.intervalMs(
+                            healthy = healthy,
+                            unhealthySinceElapsedMs = unhealthySinceElapsedMs,
+                            nowElapsedMs = now
+                        ),
+                        ChatFallbackPollPolicy.failureBackoffMs(consecutivePollFailures)
                     )
                     if (wakeGate.awaitChangeOrTimeout(interval)) continue
                     if (roomId != id || roomSessionGeneration != sessionGeneration ||
@@ -956,9 +965,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     ) break
                     try {
                         refreshMessages(via = "fallback_poll")
+                        consecutivePollFailures = 0
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
+                        consecutivePollFailures = (consecutivePollFailures + 1).coerceAtMost(5)
+                        roomController?.recordDiagnostic(
+                            "chat.fallback_poll_failed",
+                            "consecutive_failures=$consecutivePollFailures"
+                        )
                         setRoomStatus("Reconnecting…")
                     }
                 }
@@ -1082,6 +1097,10 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     }
 
     private suspend fun refreshMessages(via: String = "manual") {
+        messageRefreshMutex.withLock { refreshMessagesLocked(via) }
+    }
+
+    private suspend fun refreshMessagesLocked(via: String) {
         val id = roomId ?: return
         val sessionGeneration = roomSessionGeneration
         val requestGeneration = ++messageRefreshGeneration
@@ -1755,6 +1774,11 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     roomController?.recordDiagnostic(
                         "chat.message_server_ack",
                         "id=${pending.id} created_at=${confirmed.createdAt} tap_to_ack_ms=${tapToAckMs ?: "unknown"}"
+                    )
+                    val notified = roomController?.broadcastChatInvalidation(pending.id) == true
+                    roomController?.recordDiagnostic(
+                        "chat.client_broadcast_queued",
+                        "id=${pending.id} socket_accepted=$notified"
                     )
                     val updated = ChatMessageReducer.markSent(
                         current = chatMessages,

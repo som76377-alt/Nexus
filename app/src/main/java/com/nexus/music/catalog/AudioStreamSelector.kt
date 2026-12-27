@@ -12,7 +12,7 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
  * stream is never chosen as a substitute for original audio.
  */
 object AudioStreamSelector {
-    fun bestPlayable(streams: List<AudioStream>): AudioStream? {
+    fun bestPlayable(streams: List<AudioStream>, preferLowBitrate: Boolean = false): AudioStream? {
         val playable = streams.filter {
             it.isUrl() && CatalogUrlValidator.isValidHttpsUrl(it.content)
         }
@@ -21,6 +21,23 @@ object AudioStreamSelector {
             originals
         } else {
             playable.filter { it.audioTrackType == null }
+        }
+        val knownBitrate = eligible.filter { it.averageBitrate > 0 }
+        if (preferLowBitrate && knownBitrate.isNotEmpty()) {
+            val atOrBelowTarget = knownBitrate.filter {
+                it.averageBitrate <= AudioNetworkPolicy.LOW_BITRATE_TARGET_BPS
+            }
+            return if (atOrBelowTarget.isNotEmpty()) {
+                atOrBelowTarget.maxWithOrNull(
+                    compareBy<AudioStream> { it.averageBitrate }
+                        .thenBy { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+                )
+            } else {
+                knownBitrate.minWithOrNull(
+                    compareBy<AudioStream> { it.averageBitrate }
+                        .thenBy { it.deliveryMethod != DeliveryMethod.PROGRESSIVE_HTTP }
+                )
+            }
         }
         return eligible.maxWithOrNull(
             compareBy<AudioStream> { it.averageBitrate }
@@ -38,13 +55,22 @@ internal object AudioTrackPreference {
     fun <T> bestOriginalOrUnclassified(
         candidates: List<T>,
         trackType: (T) -> String?,
-        bitrate: (T) -> Int
+        bitrate: (T) -> Int,
+        preferLowBitrate: Boolean = false
     ): T? {
         val originals = candidates.filter { isOriginal(trackType(it)) }
         val eligible = if (originals.isNotEmpty()) {
             originals
         } else {
             candidates.filter { trackType(it).isNullOrBlank() }
+        }
+        val knownBitrate = eligible.filter { bitrate(it) > 0 }
+        if (preferLowBitrate && knownBitrate.isNotEmpty()) {
+            val atOrBelowTarget = knownBitrate.filter {
+                bitrate(it) <= AudioNetworkPolicy.LOW_BITRATE_TARGET_BPS
+            }
+            return if (atOrBelowTarget.isNotEmpty()) atOrBelowTarget.maxByOrNull(bitrate)
+            else knownBitrate.minByOrNull(bitrate)
         }
         return eligible.maxByOrNull(bitrate)
     }

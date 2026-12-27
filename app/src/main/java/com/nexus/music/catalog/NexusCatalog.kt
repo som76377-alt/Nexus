@@ -47,14 +47,17 @@ object NexusCatalog {
         val configuredPiped = parseEndpoints(BuildConfig.PIPED_API_ENDPOINTS)
         val configuredInvidious = parseEndpoints(BuildConfig.INVIDIOUS_API_ENDPOINTS)
 
+        val preferLowBitrate = { AudioNetworkPolicy.shouldPreferLowBitrate(context) }
         val piped = PipedStreamProviderAdapter(
-            (configuredPiped + discovery.cachedEndpoints(StreamProvider.PIPED)).distinct()
+            (configuredPiped + discovery.cachedEndpoints(StreamProvider.PIPED)).distinct(),
+            preferLowBitrate = preferLowBitrate
         )
         val invidious = InvidiousStreamProviderAdapter(
-            (configuredInvidious + discovery.cachedEndpoints(StreamProvider.INVIDIOUS)).distinct()
+            (configuredInvidious + discovery.cachedEndpoints(StreamProvider.INVIDIOUS)).distinct(),
+            preferLowBitrate = preferLowBitrate
         )
         val adapters = listOf<StreamProviderAdapter>(
-            NewPipeStreamProviderAdapter(),
+            NewPipeStreamProviderAdapter(preferLowBitrate = preferLowBitrate),
             piped,
             invidious
         )
@@ -65,7 +68,8 @@ object NexusCatalog {
         val resolver = ProviderResolverChain(
             adapters = adapters,
             healthStore = SharedPreferencesProviderHealthStore(context),
-            providerOrder = order
+            providerOrder = order,
+            hedgeDelayProvider = { AudioNetworkPolicy.providerHedgeDelayMs(context) }
         )
 
         // Directory refresh never blocks activity startup or a playback-service call.
