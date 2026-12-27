@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.nexus.music.BuildConfig
+import com.nexus.music.catalog.AudioNetworkPolicy
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.StreamAddressFamily
 import com.nexus.music.catalog.StreamProvider
@@ -160,7 +161,11 @@ class PlaybackService : MediaSessionService() {
         player = exoPlayer
         val catalog = NexusCatalog.repository(this)
         val audioCacheLookup = PersistentAudioCacheLookup(this)
-        val cachedAudioResolver = CachedAudioResolver(audioCacheLookup, catalog::resolveAudio)
+        val cachedAudioResolver = CachedAudioResolver(
+            audioCacheLookup,
+            catalog::resolveAudio,
+            preferLowBitrate = { AudioNetworkPolicy.shouldPreferLowBitrate(this) }
+        )
         val localStreamRecovery = LocalStreamRecovery(
             resolveNext = catalog::resolveAudioExcluding,
             isCurrentSource = { sourceUrl -> exoPlayer.currentMediaItem?.mediaId == sourceUrl },
