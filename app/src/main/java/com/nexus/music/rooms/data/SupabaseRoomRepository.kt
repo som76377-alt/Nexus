@@ -29,6 +29,9 @@ internal class SupabaseRoomRepository(
     override fun forceRealtimeReconnect(roomId: String): Boolean =
         activeRealtimeClients[roomId]?.forceReconnect() ?: false
 
+    override fun broadcastChatInvalidation(roomId: String, messageId: String): Boolean =
+        activeRealtimeClients[roomId]?.broadcastChatInvalidation(messageId) ?: false
+
     override suspend fun currentUserId(): String = api.identity().userId
 
     override suspend fun fetchPlaybackSnapshot(roomId: String): RoomPlaybackSnapshot? =
