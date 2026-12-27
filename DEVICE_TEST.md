@@ -121,3 +121,12 @@ Record each device separately as PASS, FAIL or NOT TESTED. Attach screenshots or
 - Confirm constrained-network provider resolution uses the longer 8 s hedge delay and normal-network resolution retains 350 ms.
 - Verify repeated fallback REST failures back off (5/10/20/30 s), while a new realtime invalidation or health transition still wakes catch-up immediately.
 - Physical-device latency, audio recovery, and constrained-network results remain **UNVERIFIED** until run on two real phones. CI is not a substitute for this section.
+
+
+## Final low-latency chat repair (stacked on PR #176)
+- Confirm `realtime.join_ok` on both phones; if joining fails, record `realtime.join_rejected`, `realtime.socket_failure`, or `realtime.channel_error` details.
+- With a joined socket, verify the sender's client Broadcast invalidation is received by the peer and followed by an authoritative Postgres fetch.
+- Disable/drop the Broadcast event and verify Postgres Changes still wakes catch-up; disable Realtime entirely and verify the visible-room fallback catches up on its 1–2 second cadence.
+- Confirm receipt and playback invalidations arrive through Postgres Changes without database Broadcast triggers.
+- After applying the migration, verify no `WarnSendingBroadcastMessage: no partition of relation "messages"` warnings are emitted for room message, receipt, playback or legacy `send_room_message` writes.
+- Physical-device delivery latency remains **UNVERIFIED** until measured on both phones. CI is not a substitute for this test.

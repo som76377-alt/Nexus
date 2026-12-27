@@ -1777,8 +1777,8 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     )
                     val notified = roomController?.broadcastChatInvalidation(pending.id) == true
                     roomController?.recordDiagnostic(
-                        "chat.client_broadcast_attempt",
-                        "id=${pending.id} sent=$notified"
+                        "chat.client_broadcast_queued",
+                        "id=${pending.id} socket_accepted=$notified"
                     )
                     val updated = ChatMessageReducer.markSent(
                         current = chatMessages,
