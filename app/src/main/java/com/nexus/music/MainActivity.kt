@@ -55,6 +55,7 @@ import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
 import com.nexus.music.catalog.ResolvedAudio
+import com.nexus.music.catalog.AudioNetworkPolicy
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.SearchSessionManager
 import com.nexus.music.catalog.RepositorySearchSource
@@ -199,7 +200,8 @@ class MainActivity : Activity() {
             resolveInBackground = { sourceUrl ->
                 CachedAudioResolver(
                     PersistentAudioCacheLookup(this),
-                    { url -> repository.resolveAudioWithPriority(url, ExtractorWorkPriority.BACKGROUND) }
+                    { url -> repository.resolveAudioWithPriority(url, ExtractorWorkPriority.BACKGROUND) },
+                    preferLowBitrate = { AudioNetworkPolicy.shouldPreferLowBitrate(this) }
                 ).resolve(sourceUrl)
             },
             promoteInFlight = { job -> repository.promoteAudioResolution(job); Unit }
@@ -2134,7 +2136,8 @@ class MainActivity : Activity() {
             try {
                 val resolver = CachedAudioResolver(
                     PersistentAudioCacheLookup(this@MainActivity),
-                    { url -> repository.resolveAudioWithPriority(url, ExtractorWorkPriority.FOREGROUND) }
+                    { url -> repository.resolveAudioWithPriority(url, ExtractorWorkPriority.FOREGROUND) },
+                    preferLowBitrate = { AudioNetworkPolicy.shouldPreferLowBitrate(this@MainActivity) }
                 )
                 val audio = withContext(NexusPerformance.TraceContext(trace)) {
                     audioPrefetch.resolveForPlayback(track.url) { sourceUrl ->
