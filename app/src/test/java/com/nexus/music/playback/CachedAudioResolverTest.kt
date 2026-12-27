@@ -63,6 +63,23 @@ class CachedAudioResolverTest {
     }
 
     @Test
+    fun constrainedNetworkBypassesFreshHighBitrateUrlAndDoesNotReplaceNormalCacheEntry() = runBlocking {
+        val cachedHighBitrate = audio("https://fresh.example/high-bitrate-audio")
+        val constrainedResult = audio("https://resolved.example/low-bitrate-audio")
+        val cache = FakeCache(fresh = cachedHighBitrate)
+        val resolver = CachedAudioResolver(
+            cache,
+            { constrainedResult },
+            nowEpochMs = { 1_000L },
+            preferLowBitrate = { true }
+        )
+
+        assertSame(constrainedResult, resolver.resolve(source))
+        assertEquals(listOf("full"), cache.calls)
+        assertTrue(cache.remembered == null)
+    }
+
+    @Test
     fun cacheMissResolvesAndRemembersOnlyTheAcceptedProviderResult() = runBlocking {
         val resolved = audio("https://resolved.example/audio")
         val cache = FakeCache()
