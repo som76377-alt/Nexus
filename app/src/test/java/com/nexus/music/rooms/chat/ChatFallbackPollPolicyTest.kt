@@ -33,6 +33,16 @@ class ChatFallbackPollPolicyTest {
     }
 
     @Test
+    fun repeatedFallbackFailuresUseBoundedExponentialBackoff() {
+        assertEquals(0L, ChatFallbackPollPolicy.failureBackoffMs(0))
+        assertEquals(5_000L, ChatFallbackPollPolicy.failureBackoffMs(1))
+        assertEquals(10_000L, ChatFallbackPollPolicy.failureBackoffMs(2))
+        assertEquals(20_000L, ChatFallbackPollPolicy.failureBackoffMs(3))
+        assertEquals(30_000L, ChatFallbackPollPolicy.failureBackoffMs(4))
+        assertEquals(30_000L, ChatFallbackPollPolicy.failureBackoffMs(99))
+    }
+
+    @Test
     fun pollingRequiresBothVisiblePageAndStartedActivity() {
         assertFalse(ChatFallbackPollPolicy.shouldPoll(false, true))
         assertFalse(ChatFallbackPollPolicy.shouldPoll(true, false))
