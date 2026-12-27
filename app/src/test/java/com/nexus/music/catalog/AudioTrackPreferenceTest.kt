@@ -105,6 +105,49 @@ class AudioTrackPreferenceTest {
         assertEquals("https://media.example/unknown.m4a", selected?.getString("url"))
     }
 
+    @Test
+    fun newPipePrefersHighestOriginalStreamUnderLowBitrateTargetWhenConstrained() {
+        val high = audio("high", 256_000, AudioTrackType.ORIGINAL)
+        val low = audio("low", 96_000, AudioTrackType.ORIGINAL)
+
+        assertEquals("low", AudioStreamSelector.bestPlayable(
+            listOf(high, low),
+            preferLowBitrate = true
+        )?.id)
+    }
+
+    @Test
+    fun pipedUsesLowerOriginalBitrateOnConstrainedNetwork() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"title":"Track","audioStreams":[{"url":"https://media.example/high.m4a","mimeType":"audio/mp4","bitrate":256000,"audioTrackType":"ORIGINAL"},{"url":"https://media.example/low.m4a","mimeType":"audio/mp4","bitrate":96000,"audioTrackType":"ORIGINAL"}]}"""
+            )
+        )
+
+        val result = PipedStreamProviderAdapter(
+            listOf(server.url("/").toString()),
+            preferLowBitrate = { true }
+        ).resolveAudio("https://youtube.com/watch?v=abcdefghijk")
+
+        assertEquals("https://media.example/low.m4a", result.audioUrl)
+    }
+
+    @Test
+    fun invidiousUsesLowerOriginalBitrateOnConstrainedNetwork() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"title":"Track","adaptiveFormats":[{"type":"audio/webm; codecs=opus","url":"https://media.example/high.webm","bitrate":256000,"audioTrackType":"ORIGINAL"},{"type":"audio/webm; codecs=opus","url":"https://media.example/low.webm","bitrate":96000,"audioTrackType":"ORIGINAL"}]}"""
+            )
+        )
+
+        val result = InvidiousStreamProviderAdapter(
+            listOf(server.url("/").toString()),
+            preferLowBitrate = { true }
+        ).resolveAudio("https://youtube.com/watch?v=abcdefghijk")
+
+        assertEquals("https://media.example/low.webm", result.audioUrl)
+    }
+
     private fun audio(id: String, bitrate: Int, type: AudioTrackType?): AudioStream =
         AudioStream.Builder()
             .setId(id)
