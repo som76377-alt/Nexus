@@ -273,3 +273,17 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Exact-head validation for `2c79b86d7110a72bf029fc19c365519d0fe6d8c6`: Android lint, unit tests, debug APK assembly/upload PASS ([Android CI run 51570363659](https://github.com/som76377-alt/Nexus/actions/runs/51570363659)); Web Room Test PASS ([run 51570363723](https://github.com/som76377-alt/Nexus/actions/runs/51570363723)). Debug artifact: `nexus-debug-apk` (artifact 17762301234). Two-device delivery latency and receipt latency remain UNVERIFIED; SQL application remains NOT DONE.
 
 | PR — Postgres Changes recovery and chat latency | IMPLEMENTED; exact-head CI pending | `fix/rooms-postgres-change-delivery` (stacked on PR #174; merge #174 first) | Pending | Use Postgres Changes for chat, receipt and playback invalidations independent of the broken `realtime.messages` Broadcast partition path; record join rejection and Postgres Changes diagnostics; reduce healthy visible-chat fallback from 30s to 5s; serialize incremental catch-up requests; give chat sends a 15s dedicated HTTP deadline and skip the redundant verification GET after transport failure. Two-phone behavior remains UNVERIFIED. |
+
+
+## 2026-12-27 — Network resilience follow-up (stacked on #175)
+
+- Added best-effort client Broadcast invalidation after a chat row receives its durable REST acknowledgement. The message remains stored in Postgres; the peer fetches by cursor, and Postgres Changes plus REST catch-up remain independent fallbacks.
+- Added a narrow live Supabase INSERT policy for private chat invalidations only: authenticated active room members, matching room topic, `extension='broadcast'`, and `event='chat_invalidated'`. Applied as migration `20261227042727_nexus_room_client_chat_broadcast_policy` and verified in `pg_policies`. No managed Realtime table or partition was modified.
+- Added Android Data Saver / advertised-downlink network hints. Constrained networks prefer the highest original audio stream at or below 128 kbps (or the lowest original stream when none meet the target); normal networks retain the existing highest-quality selection.
+- Provider hedge delay is now network-aware: 350 ms normally and 1.2 s under constrained-network hints.
+- DNS retains the preferred address family first but includes other resolved addresses as fallback, and re-pins if the previously selected family disappears after a network transition.
+- Playback network failures can remain in a waiting state while offline and automatically retry after Android reports validated connectivity. Recovery uses the existing local-only replacement path, preserves position/play intent, and does not emit a room command.
+- Stream URL validation has a longer bounded deadline for slow links (8 s connect / 12 s read / 15 s total).
+- Chat fallback catch-up is limited to three pages per pass and repeated REST failures back off up to 30 seconds; event-driven wakes remain immediate.
+- Added unit coverage for constrained bitrate selection, network-policy thresholds, DNS fallback, offline recovery classification, chat invalidation payloads, and poll backoff.
+- Two-phone Wi-Fi/mobile/airplane-mode latency and real constrained-bandwidth audio playback remain **UNVERIFIED** pending physical-device testing. CI must pass on the exact PR head before an APK is supplied.
