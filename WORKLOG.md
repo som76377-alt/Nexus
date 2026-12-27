@@ -287,3 +287,12 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Chat fallback catch-up is limited to three pages per pass and repeated REST failures back off up to 30 seconds; event-driven wakes remain immediate.
 - Added unit coverage for constrained bitrate selection, network-policy thresholds, DNS fallback, offline recovery classification, chat invalidation payloads, and poll backoff.
 - Two-phone Wi-Fi/mobile/airplane-mode latency and real constrained-bandwidth audio playback remain **UNVERIFIED** pending physical-device testing. CI must pass on the exact PR head before an APK is supplied.
+
+
+## 2026-12-27 — Final chat delivery repair (stacked on PR #176)
+- Reduced visible-room fallback catch-up from 5s/4s/10s to 2s/1s/2s, with bounded REST-failure backoff reduced to 2s/4s/8s/15s. This directly addresses the measured 5–10 second delay when Realtime delivery is unavailable.
+- Reduced the dedicated chat-history/catch-up HTTP deadline from 12s to 8s so a stalled read cannot monopolize the serialized refresh lane as long.
+- Expanded Realtime join/socket/channel failure diagnostics with HTTP response code and bounded error detail, without logging credentials.
+- Added migration `20261227061000_nexus_rooms_use_postgres_changes_without_database_broadcast.sql` to remove partition-dependent database Broadcast triggers for messages, receipts and playback, and to make the legacy send RPC persist-only. Postgres Changes remains the durable invalidation path; client Broadcast remains best-effort for chat.
+- The migration has **NOT BEEN APPLIED** to the live Supabase project. Live database inspection confirmed the three database Broadcast triggers still exist and the `realtime.messages` daily partitions are stale. Do not claim this is fixed on the live backend until the migration is applied and verified.
+- Exact-head Android CI, Web Room Test, and two-device delivery latency must be checked on this repair PR. Physical-device latency remains **UNVERIFIED**.
