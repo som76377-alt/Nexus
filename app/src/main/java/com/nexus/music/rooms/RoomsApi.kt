@@ -95,9 +95,9 @@ class RoomsApi(
     // Keep a stalled incremental catch-up from holding the serialized refresh lane too long.
     // Failed reads are retried by event-driven catch-up and the adaptive visible-room poller.
     private val chatFetchClient = client.newBuilder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
