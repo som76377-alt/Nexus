@@ -84,6 +84,14 @@ class RoomsApi(
         .writeTimeout(20, TimeUnit.SECONDS)
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
+    // Chat inserts are tiny, idempotent requests. Give them a bounded deadline so one
+    // dead connection cannot hold the FIFO outbox for the full general-purpose timeout.
+    private val chatSendClient = client.newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
+        .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val apiKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
@@ -261,12 +269,17 @@ class RoomsApi(
         parseRoomMessages(rows).asReversed()
     }
 
-    private suspend fun loadMessageById(roomId: String, id: String): RoomMessage? {
+    private suspend fun loadMessageById(
+        roomId: String,
+        id: String,
+        requestClient: OkHttpClient = client
+    ): RoomMessage? {
         val rows = apiRequest(
             "GET",
             "/rest/v1/room_messages?select=id,sender_id,body,created_at" +
                 "&room_id=eq.${encodeFilter(roomId)}&id=eq.${encodeFilter(id)}&limit=1",
-            null
+            null,
+            requestClient = requestClient
         )
         return parseRoomMessages(rows).firstOrNull()
     }
@@ -357,15 +370,18 @@ class RoomsApi(
                 "POST",
                 "/rest/v1/room_messages?on_conflict=id",
                 payload.toString(),
-                prefer = "resolution=ignore-duplicates,return=representation"
+                prefer = "resolution=ignore-duplicates,return=representation",
+                requestClient = chatSendClient
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            // A lost acknowledgement or a duplicate-key response can follow a successful
-            // insert. Resolve by client ID before presenting a retryable failure.
+            // Do not issue a second HTTP request while the network is already failing.
+            // Retrying the same client UUID is idempotent; after connectivity returns,
+            // the duplicate-safe insert can be followed by a single confirmation GET.
+            if (error is RoomTransportException) throw error
             val saved = try {
-                loadMessageById(roomId, messageId)
+                loadMessageById(roomId, messageId, chatSendClient)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -377,7 +393,7 @@ class RoomsApi(
             throw error
         }
         parseRoomMessages(response).firstOrNull()
-            ?: loadMessageById(roomId, messageId)
+            ?: loadMessageById(roomId, messageId, chatSendClient)
             ?: throw IOException("Message acknowledgement was empty and the saved message could not be confirmed. Retry safely with the same message ID.")
     }
 
@@ -477,7 +493,8 @@ class RoomsApi(
         method: String,
         path: String,
         body: String?,
-        prefer: String? = null
+        prefer: String? = null,
+        requestClient: OkHttpClient = client
     ): String {
         val session = try {
             ensureSession()
@@ -488,7 +505,7 @@ class RoomsApi(
         } catch (error: IOException) {
             throw RoomClientException(error.message ?: "The local room session is unavailable.", error)
         }
-        val first = executeRequest(method, path, body, session.accessToken, prefer)
+        val first = executeRequest(method, path, body, session.accessToken, prefer, requestClient)
         if (first.first != 401) return first.second
 
         val refreshed = synchronized(sessionLock) {
@@ -503,7 +520,7 @@ class RoomsApi(
                 refreshSession(latest ?: session)
             }
         }
-        val retry = executeRequest(method, path, body, refreshed.accessToken, prefer)
+        val retry = executeRequest(method, path, body, refreshed.accessToken, prefer, requestClient)
         if (retry.first !in 200..299) throw apiError(retry.second, retry.first)
         return retry.second
     }
@@ -513,7 +530,8 @@ class RoomsApi(
         path: String,
         body: String?,
         accessToken: String,
-        prefer: String?
+        prefer: String?,
+        requestClient: OkHttpClient = client
     ): Pair<Int, String> {
         val builder = Request.Builder()
             .url(baseUrl + path)
@@ -529,7 +547,7 @@ class RoomsApi(
             )
         }
         try {
-            client.newCall(builder.build()).execute().use { response ->
+            requestClient.newCall(builder.build()).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throwIfNotUnauthorized(response.code, text)
                 return response.code to text
