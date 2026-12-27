@@ -227,10 +227,19 @@ class PlaybackService : MediaSessionService() {
         fun publishRecoveryFailure(sourceUrl: String) {
             if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return
             activeRecoverySource = sourceUrl
-            mutableRecoveryStatus.value = PlaybackRecoveryStatus(
-                message = "Couldn't recover audio.",
-                canRetry = true
-            )
+            if (!hasValidatedNetwork()) {
+                waitingForNetworkSource = sourceUrl
+                mutableRecoveryStatus.value = PlaybackRecoveryStatus(
+                    message = "Waiting for internet connection…",
+                    canRetry = false
+                )
+                Log.i("NexusPlaybackRecovery", "recovery_interrupted_offline source=$sourceUrl")
+            } else {
+                mutableRecoveryStatus.value = PlaybackRecoveryStatus(
+                    message = "Couldn't recover audio.",
+                    canRetry = true
+                )
+            }
         }
         fun attemptRecovery(
             sourceUrl: String,
