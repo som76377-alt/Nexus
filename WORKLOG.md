@@ -1,3 +1,11 @@
+## 2026-12-27 — Fix Realtime client Broadcast authorization
+
+- Root cause confirmed from Supabase Realtime's own `realtime.authorize` implementation: its INSERT authorization probe creates rows with `topic` and `extension` but leaves `event` NULL. The prior Nexus INSERT policy additionally required `event = 'chat_invalidated'`, so it denied all client-originated private Broadcast sends even though room membership/topic were valid.
+- Applied live migration `20261227092629_nexus_fix_realtime_broadcast_client_authorization_probe`. The replacement policy retains `TO authenticated`, `extension = 'broadcast'`, active `room_members` membership, exact `nexus-room-<room_id>` topic match, and one-hour active-room check; it no longer filters on `event`.
+- Verified the live `pg_policies` definition contains the expected membership/topic/activity checks and no event predicate.
+- Added the matching migration file to this PR. Removed the proposed migration that dropped the message, receipt, and playback Broadcast triggers: those are useful fallback paths for message delivery, seen ticks, and playback; Postgres Changes and visible polling remain additional recovery paths.
+- Android diagnostics now distinguish local WebSocket queue acceptance from server delivery and explicitly log the Realtime ACK `response.error` code. Physical-device verification remains **UNVERIFIED** until both phones rejoin after the policy update and are tested.
+
 ## 2026-12-27 — Chat Broadcast acknowledgement instrumentation (PR #177 follow-up)
 
 - Enabled server acknowledgements for the private client Broadcast channel. Chat invalidation frames now use tracked UUID refs; matching `phx_reply` status/latency is logged, with a 5 s missing-ACK diagnostic. The send call still reports local socket queue acceptance and does not block the sender UI waiting for the ACK.
