@@ -43,6 +43,48 @@
       ]
     },
     {
+      "id": "sound-worlds",
+      "title": "Sound worlds",
+      "buckets": [
+        [
+          "piano-background",
+          "Piano background",
+          "soft piano instrumental background music no vocals",
+          "EVERYTHING"
+        ],
+        [
+          "cinematic-score",
+          "Cinematic scores",
+          "cinematic orchestral instrumental background score",
+          "EVERYTHING"
+        ],
+        [
+          "lofi-instrumental",
+          "Lo-fi instrumentals",
+          "lofi instrumental beats background music no vocals",
+          "EVERYTHING"
+        ],
+        [
+          "ambient-textures",
+          "Ambient textures",
+          "ambient instrumental soundscape background music",
+          "EVERYTHING"
+        ],
+        [
+          "game-background",
+          "Game background music",
+          "video game background music instrumental",
+          "EVERYTHING"
+        ],
+        [
+          "guitar-instrumental",
+          "Guitar instrumentals",
+          "acoustic guitar instrumental background music no vocals",
+          "EVERYTHING"
+        ]
+      ]
+    },
+    {
       "id": "genres",
       "title": "Genres",
       "buckets": [

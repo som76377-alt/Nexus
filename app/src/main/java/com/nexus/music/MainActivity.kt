@@ -1510,10 +1510,17 @@ class MainActivity : Activity() {
                             listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
                         )
                     }
+                    val rankedTasteTracks = HomeDiscoveryEngine.rankTracks(
+                        tracks = tasteTracks,
+                        memory = discoveryMemory,
+                        recentTracks = recentTracks,
+                        savedTracks = savedTracks,
+                        seed = generation
+                    )
                     val forYou = RecommendationMixer.mix(
-                        tasteTracks = tasteTracks,
+                        tasteTracks = rankedTasteTracks,
                         genreTracks = bucketResults,
-                        seed = Random.nextLong(),
+                        seed = generation,
                         excludedIds = excludedIds,
                         limit = 20
                     )

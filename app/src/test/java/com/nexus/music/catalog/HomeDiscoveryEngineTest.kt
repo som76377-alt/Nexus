@@ -83,6 +83,36 @@ class HomeDiscoveryEngineTest {
         assertTrue(ranked.contains(previouslyRecommended))
     }
 
+    @Test
+    fun rankingPrefersStrongListenerAffinityOverRawPopularity() {
+        val familiar = track("familiar", "Loved Artist").copy(viewCount = 10L)
+        val popular = track("popular", "Unknown Artist").copy(viewCount = 9_000_000L)
+        val ranked = HomeDiscoveryEngine.rankTracks(
+            tracks = listOf(popular, familiar),
+            memory = emptyMemory().copy(playedArtistWeights = mapOf("loved artist" to 20)),
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 12L
+        )
+        assertEquals(familiar, ranked.first())
+    }
+
+    @Test
+    fun rankingDiversifiesArtistsBeforeRepeatingTheSameOne() {
+        val first = track("first", "Favourite Artist")
+        val second = track("second", "Favourite Artist")
+        val alternative = track("alternative", "Another Artist")
+        val ranked = HomeDiscoveryEngine.rankTracks(
+            tracks = listOf(first, second, alternative),
+            memory = emptyMemory().copy(playedArtistWeights = mapOf("favourite artist" to 40)),
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 3L
+        )
+        assertTrue(ranked.size >= 2)
+        assertTrue(ranked[0].artist != ranked[1].artist)
+    }
+
     private fun emptyMemory() = HomeDiscoveryMemory(
         playedArtistWeights = emptyMap(),
         dismissedTrackUrls = emptySet(),
