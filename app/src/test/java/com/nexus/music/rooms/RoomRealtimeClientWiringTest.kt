@@ -23,6 +23,7 @@ class RoomRealtimeClientWiringTest {
         assertTrue(source.contains("JSONObject().put(\"ack\", true).put(\"self\", false)"))
         assertTrue(source.contains("pendingChatBroadcastAcks[ref] = sentAt"))
         assertTrue(source.contains("realtime.client_chat_broadcast_ack"))
+        assertTrue(source.contains("response?.optString(\"error\")"))
         assertTrue(source.contains("realtime.client_chat_broadcast_ack_timeout"))
         assertTrue(source.contains("HEARTBEAT_REPLY_DEADLINE_MS = 10_000L"))
         assertTrue(source.contains("setConnectionState(false)"))
