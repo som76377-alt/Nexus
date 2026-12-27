@@ -33,7 +33,8 @@ class ProviderResolverChain(
             throw IOException("The provider returned an invalid HTTPS audio URL.")
         }
         audio
-    }
+    },
+    private val hedgeDelayProvider: () -> Long = { hedgeDelayMs }
 ) {
     private data class DeferredFailure(val provider: StreamProvider, val error: Exception)
 
@@ -197,7 +198,7 @@ class ProviderResolverChain(
                         // consumed by a cancelled receive while activeCount remains inflated.
                         select<Result<T>?> {
                             outcomes.onReceive { it }
-                            onTimeout(hedgeDelayMs) { null }
+                            onTimeout(hedgeDelayProvider().coerceIn(0L, 10_000L)) { null }
                         }
                     } else {
                         outcomes.receive()
