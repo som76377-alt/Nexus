@@ -27,6 +27,7 @@ import org.json.JSONObject
 import java.io.IOException
 import android.os.SystemClock
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.UUID
 
@@ -56,6 +57,7 @@ internal class RoomRealtimeClient(
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
     private val heartbeatReplies = HeartbeatReplyTracker()
+    private val pendingChatBroadcastAcks = ConcurrentHashMap<String, Long>()
     private val reconnectNow = ReconnectNowSignal()
 
     private var job: Job? = null
@@ -128,7 +130,7 @@ internal class RoomRealtimeClient(
                     .put("table", "room_playback")
                     .put("filter", "room_id=eq.$roomId")
                 val config = JSONObject()
-                    .put("broadcast", JSONObject().put("ack", false).put("self", false))
+                    .put("broadcast", JSONObject().put("ack", true).put("self", false))
                     .put("presence", JSONObject().put("enabled", false))
                     // Postgres Changes are the durable database-change fallback. This
                     // remains independent of realtime.messages Broadcast partitions.
@@ -180,13 +182,28 @@ internal class RoomRealtimeClient(
                                     }))
                                 }
                             } else {
-                                heartbeatReplies.acknowledge(
-                                    message.optString("ref"),
-                                    android.os.SystemClock.elapsedRealtime()
-                                )?.let { latencyMs ->
-                                    Log.d(TAG, "heartbeat_reply ref=${message.optString("ref")} latency_ms=$latencyMs")
-                                    onDiagnostic("realtime.heartbeat_reply", "ref=${message.optString("ref")} latency_ms=$latencyMs")
-                                    onHeartbeatReply(android.os.SystemClock.elapsedRealtime())
+                                val replyRef = message.optString("ref")
+                                val chatSentAt = pendingChatBroadcastAcks.remove(replyRef)
+                                if (chatSentAt != null) {
+                                    val reply = message.optJSONObject("payload")
+                                    val status = reply?.optString("status").orEmpty()
+                                    val detail = reply?.optJSONObject("response")?.toString()
+                                        ?.take(120).orEmpty()
+                                    val latencyMs = (android.os.SystemClock.elapsedRealtime() - chatSentAt)
+                                        .coerceAtLeast(0L)
+                                    onDiagnostic(
+                                        "realtime.client_chat_broadcast_ack",
+                                        "status=${status.ifBlank { "unknown" }} latency_ms=$latencyMs detail=$detail"
+                                    )
+                                } else {
+                                    heartbeatReplies.acknowledge(
+                                        replyRef,
+                                        android.os.SystemClock.elapsedRealtime()
+                                    )?.let { latencyMs ->
+                                        Log.d(TAG, "heartbeat_reply ref=$replyRef latency_ms=$latencyMs")
+                                        onDiagnostic("realtime.heartbeat_reply", "ref=$replyRef latency_ms=$latencyMs")
+                                        onHeartbeatReply(android.os.SystemClock.elapsedRealtime())
+                                    }
                                 }
                             }
                         }
@@ -314,8 +331,9 @@ internal class RoomRealtimeClient(
             setConnectionState(true)
             onDiagnostic("realtime.join_ok", "ref=$joinRef")
 
-            // Phoenix refs are shared by heartbeat and token-refresh frames. Typing uses
-            // the membership-checked REST RPC, so it does not consume or collide with refs.
+            // Heartbeat and token-refresh frames use sequential Phoenix refs; chat
+            // invalidations use separately tracked UUID refs for asynchronous server ACKs.
+            // Typing uses the membership-checked REST RPC.
             var nextTokenRefreshAt = android.os.SystemClock.elapsedRealtime() +
                 TOKEN_REFRESH_INTERVAL_MS
             while (currentCoroutineContext().isActive) {
@@ -426,18 +444,34 @@ internal class RoomRealtimeClient(
                     .put("room_id", roomId)
                     .put("message_id", messageId)
             )
+        val ref = "chat-${UUID.randomUUID()}"
+        val sentAt = SystemClock.elapsedRealtime()
         val frame = JSONObject()
             .put("topic", "realtime:nexus-room-$roomId")
             .put("event", "broadcast")
             .put("payload", payload)
-            .put("ref", "chat-${UUID.randomUUID()}")
+            .put("ref", ref)
             .put("join_ref", "1")
-        val sent = socket.send(frame.toString())
+        pendingChatBroadcastAcks[ref] = sentAt
+        val queued = socket.send(frame.toString())
+        if (!queued) {
+            pendingChatBroadcastAcks.remove(ref)
+        } else {
+            scope.launch {
+                delay(CHAT_BROADCAST_ACK_TIMEOUT_MS)
+                if (pendingChatBroadcastAcks.remove(ref) != null) {
+                    onDiagnostic(
+                        "realtime.client_chat_broadcast_ack_timeout",
+                        "message_id=$messageId timeout_ms=$CHAT_BROADCAST_ACK_TIMEOUT_MS"
+                    )
+                }
+            }
+        }
         onDiagnostic(
-            "realtime.client_chat_broadcast",
-            "message_id=$messageId sent=$sent"
+            "realtime.client_chat_broadcast_queued",
+            "message_id=$messageId socket_accepted=$queued"
         )
-        return sent
+        return queued
     }
 
     fun forceReconnect(): Boolean {
@@ -458,6 +492,7 @@ internal class RoomRealtimeClient(
     private companion object {
         private const val TAG = "NexusRoomRealtime"
         private const val HEARTBEAT_REPLY_DEADLINE_MS = 10_000L
+        private const val CHAT_BROADCAST_ACK_TIMEOUT_MS = 5_000L
 
         // Supabase JWTs default to a one-hour lifetime. Refresh with a 15-minute safety
         // margin, then repeat using the newly rotated refresh token.
