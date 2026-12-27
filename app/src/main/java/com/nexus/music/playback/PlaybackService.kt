@@ -3,6 +3,7 @@ package com.nexus.music.playback
 import android.os.Build
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.nexus.music.performance.NexusPerformance
