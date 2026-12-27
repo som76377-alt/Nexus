@@ -20,7 +20,7 @@ class StreamRecoveryPolicyTest {
     }
 
     @Test
-    fun networkFailureAndTimeoutRequireValidatedNetwork() {
+    fun networkFailureWaitsOfflineAndRetriesWhenNetworkReturns() {
         assertEquals(
             StreamRecoveryReason.NETWORK,
             StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, null, true)
@@ -29,8 +29,14 @@ class StreamRecoveryPolicyTest {
             StreamRecoveryReason.NETWORK,
             StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, null, true)
         )
-        assertNull(StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, null, false))
-        assertNull(StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, null, false))
+        assertEquals(
+            StreamRecoveryReason.WAITING_FOR_NETWORK,
+            StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, null, false)
+        )
+        assertEquals(
+            StreamRecoveryReason.WAITING_FOR_NETWORK,
+            StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, null, false)
+        )
     }
 
     @Test
