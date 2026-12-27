@@ -78,7 +78,7 @@ import java.util.Locale
  * This view observes room state and refreshes the room's chat history.
  */
 private const val CHAT_PAGE_SIZE = 50
-private const val MAX_CHAT_CATCH_UP_PAGES = 10
+private const val MAX_CHAT_CATCH_UP_PAGES = 3
 
 class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
     private val pendingMessageOutbox by lazy {
@@ -908,6 +908,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
 
         syncJob = scope.launch {
             var unhealthySinceElapsedMs: Long? = null
+            var consecutivePollFailures = 0
             val initialState = roomController?.state?.value
             val initialHealthy = ChatFallbackPollPolicy.isHealthy(
                 joined = initialState?.realtimeConnected == true,
@@ -950,10 +951,13 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     } else {
                         "Reconnecting…"
                     })
-                    val interval = ChatFallbackPollPolicy.intervalMs(
-                        healthy = healthy,
-                        unhealthySinceElapsedMs = unhealthySinceElapsedMs,
-                        nowElapsedMs = now
+                    val interval = maxOf(
+                        ChatFallbackPollPolicy.intervalMs(
+                            healthy = healthy,
+                            unhealthySinceElapsedMs = unhealthySinceElapsedMs,
+                            nowElapsedMs = now
+                        ),
+                        ChatFallbackPollPolicy.failureBackoffMs(consecutivePollFailures)
                     )
                     if (wakeGate.awaitChangeOrTimeout(interval)) continue
                     if (roomId != id || roomSessionGeneration != sessionGeneration ||
@@ -961,9 +965,15 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     ) break
                     try {
                         refreshMessages(via = "fallback_poll")
+                        consecutivePollFailures = 0
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
+                        consecutivePollFailures = (consecutivePollFailures + 1).coerceAtMost(5)
+                        roomController?.recordDiagnostic(
+                            "chat.fallback_poll_failed",
+                            "consecutive_failures=$consecutivePollFailures"
+                        )
                         setRoomStatus("Reconnecting…")
                     }
                 }
