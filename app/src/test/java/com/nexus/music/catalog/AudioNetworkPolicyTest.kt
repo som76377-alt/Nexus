@@ -25,7 +25,7 @@ class AudioNetworkPolicyTest {
 
     @Test
     fun constrainedNetworkUsesLongerProviderHedgeDelay() {
-        assertEquals(1_200L, AudioNetworkPolicy.CONSTRAINED_PROVIDER_HEDGE_DELAY_MS)
+        assertEquals(8_000L, AudioNetworkPolicy.CONSTRAINED_PROVIDER_HEDGE_DELAY_MS)
         assertEquals(350L, AudioNetworkPolicy.NORMAL_PROVIDER_HEDGE_DELAY_MS)
     }
 }
