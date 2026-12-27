@@ -28,7 +28,7 @@ import java.io.IOException
 import android.os.SystemClock
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 
 /**
  * Authenticated Supabase Realtime private Broadcast subscription for one room.
@@ -55,7 +55,6 @@ internal class RoomRealtimeClient(
     // heartbeat; a second OkHttp ping interval adds traffic without adding room semantics.
     private val client = SHARED_CLIENT
     private val connectionState = AtomicBoolean(false)
-    private val outgoingBroadcastRef = AtomicLong(10_000L)
     private val heartbeatReplies = HeartbeatReplyTracker()
     private val reconnectNow = ReconnectNowSignal()
 
@@ -415,7 +414,7 @@ internal class RoomRealtimeClient(
             .put("topic", "realtime:nexus-room-$roomId")
             .put("event", "broadcast")
             .put("payload", payload)
-            .put("ref", outgoingBroadcastRef.incrementAndGet().toString())
+            .put("ref", "chat-${UUID.randomUUID()}")
             .put("join_ref", "1")
         val sent = socket.send(frame.toString())
         onDiagnostic(
