@@ -23,6 +23,15 @@ internal object ChatFallbackPollPolicy {
         }
     }
 
+    /** Additional backoff after failed REST catch-ups, without delaying event-driven wakes. */
+    fun failureBackoffMs(consecutiveFailures: Int): Long = when (consecutiveFailures.coerceAtLeast(0)) {
+        0 -> 0L
+        1 -> 5_000L
+        2 -> 10_000L
+        3 -> 20_000L
+        else -> 30_000L
+    }
+
     fun shouldPoll(pageVisible: Boolean, activityStarted: Boolean): Boolean =
         pageVisible && activityStarted
 }
