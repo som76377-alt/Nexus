@@ -3,6 +3,7 @@ package com.nexus.music.catalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeout
 
 /**
  * Runs background shelves sequentially so Home never floods the extractor/provider.
