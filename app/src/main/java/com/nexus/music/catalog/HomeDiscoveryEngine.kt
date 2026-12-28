@@ -26,7 +26,7 @@ internal object HomeDiscoveryEngine {
                 queryTerms.joinToString(" ") + " music"
             } else {
                 val representative = cluster.tracks.firstOrNull() ?: return@mapNotNull null
-                "\"\${representative.title}\" similar songs different artists"
+                "\"${representative.title}\" similar songs different artists"
             }
             HomeDiscoveryCategory(
                 id = "sound-${cluster.id}",
@@ -69,7 +69,7 @@ internal object HomeDiscoveryEngine {
                 terms.joinToString(" ") + " music similar sound"
             } else {
                 val representative = cluster.tracks.firstOrNull() ?: return@mapNotNull null
-                "\"\${representative.title}\" similar songs different artists"
+                "\"${representative.title}\" similar songs different artists"
             }
             HomeShelfSpec(
                 id = "sound-${cluster.id}",
