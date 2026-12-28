@@ -2,9 +2,9 @@
 
 ## Decision
 
-Do not ship MERIT, CLAP, OpenL3, or Essentia as an unconditional Android dependency yet. Keep the provider interface and metadata fallback, fix ranking correctness first, and run a controlled benchmark before selecting an acoustic model.
+Do not ship MERIT, CLAP, OpenL3, Essentia, or YAMNet as an unconditional Android dependency yet. Nexus now has a small, dependency-free DSP baseline that extracts continuous spectral/temporal vectors from PCM supplied by an explicitly permitted source. It is not a genre classifier or a trained neural model. It is the first acoustic baseline to measure against the research models.
 
-The strongest near-term Android experiment is **YAMNet/TFLite embeddings as a lightweight baseline**, not as the final music-similarity model. It is a mobile-oriented MobileNet audio-event model and exposes a 1024-dimensional embedding representation, but its training objective is general AudioSet event recognition, not cross-artist music similarity. It must be compared against a simple DSP baseline and human judgments before it can influence user-facing recommendations.
+The product must not define a closed genre/mood/instrument/vocal taxonomy. Sound descriptors and cluster membership are open-vocabulary outputs discovered from available features. The number of clusters emerges from the candidate set; clusters can appear, disappear, split, or merge. The metadata fallback extracts free-form title terms and is clearly labelled metadata inference, not audio understanding.
 
 ## Candidate assessment
 
@@ -16,7 +16,7 @@ The strongest near-term Android experiment is **YAMNet/TFLite embeddings as a li
 | Essentia | Broad music-information-retrieval feature extraction and pretrained models. | Essentia library is AGPLv3 for the open-source edition; MTG model weights are commonly CC BY-NC-SA 4.0. This is a poor default for a publicly distributed app without a separate licensing decision. | Do not integrate into Nexus at this stage. |
 | YAMNet/TFLite | Quantized mobile model; 521 AudioSet classes and a 1024-D embedding output can provide a practical acoustic baseline. | General sound-event representation, not music-specific. Class scores need task-specific calibration; domain mismatch is documented. | First mobile feasibility experiment only. |
 
-## Why no model is wired into playback yet
+## Why acoustic features are not wired to remote playback yet
 
 Nexus currently plays remote catalogue streams. Building a similarity index by capturing or retaining arbitrary streamed audio would create platform-terms and rights questions that have not been resolved. We must not silently record, cache, or index YouTube playback audio for recommendation-model purposes.
 
@@ -33,7 +33,9 @@ A model can be evaluated against a corpus of public-domain, explicitly licensed,
 
 ## Current implementation status
 
-- AudioFeatureProvider remains the injection point.
-- MetadataSoundFeatureProvider remains explicitly metadata-only.
-- No waveform model is integrated and no recommendation feature claims measured acoustic similarity.
-- The next implementation gate is a permitted-audio benchmark and model/runtime measurement, not adding every library to the APK.
+- AudioFeatureProvider supports open-vocabulary profiles and optional model embeddings.
+- MetadataSoundFeatureProvider extracts arbitrary title descriptors and is explicitly metadata-only.
+- PcmSoundFeatureExtractor implements a dependency-free 38-dimensional spectral/temporal DSP baseline for transient permitted PCM; PcmAudioFeatureProvider is gated by a caller-supplied PermittedPcmSource.
+- SoundClusterDiscovery derives cluster count and labels from observed profiles; it does not use fixed genre/mood/instrument categories.
+- No neural model is integrated, and the DSP provider is not connected to Nexus remote playback. No recommendation feature claims measured acoustic similarity for YouTube catalogue tracks.
+- The next gate is a permitted-audio benchmark, human pairwise judgments, and low/mid-range Android resource measurement.
