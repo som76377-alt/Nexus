@@ -19,7 +19,7 @@ internal data class ExternalMusicSourceSettings(
     val lastFmApiKey: String = "",
     val listenBrainzEnabled: Boolean = false,
     val listenBrainzUsername: String = "",
-    val musicBrainzEnabled: Boolean = true
+    val musicBrainzEnabled: Boolean = false
 )
 
 internal class ExternalMusicSourceSettingsStore(context: Context) {
@@ -32,7 +32,7 @@ internal class ExternalMusicSourceSettingsStore(context: Context) {
         lastFmApiKey = prefs.getString("lastfm_api_key", "").orEmpty(),
         listenBrainzEnabled = prefs.getBoolean("listenbrainz_enabled", false),
         listenBrainzUsername = prefs.getString("listenbrainz_username", "").orEmpty(),
-        musicBrainzEnabled = prefs.getBoolean("musicbrainz_enabled", true)
+        musicBrainzEnabled = prefs.getBoolean("musicbrainz_enabled", false)
     )
 
     fun write(settings: ExternalMusicSourceSettings) {
@@ -65,8 +65,40 @@ internal class ExternalMusicDiscoveryClient(
     private val musicBrainzBaseUrl: HttpUrl = HttpUrl.Builder().scheme("https").host("musicbrainz.org").build()
 ) {
     @Volatile private var lastMusicBrainzRequestAtMs = 0L
+    @Volatile private var externalCacheKey: String? = null
+    @Volatile private var externalCacheAtMs = 0L
+    @Volatile private var externalCache: List<ExternalTrackCandidate>? = null
 
     suspend fun discover(
+        seeds: List<CatalogTrack>,
+        settings: ExternalMusicSourceSettings,
+        limit: Int = 18
+    ): List<ExternalTrackCandidate> {
+        val cacheKey = buildString {
+            append(settings.lastFmEnabled).append('|')
+            append(settings.lastFmApiKey.hashCode()).append('|')
+            append(settings.listenBrainzEnabled).append('|')
+            append(settings.listenBrainzUsername).append('|')
+            append(settings.musicBrainzEnabled).append('|').append(limit)
+            seeds.take(5).forEach { append('|').append(it.title).append('|').append(it.artist.orEmpty()) }
+        }
+        val now = System.currentTimeMillis()
+        val cached = synchronized(this) {
+            externalCache?.takeIf {
+                externalCacheKey == cacheKey && now - externalCacheAtMs < EXTERNAL_CACHE_TTL_MS
+            }
+        }
+        if (cached != null) return cached
+        val result = discoverUncached(seeds, settings, limit)
+        if (result.isNotEmpty()) synchronized(this) {
+            externalCacheKey = cacheKey
+            externalCacheAtMs = System.currentTimeMillis()
+            externalCache = result
+        }
+        return result
+    }
+
+    private suspend fun discoverUncached(
         seeds: List<CatalogTrack>,
         settings: ExternalMusicSourceSettings,
         limit: Int = 18
@@ -265,6 +297,7 @@ internal class ExternalMusicDiscoveryClient(
         value.length in 1..64 && value.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }
 
     private companion object {
+        const val EXTERNAL_CACHE_TTL_MS = 6 * 60 * 60 * 1_000L
         val MBID_PATTERN = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     }
 }
