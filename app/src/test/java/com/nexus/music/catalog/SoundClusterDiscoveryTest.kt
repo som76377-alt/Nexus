@@ -32,6 +32,37 @@ class SoundClusterDiscoveryTest {
         assertTrue(SoundClusterDiscovery.discover(listOf(track("solo", "one unrelated item"))).isEmpty())
     }
 
+    @Test
+    fun weakTransitiveSimilarityDoesNotChainUnrelatedProfilesIntoOneCluster() {
+        val tracks = listOf(
+            track("a", "a"),
+            track("b", "b"),
+            track("c", "c")
+        )
+        val profiles = mapOf(
+            "a" to mapOf("x" to 1.0, "y" to 1.0),
+            "b" to mapOf("x" to 1.0, "y" to 1.0, "z" to 1.0),
+            "c" to mapOf("y" to 1.0, "z" to 1.0)
+        )
+        val provider = object : AudioFeatureProvider {
+            override fun profile(track: CatalogTrack) = SoundProfile(
+                descriptors = profiles.getValue(track.title),
+                origin = FeatureOrigin.DSP_ANALYSIS,
+                modelVersion = "test-v1"
+            )
+        }
+
+        val clusters = SoundClusterDiscovery.discover(
+            tracks = tracks,
+            provider = provider,
+            similarityThreshold = 0.75,
+            minimumMembers = 2
+        )
+
+        assertEquals(1, clusters.size)
+        assertEquals(setOf("a", "b"), clusters.single().tracks.map { it.title }.toSet())
+    }
+
     private fun track(id: String, title: String) = CatalogTrack(
         url = "https://www.youtube.com/watch?v=$id",
         title = title,
