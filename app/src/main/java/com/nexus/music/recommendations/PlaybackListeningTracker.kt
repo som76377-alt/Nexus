@@ -34,7 +34,7 @@ internal class PlaybackListeningTracker {
     private data class ActiveSession(
         val track: CatalogTrack,
         val startedAtMs: Long,
-        val durationMs: Long,
+        var durationMs: Long,
         val source: String,
         var listenedMs: Long,
         var lastPositionMs: Long,
@@ -70,9 +70,13 @@ internal class PlaybackListeningTracker {
     fun sample(
         isPlaying: Boolean,
         positionMs: Long,
-        elapsedRealtimeMs: Long
+        elapsedRealtimeMs: Long,
+        durationMs: Long = 0L
     ) {
         val session = active ?: return
+        if (session.durationMs <= 0L && durationMs > 0L) {
+            session.durationMs = durationMs
+        }
         val position = positionMs.coerceAtLeast(0L)
         if (!isPlaying) {
             session.lastPositionMs = position
