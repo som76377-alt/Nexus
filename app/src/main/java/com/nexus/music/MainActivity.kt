@@ -49,8 +49,6 @@ import com.nexus.music.ui.NexusHaptics
 import com.nexus.music.ui.MaterialSurface
 import com.nexus.music.ui.DebugJankMonitor
 import com.nexus.music.ui.HomeDiscoveryCategory
-import com.nexus.music.ui.HomeDiscoveryGroup
-import com.nexus.music.recommendations.GenreBucket
 import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
@@ -181,7 +179,6 @@ class MainActivity : Activity() {
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
     private val recommendationCache by lazy { RecommendationCacheStore(this) }
-    private val discoveryShelves by lazy { readDiscoveryShelves() }
     private var recommendationStatusText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
     private val displayedRecommendationIds = LinkedHashSet<String>()
@@ -1751,41 +1748,6 @@ class MainActivity : Activity() {
         audioPrefetch.enqueue(candidate.url)
     }
 
-    private fun readDiscoveryShelves(): List<DiscoveryShelf> = runCatching {
-        val raw = assets.open("genre-buckets.json").bufferedReader().use { it.readText() }
-        val source = org.json.JSONObject(raw).getJSONArray("shelves")
-        buildList {
-            for (index in 0 until source.length()) {
-                val item = source.optJSONObject(index) ?: continue
-                val id = item.optString("id").trim()
-                val title = item.optString("title").trim()
-                val entries = item.optJSONArray("buckets") ?: continue
-                val buckets = buildList {
-                    for (bucketIndex in 0 until entries.length()) {
-                        // Accept both the compact legacy tuple format and named objects.
-                        // The shipped genre-buckets.json uses [id, label, query, scope].
-                        val tuple = entries.optJSONArray(bucketIndex)
-                        val bucket = entries.optJSONObject(bucketIndex)
-                        val bucketId = (bucket?.optString("id") ?: tuple?.optString(0)).orEmpty().trim()
-                        val label = (bucket?.optString("label") ?: tuple?.optString(1)).orEmpty().trim()
-                        val query = (bucket?.optString("query") ?: tuple?.optString(2)).orEmpty().trim()
-                        val scopeName = bucket?.optString("scope")
-                            ?: tuple?.optString(3)
-                            ?: "MUSIC_SONGS"
-                        val scope = runCatching {
-                            YoutubeSearchScope.valueOf(scopeName)
-                        }.getOrDefault(YoutubeSearchScope.MUSIC_SONGS)
-                        if (bucketId.isNotEmpty() && label.isNotEmpty() && query.isNotEmpty()) {
-                            add(DiscoveryBucket(bucketId, label, query, scope))
-                        }
-                    }
-                }
-                if (id.isNotEmpty() && title.isNotEmpty() && buckets.isNotEmpty()) {
-                    add(DiscoveryShelf(id, title, buckets))
-                }
-            }
-        }
-    }.getOrDefault(emptyList())
 
     private fun showRecommendationLab() {
         if (!BuildConfig.DEBUG) return
