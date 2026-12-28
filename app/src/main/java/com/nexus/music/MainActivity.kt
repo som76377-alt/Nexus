@@ -1509,7 +1509,7 @@ class MainActivity : Activity() {
                     val forYou = RecommendationIntelligence.sequence(
                         RecommendationMixer.mix(
                             tasteTracks = tasteTracks,
-                            genreTracks = bucketResults,
+                            candidatePools = bucketResults,
                             seed = Random.nextLong(),
                             excludedIds = excludedIds,
                             limit = 20
