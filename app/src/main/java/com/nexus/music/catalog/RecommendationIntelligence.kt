@@ -4,7 +4,7 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 
 /** Origin is always explicit: metadata-derived descriptors are not acoustic measurements. */
-internal enum class FeatureOrigin { METADATA_INFERENCE, AUDIO_MODEL }
+internal enum class FeatureOrigin { METADATA_INFERENCE, DSP_ANALYSIS, AUDIO_MODEL }
 
 internal data class SoundProfile(
     /** Open-vocabulary descriptor weights; keys are discovered, never selected from a genre list. */
@@ -112,7 +112,7 @@ internal object RecommendationIntelligence {
                 val score = similar.coerceIn(0.0, 1.0) * 0.58 + artistAffinity +
                     popularity.coerceAtMost(0.12) - repeatPenalty
                 val reason = when {
-                    sound.origin == FeatureOrigin.AUDIO_MODEL && similar >= 0.55 -> "Similar sound"
+                    sound.origin != FeatureOrigin.METADATA_INFERENCE && similar >= 0.55 -> "Similar sound"
                     similar >= 0.35 -> "Related descriptors"
                     artistAffinity >= 0.15 -> "From your listening"
                     track.url !in seen -> "Fresh discovery"
@@ -176,7 +176,7 @@ internal object RecommendationIntelligence {
             return cosine(a.embedding, b.embedding)
         }
         return cosineSparse(a.descriptors, b.descriptors) *
-            if (a.origin == FeatureOrigin.AUDIO_MODEL && b.origin == FeatureOrigin.AUDIO_MODEL) 1.0 else 0.55
+            if (a.origin != FeatureOrigin.METADATA_INFERENCE && b.origin != FeatureOrigin.METADATA_INFERENCE) 1.0 else 0.55
     }
 
     private fun cosine(left: List<Double>, right: List<Double>): Double {
@@ -190,7 +190,7 @@ internal object RecommendationIntelligence {
             rightNorm += right[index] * right[index]
         }
         if (leftNorm <= 0.0 || rightNorm <= 0.0) return 0.0
-        return (dot / (sqrt(leftNorm) * sqrt(rightNorm))).coerceIn(0.0, 1.0)
+        return (dot / (sqrt(leftNorm) * sqrt(rightNorm))).coerceIn(-1.0, 1.0).coerceAtLeast(0.0)
     }
 
     private fun cosineSparse(left: Map<String, Double>, right: Map<String, Double>): Double {
