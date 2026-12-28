@@ -399,7 +399,9 @@ class PlaybackService : MediaSessionService() {
                 // ExoPlayer emits IDLE as part of an error before recovery can replace the
                 // failed stream. Keep the active listening session while playerError is set.
                 if (playbackState == Player.STATE_ENDED ||
-                    (playbackState == Player.STATE_IDLE && exoPlayer.playerError == null)
+                    (playbackState == Player.STATE_IDLE &&
+                        PlaybackListeningTracker.shouldFinishIdleSession(exoPlayer.playerError != null)
+                    )
                 ) {
                     persistListeningSession(
                         playbackListeningTracker.finishCurrent(System.currentTimeMillis())

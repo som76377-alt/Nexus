@@ -29,6 +29,7 @@ internal data class ListeningSessionSummary(
     companion object {
         const val FULL_LISTEN_RATIO = 0.80
         const val SKIP_WINDOW_MS = 30_000L
+        fun shouldFinishIdleSession(playerHasError: Boolean): Boolean = !playerHasError
     }
 }
 
