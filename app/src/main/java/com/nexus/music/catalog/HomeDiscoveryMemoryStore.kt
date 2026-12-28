@@ -45,8 +45,8 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             ratio >= 0.35 -> 2
             else -> 0
         }
-        val replayBonus = if (signal.replayIndex > 1) minOf(3, signal.replayIndex - 1) else 0
-        val negative = if (signal.skipped && ratio < 0.10) 2 else 0
+        val replayBonus = if (positive > 0 && signal.replayIndex > 1) minOf(3, signal.replayIndex - 1) else 0
+        val negative = if (signal.skipped && ratio < 0.25) 3 else 0
         val weights = current.playedArtistWeights.toMutableMap()
         if (artist != null) {
             weights[artist] = ((weights[artist] ?: 0) + positive + replayBonus - negative)
@@ -149,7 +149,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
 
     private fun adjustTerms(current: Map<String, Int>, terms: Set<String>, delta: Int): Map<String, Int> {
         if (delta <= 0 || terms.isEmpty()) return current
-        return (current + terms.associateWith { (current[it] ?: 0) + delta })
+        return (current + terms.associateWith { ((current[it] ?: 0) + delta).coerceAtMost(100) })
             .entries.sortedByDescending { it.value }.take(MAX_TERMS).associate { it.toPair() }
     }
 
