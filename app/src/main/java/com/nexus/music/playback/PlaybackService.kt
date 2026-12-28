@@ -1,12 +1,15 @@
 package com.nexus.music.playback
 
 import android.os.Build
+import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.nexus.music.performance.NexusPerformance
+import com.nexus.music.recommendations.ListeningEventWriter
+import com.nexus.music.recommendations.PlaybackListeningTracker
 import com.nexus.music.performance.NexusOkHttpEventListener
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -25,6 +28,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.nexus.music.BuildConfig
 import com.nexus.music.catalog.AudioNetworkPolicy
+import com.nexus.music.catalog.CatalogTrack
 import com.nexus.music.catalog.NexusCatalog
 import com.nexus.music.catalog.StreamAddressFamily
 import com.nexus.music.catalog.StreamProvider
@@ -40,6 +44,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +70,7 @@ class PlaybackService : MediaSessionService() {
     private var roomsApi: RoomsApi? = null
     private var playbackNetworkRegistration: AutoCloseable? = null
     private lateinit var serviceScope: CoroutineScope
+    private var listeningTracker: PlaybackListeningTracker? = null
 
     companion object {
         private const val USER_AGENT =
@@ -159,6 +166,50 @@ class PlaybackService : MediaSessionService() {
             }
 
         player = exoPlayer
+
+        // Listening observation is service-owned so it continues when the Activity is backgrounded.
+        val playbackListeningTracker = PlaybackListeningTracker()
+        listeningTracker = playbackListeningTracker
+        fun catalogTrack(item: MediaItem?): CatalogTrack? {
+            item ?: return null
+            val sourceId = item.mediaId.takeIf(String::isNotBlank) ?: return null
+            val metadata = item.mediaMetadata
+            val title = metadata.title?.toString()?.takeIf(String::isNotBlank) ?: return null
+            val durationMs = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+            return CatalogTrack(
+                url = sourceId,
+                title = title,
+                artist = metadata.artist?.toString()?.takeIf(String::isNotBlank),
+                thumbnailUrl = metadata.artworkUri?.toString(),
+                durationSeconds = durationMs.takeIf { it > 0L }?.div(1_000L),
+                viewCount = null
+            )
+        }
+        fun persistListeningSession(session: com.nexus.music.recommendations.ListeningSessionSummary?) {
+            if (session != null) ListeningEventWriter.recordPlayback(this, session)
+        }
+        fun startListeningTrack(item: MediaItem?) {
+            val track = catalogTrack(item)
+            if (track == null) {
+                persistListeningSession(
+                    playbackListeningTracker.finishCurrent(System.currentTimeMillis(), isTrackTransition = true)
+                )
+                return
+            }
+            val metadata = item!!.mediaMetadata
+            val source = metadata.extras?.getString("nexus_playback_source") ?: "unknown"
+            val elapsed = SystemClock.elapsedRealtime()
+            persistListeningSession(
+                playbackListeningTracker.startTrack(
+                    track = track,
+                    durationMs = (track.durationSeconds ?: 0L) * 1_000L,
+                    source = source,
+                    positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+                    elapsedRealtimeMs = elapsed,
+                    wallClockMs = System.currentTimeMillis()
+                )
+            )
+        }
         val catalog = NexusCatalog.repository(this)
         val audioCacheLookup = PersistentAudioCacheLookup(this)
         val cachedAudioResolver = CachedAudioResolver(
@@ -307,6 +358,37 @@ class PlaybackService : MediaSessionService() {
                     activeRecoveryRetry = null
                     waitingForNetworkSource = null
                 }
+                // This also captures automatic playlist transitions without Activity callbacks.
+                startListeningTrack(mediaItem)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playbackListeningTracker.sample(
+                    isPlaying = isPlaying,
+                    positionMs = exoPlayer.currentPosition,
+                    elapsedRealtimeMs = SystemClock.elapsedRealtime()
+                )
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    playbackListeningTracker.onSeek(
+                        positionMs = newPosition.positionMs,
+                        elapsedRealtimeMs = SystemClock.elapsedRealtime()
+                    )
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    persistListeningSession(
+                        playbackListeningTracker.finishCurrent(System.currentTimeMillis())
+                    )
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -377,6 +459,18 @@ class PlaybackService : MediaSessionService() {
                 )
             }
         })
+        // Sampling on the player service keeps background audio sessions observable.
+        serviceScope.launch {
+            while (isActive) {
+                playbackListeningTracker.sample(
+                    isPlaying = exoPlayer.isPlaying,
+                    positionMs = exoPlayer.currentPosition,
+                    elapsedRealtimeMs = SystemClock.elapsedRealtime()
+                )
+                delay(1_000L)
+            }
+        }
+
         val playerPort = Media3RoomPlayerPort(exoPlayer)
 
         var roomDiagnosticSink: ((String, String) -> Unit)? = null
@@ -434,6 +528,10 @@ class PlaybackService : MediaSessionService() {
         roomsApi = null
         roomController?.close()
         roomController = null
+        listeningTracker?.finishCurrent(System.currentTimeMillis())?.let {
+            ListeningEventWriter.recordPlayback(this, it)
+        }
+        listeningTracker = null
         serviceScope.cancel()
         mutableRecoveryStatus.value = null
         activeRecoveryRetry = null
