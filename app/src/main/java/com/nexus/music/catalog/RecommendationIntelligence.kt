@@ -190,8 +190,7 @@ internal object RecommendationIntelligence {
             rightNorm += right[index] * right[index]
         }
         if (leftNorm <= 0.0 || rightNorm <= 0.0) return 0.0
-        return (dot / (sqrt(leftNorm) * sqrt(rightNorm))).coerceIn(-1.0, 1.0)
-            .let { (it + 1.0) / 2.0 }
+        return (dot / (sqrt(leftNorm) * sqrt(rightNorm))).coerceIn(0.0, 1.0)
     }
 
     private fun cosineSparse(left: Map<String, Double>, right: Map<String, Double>): Double {
