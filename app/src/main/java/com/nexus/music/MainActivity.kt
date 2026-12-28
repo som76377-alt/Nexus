@@ -1802,6 +1802,54 @@ class MainActivity : Activity() {
         }
     }.getOrDefault(emptyList())
 
+    private fun showRecommendationLab() {
+        if (!BuildConfig.DEBUG) return
+        recommendationStatusText?.apply {
+            text = "Comparing recommendation engines…"
+            visibility = View.VISIBLE
+        }
+        activityScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val candidates = homeSnapshots.values.flatMap { it.pool }.distinctBy { it.url }
+                val recent = libraryStore.recentTracks()
+                val saved = libraryStore.savedTracks()
+                val memory = homeDiscoveryMemory.snapshot()
+                val baseline = HomeDiscoveryEngine.rankTracks(
+                    candidates, memory, recent, saved, seed = 0x4E45585553L
+                ).take(10)
+                val advanced = RecommendationIntelligence.rank(
+                    candidates = candidates,
+                    listening = listeningBehavior.snapshot(),
+                    recentTracks = recent,
+                    savedTracks = saved,
+                    dismissedUrls = memory.dismissedTrackUrls,
+                    limit = 10
+                )
+                buildString {
+                    appendLine("Candidate pool: ${candidates.size}")
+                    appendLine("Listening records: ${listeningBehavior.snapshot().size}")
+                    appendLine("Feature provider: metadata inference (not waveform analysis)")
+                    appendLine()
+                    appendLine("CURRENT BASELINE")
+                    baseline.forEachIndexed { index, track ->
+                        appendLine("${index + 1}. ${track.title} — ${track.artist ?: "Unknown"}")
+                    }
+                    appendLine()
+                    appendLine("NEW RANKER")
+                    advanced.forEachIndexed { index, item ->
+                        appendLine("${index + 1}. ${item.track.title} — ${item.track.artist ?: "Unknown"}")
+                        appendLine("   ${item.reason} · score ${"%.3f".format(java.util.Locale.ROOT, item.score)} · sound ${"%.2f".format(java.util.Locale.ROOT, item.soundSimilarity)}")
+                    }
+                }
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Recommendation Lab")
+                .setMessage(report)
+                .setPositiveButton("Close", null)
+                .show()
+        }
+    }
+
     private fun addRecommendationHeader() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1817,6 +1865,14 @@ class MainActivity : Activity() {
         }
         recommendationStatusText = status
         header.addView(status, LinearLayout.LayoutParams(-2, -2))
+        if (BuildConfig.DEBUG) {
+            header.addView(
+                NexusUi.actionButton(this, "Lab", primary = false).apply {
+                    setOnClickListener { showRecommendationLab() }
+                },
+                LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(6) }
+            )
+        }
         header.addView(
             NexusUi.actionButton(this, "Reroll", primary = false).apply {
                 setOnClickListener { loadHomeShelves(reroll = true) }
