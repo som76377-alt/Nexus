@@ -137,7 +137,7 @@ class RecommendationIntelligenceTest {
             track("once", "A"), 90_000L, 180_000L, 1, 0, 0, 1_000L
         )
         val replayed = ListeningBehavior(
-            track("replayed", "A"), 450_000L, 900_000L, 5, 0, 0, 1_000L
+            track("replayed", "A"), 450_000L, 180_000L, 5, 0, 0, 1_000L
         )
 
         val onceWeight = RecommendationIntelligence.listeningWeight(once, 1_000L)
