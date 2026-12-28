@@ -1586,6 +1586,7 @@ class MainActivity : Activity() {
         recommendationsJob = activityScope.launch {
             var discoveryTimedOut = false
             var hasRenderedFeed = false
+            var pageToFetch = page
             try {
                 val catalog = withContext(Dispatchers.IO) { repository }
                 val (tasteTracks, recentTracks, savedTracks) = withContext(Dispatchers.IO) {
@@ -1595,8 +1596,38 @@ class MainActivity : Activity() {
                         libraryStore.savedTracks()
                     )
                 }
+                val externalCandidates = runCatching {
+                    externalMusicDiscovery.discover(
+                        seeds = tasteTracks.take(12),
+                        settings = externalMusicSettings.read(),
+                        limit = 12
+                    )
+                }.getOrDefault(emptyList())
+                val externalShelves = externalCandidates.mapNotNull { candidate ->
+                    val query = if (candidate.title.isBlank()) {
+                        "${candidate.artist} songs"
+                    } else {
+                        "\" ${candidate.title}\" \"${candidate.artist}\""
+                    }.trim()
+                    if (query.isBlank()) return@mapNotNull null
+                    val id = "external-${candidate.source.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-${(candidate.title + candidate.artist).hashCode().toUInt().toString(16)}"
+                    HomeShelfSpec(
+                        id = id,
+                        title = when {
+                            candidate.source.startsWith("ListenBrainz") -> "Listeners with related tastes enjoy"
+                            candidate.source.startsWith("Last.fm similar artists") -> "Related artist · ${candidate.artist}"
+                            else -> "Related to ${candidate.title}"
+                        },
+                        query = if (candidate.title.isBlank()) "${candidate.artist} official audio" else "\"${candidate.title}\" \"${candidate.artist}\" official audio",
+                        scope = YoutubeSearchScope.MUSIC_SONGS
+                    )
+                }.distinctBy { it.id }.take(6)
+                if (externalShelves.isNotEmpty()) {
+                    homeShelfSpecs = (homeShelfSpecs + externalShelves).distinctBy { it.id }
+                    pageToFetch = (page + externalShelves).distinctBy { it.id }
+                }
                 val cachedById = withContext(Dispatchers.IO) {
-                    page.mapNotNull { spec ->
+                    pageToFetch.mapNotNull { spec ->
                         val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
                         val fallback = recommendationCache.get(spec.id)
                         val pool = snapshot?.pool?.takeIf { it.isNotEmpty() } ?: fallback
@@ -1604,7 +1635,7 @@ class MainActivity : Activity() {
                     }.toMap()
                 }
                 cachedById.forEach { (id, tracks) ->
-                    val spec = page.firstOrNull { it.id == id } ?: return@forEach
+                    val spec = pageToFetch.firstOrNull { it.id == id } ?: return@forEach
                     val previous = runCatching { homeCache.read(id) }.getOrNull()
                     if (previous != null) homeSnapshots[id] = previous
                     else homeSnapshots[id] = HomeShelfSnapshot(
@@ -1683,14 +1714,14 @@ class MainActivity : Activity() {
                         // only their new shelves and never rebuild existing rows.
                         renderedShelfIds += renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
                     } else {
-                        appendHomeShelves(page)
+                        appendHomeShelves(pageToFetch)
                     }
                     hasRenderedFeed = forYou.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
                 }
 
                 if (cachedById.isNotEmpty()) renderLoadedFeed()
                 val now = System.currentTimeMillis()
-                val stale = page.filter { spec ->
+                val stale = pageToFetch.filter { spec ->
                     val cached = homeSnapshots[spec.id]
                     cached == null || cached.pool.isEmpty() ||
                         now - cached.fetchedAtEpochMs >= HOME_CACHE_TTL_MS
@@ -1764,7 +1795,7 @@ class MainActivity : Activity() {
                         visibility = View.VISIBLE
                     }
                 }
-                appendDynamicArtistShelves(page, recentTracks, savedTracks)
+                appendDynamicArtistShelves(pageToFetch, recentTracks, savedTracks)
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d(
                         "NexusPerformance",
