@@ -8,10 +8,8 @@ import com.nexus.music.recommendations.ListeningEventWriter
 import com.nexus.music.catalog.CatalogUrlValidator
 
 /**
- * Device-local collection. Only canonical source URLs and display metadata are persisted;
- * temporary resolved audio URLs are never stored. The current repository has no Room
- * dependency, so this keeps the existing SharedPreferences format until a tested Room
- * migration can be introduced without losing existing Saved/History data.
+ * Device-local collection. Existing Saved/History formats remain unchanged in SharedPreferences.
+ * Listening signals are written separately to Room; resolved stream URLs are never stored.
  */
 data class PlayHistoryEvent(val track: CatalogTrack, val playedAtMs: Long)
 
