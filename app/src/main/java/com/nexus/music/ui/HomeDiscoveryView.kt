@@ -78,15 +78,54 @@ class HomeDiscoveryView(
         shortcutsScroll.addView(shortcuts)
         addView(shortcutsScroll, LayoutParams(-1, dp(52)))
 
+        val intro = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = GradientDrawable().apply {
+                setColor(NexusDesignSystem.Palette.surface)
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(72, 218, 222, 226))
+            }
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+        }
+        intro.addView(TextView(context).apply {
+            text = "YOUR NEXT SOUND"
+            textSize = 10f
+            letterSpacing = 0.14f
+            setTextColor(muted)
+            typeface = boldTypeface
+        }, LayoutParams(-1, -2))
+        intro.addView(TextView(context).apply {
+            text = "Find music for the moment."
+            textSize = 20f
+            setTextColor(ink)
+            typeface = boldTypeface
+            setPadding(0, dp(5), 0, dp(3))
+        }, LayoutParams(-1, -2))
+        intro.addView(TextView(context).apply {
+            text = "Tap a sound to explore it. Reroll recommendations and long-press a track to tune your feed."
+            textSize = 12f
+            setTextColor(muted)
+            typeface = interfaceTypeface
+        }, LayoutParams(-1, -2))
+        addView(intro, LayoutParams(-1, -2).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(8)
+        })
+
         addView(TextView(context).apply {
-            text = "Browse"
+            text = "Explore by sound"
             textSize = 18f
             setTextColor(ink)
             typeface = boldTypeface
             setPadding(0, dp(12), 0, dp(5))
         }, LayoutParams(-1, -2))
 
-        categories.filter { it.categories.isNotEmpty() }.forEach { group ->
+        val groupOrder = listOf("quick-picks", "sound-worlds", "moods", "longform", "genres", "film", "languages", "more-to-discover")
+        val orderedCategories = categories.sortedBy { group ->
+            val index = groupOrder.indexOf(group.id)
+            if (index < 0) groupOrder.size else index
+        }
+        orderedCategories.filter { it.categories.isNotEmpty() }.forEach { group ->
             addView(TextView(context).apply {
                 text = group.title
                 textSize = 14f

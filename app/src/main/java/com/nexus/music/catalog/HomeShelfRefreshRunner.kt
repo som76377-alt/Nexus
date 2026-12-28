@@ -2,12 +2,13 @@ package com.nexus.music.catalog
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeout
 
 /**
- * Runs shelves serially. The fetcher applies the supplied deadline after it acquires its
- * provider/extractor lease, so queue wait and foreground preemption do not consume shelf time.
+ * Runs background shelves sequentially so Home never floods the extractor/provider.
+ * Each fetch applies its deadline after acquiring its provider/extractor lease.
+ * A failed or timed-out shelf does not prevent later shelves from being attempted.
  */
 internal class HomeShelfRefreshRunner(private val perShelfTimeoutMs: Long) {
     init { require(perShelfTimeoutMs > 0L) }
@@ -19,18 +20,34 @@ internal class HomeShelfRefreshRunner(private val perShelfTimeoutMs: Long) {
         onFailure: suspend (HomeShelfSpec, Throwable) -> Unit = { _, _ -> }
     ) = supervisorScope {
         for (shelf in shelves) {
-            val shelfJob = launch {
-                try {
-                    onResult(shelf, fetch(shelf, perShelfTimeoutMs))
-                } catch (timeout: TimeoutCancellationException) {
-                    onFailure(shelf, timeout)
-                } catch (cancelled: CancellationException) {
+            try {
+                onResult(shelf, fetch(shelf, perShelfTimeoutMs))
+            } catch (timeout: TimeoutCancellationException) {
+                onFailure(shelf, timeout)
+            } catch (cancelled: CancellationException) {
+                // A cancelled shared-search Deferred can expose a wrapper cancellation
+                // rather than the original preemption subtype. Recover only if the
+                // typed preemption remains in its cause chain.
+                if (cancelled.hasExtractorPreemptionCause()) {
+                    onFailure(shelf, cancelled)
+                } else {
                     throw cancelled
-                } catch (error: Exception) {
-                    onFailure(shelf, error)
                 }
+            } catch (error: Exception) {
+                onFailure(shelf, error)
             }
-            shelfJob.join()
         }
     }
+}
+
+private fun Throwable.hasExtractorPreemptionCause(): Boolean {
+    val visited = java.util.Collections.newSetFromMap(
+        java.util.IdentityHashMap<Throwable, Boolean>()
+    )
+    var current: Throwable? = this
+    while (current != null && visited.add(current)) {
+        if (current is ExtractorWorkPreemptedException) return true
+        current = current.cause
+    }
+    return false
 }

@@ -110,7 +110,11 @@ internal object HomeDiscoveryEngine {
         }
     }
 
-    /** Novelty-first ranking with a light taste signal and a modest popularity tie-breaker. */
+    /**
+     * Ranks catalogue candidates from local listener signals. This is deliberately a
+     * metadata/taste ranker: it does not pretend to infer audio timbre or melody.
+     * A future audio-embedding provider can contribute an additional independent score.
+     */
     fun rankTracks(
         tracks: List<CatalogTrack>,
         memory: HomeDiscoveryMemory,
@@ -118,29 +122,52 @@ internal object HomeDiscoveryEngine {
         savedTracks: List<CatalogTrack>,
         seed: Long
     ): List<CatalogTrack> {
-        val recentWeights = recentTracks.mapNotNull { normalizeArtistName(it.artist) }
-            .distinct().withIndex().associate { it.value to (12 - it.index.coerceAtMost(11)) }
+        val recentArtistWeights = recentTracks.asSequence()
+            .mapNotNull { normalizeArtistName(it.artist) }
+            .distinct()
+            .take(12)
+            .withIndex()
+            .associate { it.value to (24 - it.index * 2).coerceAtLeast(2) }
         val savedArtists = savedTracks.mapNotNull { normalizeArtistName(it.artist) }.toSet()
-        return tracks.asSequence()
+        val savedUrls = savedTracks.mapTo(hashSetOf()) { it.url }
+
+        val remaining = tracks.asSequence()
             .distinctBy { it.url }
             .filterNot { track ->
                 track.url in memory.dismissedTrackUrls ||
                     normalizeArtistName(track.artist)?.let { it in memory.dislikedArtists } == true
             }
-            .sortedByDescending { track ->
-                val artist = normalizeArtistName(track.artist)
-                val affinity = artist?.let {
-                    (memory.playedArtistWeights[it] ?: 0) +
-                        (recentWeights[it] ?: 0) +
-                        if (it in savedArtists) 18 else 0
-                } ?: 0
-                val novelty = if (track.url in memory.recommendedTrackUrls) -30 else 30
-                val newArtistBonus = if (artist != null && affinity == 0) 9 else 0
-                val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0) * 0.35
-                val tieBreak = Random(seed xor track.url.hashCode().toLong()).nextDouble()
-                novelty + affinity * 1.5 + newArtistBonus + popularity + tieBreak
+            .toMutableList()
+        val artistCounts = mutableMapOf<String, Int>()
+        val ranked = ArrayList<CatalogTrack>(remaining.size)
+
+        fun score(track: CatalogTrack): Double {
+            val artist = normalizeArtistName(track.artist)
+            val played = artist?.let { memory.playedArtistWeights[it] ?: 0 } ?: 0
+            val recent = artist?.let { recentArtistWeights[it] ?: 0 } ?: 0
+            val savedArtist = if (artist != null && artist in savedArtists) 18 else 0
+            val exactSaved = if (track.url in savedUrls) 28 else 0
+            val affinity = played * 1.8 + recent * 1.4 + savedArtist
+            val novelty = if (track.url in memory.recommendedTrackUrls) -22 else 16
+            val exploration = if (affinity < 3.0) 7 else 0
+            val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0)
+                .coerceAtMost(12.0) * 0.25
+            val repetition = artist?.let { (artistCounts[it] ?: 0) * 80.0 } ?: 0.0
+            val tieBreak = Random(seed xor track.url.hashCode().toLong()).nextDouble()
+            return affinity + exactSaved + novelty + exploration + popularity - repetition + tieBreak
+        }
+
+        // Greedy selection lets the score penalize an artist after each pick, preventing
+        // one artist from swallowing an entire recommendation rail.
+        while (remaining.isNotEmpty()) {
+            val bestIndex = remaining.indices.maxByOrNull { score(remaining[it]) } ?: break
+            val next = remaining.removeAt(bestIndex)
+            ranked += next
+            normalizeArtistName(next.artist)?.let { artist ->
+                artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
             }
-            .toList()
+        }
+        return ranked
     }
 
     private fun stableKey(value: String): String =

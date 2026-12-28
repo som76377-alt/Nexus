@@ -13,8 +13,8 @@ data class GenreBucket(
 )
 
 /**
- * Deterministic 60/40 taste/exploration mixer. The five-bucket floor is enforced
- * before the remaining exploration picks are filled.
+ * Deterministic 60/40 taste/exploration mixer. It preserves upstream relevance order,
+ * rotates exploration buckets, and interleaves the two sources.
  */
 object RecommendationMixer {
     fun mix(
@@ -25,53 +25,62 @@ object RecommendationMixer {
         limit: Int = 20
     ): List<CatalogTrack> {
         if (limit <= 0) return emptyList()
-        val buckets = genreTracks.entries
-            .filter { it.key.isNotBlank() && it.value.isNotEmpty() }
-            .shuffled(Random(seed))
-        if (buckets.size < 5) return emptyList()
-
-        val random = Random(seed xor 0x4E45585553L)
         val seen = excludedIds.toMutableSet()
-        val taste = tasteTracks
-            .asSequence()
+        val taste = tasteTracks.asSequence()
             .filter { it.url.isNotBlank() && it.url !in seen }
             .distinctBy { it.url }
-            .toList()
-            .shuffled(random)
             .take((limit * 0.60f).toInt())
+            .toList()
             .onEach { seen += it.url }
 
-        val explorationLimit = (limit - taste.size).coerceAtLeast((limit * 0.40f).toInt())
+        // Rotate discovery buckets per refresh, but preserve each bucket's relevance
+        // ranking. One pick per bucket is attempted before any bucket gets a second.
+        val buckets = genreTracks.entries
+            .filter { it.key.isNotBlank() && it.value.isNotEmpty() }
+            .sortedBy { Random(seed xor it.key.hashCode().toLong()).nextLong() }
+            .map { entry -> entry.value.distinctBy { it.url } }
+        val explorationLimit = (limit - taste.size).coerceAtLeast(0)
         val exploration = mutableListOf<CatalogTrack>()
+        while (exploration.size < explorationLimit) {
+            var added = false
+            for (bucket in buckets) {
+                if (exploration.size >= explorationLimit) break
+                val candidate = bucket.firstOrNull { it.url.isNotBlank() && it.url !in seen }
+                if (candidate != null) {
+                    exploration += candidate
+                    seen += candidate.url
+                    added = true
+                }
+            }
+            if (!added) break
+        }
 
-        // First take one candidate from each genre so the batch cannot collapse to one theme.
-        buckets.forEach { bucket ->
-            if (exploration.size >= minOf(5, explorationLimit)) return@forEach
-            val candidate = bucket.value
-                .asSequence()
-                .filter { it.url.isNotBlank() && it.url !in seen }
-                .distinctBy { it.url }
-                .shuffled(random)
-                .firstOrNull()
-            if (candidate != null) {
-                exploration += candidate
-                seen += candidate.url
+        // Interleave familiar and exploratory picks (3:2) instead of showing two
+        // unrelated blocks. Keep the relevance order supplied by the scoring engine.
+        val result = ArrayList<CatalogTrack>(limit)
+        var tasteIndex = 0
+        var explorationIndex = 0
+        while (result.size < limit && (tasteIndex < taste.size || explorationIndex < exploration.size)) {
+            repeat(3) {
+                if (result.size < limit && tasteIndex < taste.size) result += taste[tasteIndex++]
+            }
+            repeat(2) {
+                if (result.size < limit && explorationIndex < exploration.size) {
+                    result += exploration[explorationIndex++]
+                }
+            }
+            if (tasteIndex >= taste.size && explorationIndex < exploration.size) {
+                while (result.size < limit && explorationIndex < exploration.size) {
+                    result += exploration[explorationIndex++]
+                }
+            }
+            if (explorationIndex >= exploration.size && tasteIndex < taste.size) {
+                while (result.size < limit && tasteIndex < taste.size) {
+                    result += taste[tasteIndex++]
+                }
             }
         }
-
-        // Fill the remainder from randomly ordered genre pools.
-        while (exploration.size < explorationLimit) {
-            val candidates = buckets
-                .flatMap { it.value }
-                .filter { it.url.isNotBlank() && it.url !in seen }
-                .distinctBy { it.url }
-            if (candidates.isEmpty()) break
-            val candidate = candidates[random.nextInt(candidates.size)]
-            exploration += candidate
-            seen += candidate.url
-        }
-
-        return (taste + exploration).shuffled(random).take(limit)
+        return result.take(limit)
     }
 }
 
