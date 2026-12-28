@@ -66,17 +66,76 @@ class PlaybackListeningTrackerTest {
         assertFalse(event.skipped)
     }
 
-    @Test fun replayIsCountedAsAnotherPositiveSession() {
+    @Test fun replayRequiresMeaningfulListeningAndNoEarlierSkips() {
         val tracker = PlaybackListeningTracker()
         start(tracker)
         tracker.sample(true, 0L, 0L)
-        tracker.sample(true, 10_000L, 10_000L)
-        val first = tracker.finishCurrent(11_000L)
+        tracker.sample(true, 35_000L, 35_000L)
+        val first = tracker.finishCurrent(36_000L)
         start(tracker)
+        tracker.sample(true, 0L, 40_000L)
+        tracker.sample(true, 35_000L, 75_000L)
+        val second = tracker.finishCurrent(76_000L)
+        assertEquals(1, first!!.replayIndex)
+        assertEquals(2, second!!.replayIndex)
+        assertTrue(second.isPositive)
+    }
+
+    @Test fun skippingSameSongTwiceNeverTurnsSecondPlayPositive() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, durationMs = 100_000L)
+        tracker.sample(true, 0L, 0L)
+        tracker.sample(true, 10_000L, 10_000L)
+        val first = tracker.startTrack(track("other"), 100_000L, "queue", 0L, 10_000L, 11_000L)
+        assertTrue(first!!.skipped)
+        tracker.startTrack(track("one"), 100_000L, "queue", 0L, 20_000L, 21_000L)
         tracker.sample(true, 0L, 20_000L)
         tracker.sample(true, 10_000L, 30_000L)
-        val second = tracker.finishCurrent(31_000L)
-        assertEquals(1, first!!.replayIndex)
+        val second = tracker.startTrack(track("other"), 100_000L, "queue", 0L, 30_000L, 31_000L)
+        assertTrue(second!!.skipped)
+        assertEquals(2, second.replayIndex)
+        assertFalse(second.isPositive)
+    }
+
+    @Test fun recoveryAtTenSecondsContinuesTheSameSession() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, durationMs = 120_000L)
+        tracker.sample(true, 0L, 0L)
+        tracker.sample(true, 10_000L, 10_000L)
+        tracker.onStreamRecovery(10_000L, 10_000L)
+        tracker.sample(true, 10_000L, 11_000L)
+        tracker.sample(true, 35_000L, 36_000L)
+        val event = tracker.finishCurrent(37_000L)
+        assertEquals(35_000L, event!!.listenedMs)
+        assertEquals(1, event.replayIndex)
+        assertFalse(event.skipped)
+    }
+
+    @Test fun recoveryAtSixtySecondsContinuesWithoutReplayOrSkip() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, durationMs = 120_000L)
+        tracker.sample(true, 0L, 0L)
+        tracker.sample(true, 60_000L, 60_000L)
+        tracker.onStreamRecovery(60_000L, 60_000L)
+        tracker.sample(true, 60_000L, 61_000L)
+        tracker.sample(true, 70_000L, 71_000L)
+        val event = tracker.finishCurrent(72_000L)
+        assertEquals(1, event!!.replayIndex)
+        assertEquals(70_000L, event.listenedMs)
+        assertFalse(event.skipped)
+    }
+
+    @Test fun repeatOneCreatesARealReplaySession() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, durationMs = 100_000L)
+        tracker.sample(true, 0L, 0L)
+        tracker.sample(true, 60_000L, 60_000L)
+        val first = tracker.startTrack(track("one"), 100_000L, "repeat", 0L, 60_000L, 61_000L)
+        assertNotNull(first)
+        assertFalse(first!!.skipped)
+        tracker.sample(true, 0L, 60_000L)
+        tracker.sample(true, 35_000L, 95_000L)
+        val second = tracker.finishCurrent(96_000L)
         assertEquals(2, second!!.replayIndex)
         assertTrue(second.isPositive)
     }
