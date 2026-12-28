@@ -102,7 +102,13 @@ internal class ExternalMusicDiscoveryClient(
                     else runCatching { listenBrainzMetadata(mbids) }.getOrDefault(emptyList())
                 }
             }
-            jobs.awaitAll().flatten()
+            val sourceResults = jobs.awaitAll()
+            val mixed = mutableListOf<ExternalTrackCandidate>()
+            val maxSize = sourceResults.maxOfOrNull { it.size } ?: 0
+            for (index in 0 until maxSize) {
+                sourceResults.forEach { source -> source.getOrNull(index)?.let(mixed::add) }
+            }
+            mixed
         }
 
         val deduped = candidates.asSequence()
@@ -113,6 +119,7 @@ internal class ExternalMusicDiscoveryClient(
 
         if (!settings.musicBrainzEnabled) return@withContext deduped
         val firstTrack = deduped.firstOrNull { it.title.isNotBlank() } ?: return@withContext deduped
+        if (firstTrack.recordingMbid != null) return@withContext deduped
         val canonical = runCatching { musicBrainzRecording(firstTrack.title, firstTrack.artist) }.getOrNull()
             ?: return@withContext deduped
         val index = deduped.indexOf(firstTrack)
@@ -207,6 +214,7 @@ internal class ExternalMusicDiscoveryClient(
         val title: String, val artist: String, val mbid: String, val confidence: Double
     )
 
+    @Synchronized
     private fun musicBrainzRecording(title: String, artist: String): CanonicalRecording? {
         val waitMs = (1_100L - (System.currentTimeMillis() - lastMusicBrainzRequestAtMs)).coerceAtLeast(0L)
         if (waitMs > 0L) Thread.sleep(waitMs)
@@ -222,7 +230,9 @@ internal class ExternalMusicDiscoveryClient(
         val credits = best.optJSONArray("artist-credit")
         val artistName = credits?.optJSONObject(0)?.optJSONObject("artist")?.optString("name").orEmpty().trim()
         if (!MBID_PATTERN.matches(id) || name.isBlank() || artistName.isBlank()) return null
-        return CanonicalRecording(name, artistName, id, best.optInt("score", 0).coerceIn(0, 100) / 100.0)
+        val score = best.optInt("score", 0).coerceIn(0, 100)
+        if (score < 75) return null
+        return CanonicalRecording(name, artistName, id, score / 100.0)
     }
 
     private fun getJson(url: HttpUrl, service: String): JSONObject {
