@@ -36,6 +36,10 @@ internal class SearchRequestCoordinator<T>(
         val expiresAtMs: Long
     )
 
+    /** A priority preemption is a retryable failed attempt, not caller cancellation. */
+    private class SearchRequestPreemptedException(message: String, cause: Throwable) :
+        Exception(message, cause)
+
     private class InFlight<T>(
         val result: CompletableDeferred<List<T>>,
         var waiterCount: Int,
@@ -125,7 +129,18 @@ internal class SearchRequestCoordinator<T>(
                             cacheSuccessfulNonEmptyResult(key, result)
                             request.result.complete(result)
                         } catch (error: Throwable) {
-                            request.result.completeExceptionally(error)
+                            val failure = if (
+                                error is kotlinx.coroutines.CancellationException &&
+                                error.message?.startsWith("NewPipe work preempted by ") == true
+                            ) {
+                                SearchRequestPreemptedException(
+                                    "Background catalogue request was preempted; a later refresh can retry it.",
+                                    error
+                                )
+                            } else {
+                                error
+                            }
+                            request.result.completeExceptionally(failure)
                             if (error is Error) throw error
                         } finally {
                             synchronized(lock) {
