@@ -72,7 +72,7 @@ class HomeDiscoveryView(
             setPadding(0, dp(7), 0, dp(3))
         })
         hero.addView(TextView(context).apply {
-            text = "Familiar favourites, new worlds, and music for every mood."
+            text = "Familiar favourites, emerging patterns, and unexpected discoveries."
             textSize = 12f
             setTextColor(muted)
             typeface = interfaceTypeface
