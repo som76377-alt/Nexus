@@ -26,8 +26,8 @@ data class HomeDiscoveryGroup(
 )
 
 /**
- * Home's local library shortcuts and category browser.
- * Category labels and search intents come from genre-buckets.json; this view does no networking.
+ * Home's local library shortcuts and open-ended discovery browser.
+ * Discovery labels are supplied dynamically by the library analysis layer; this view does no networking.
  */
 class HomeDiscoveryView(
     context: Context,
@@ -103,7 +103,7 @@ class HomeDiscoveryView(
         addView(shortcutsScroll, LayoutParams(-1, dp(52)))
 
         addView(TextView(context).apply {
-            text = "Explore by sound"
+            text = "Patterns from your listening"
             textSize = 18f
             setTextColor(ink)
             typeface = boldTypeface
