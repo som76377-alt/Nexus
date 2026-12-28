@@ -20,7 +20,7 @@ internal data class AudioEmbedding(
     val modelId: String,
     val modelVersion: String
 ) {
-    fun isUsable(): Boolean = values.size >= 8 && values.all { it.isFinite() }
+    fun isUsable(): Boolean = modelId.isNotBlank() && modelVersion.isNotBlank() && values.size >= 8 && values.all { it.isFinite() }
 }
 
 /**
@@ -90,23 +90,28 @@ internal object RecommendationIntelligence {
                 profile to positive
             }
         }
+        val totalProfileWeight = profileWeights.sumOf { it.second }
         val recentArtistWeights = recentTracks.mapNotNull { normalizeArtistName(it.artist) }
-            .withIndex().associate { it.value to (10 - it.index.coerceAtMost(9)) }
+            .distinct().take(10).mapIndexed { index, artist -> artist to (10 - index) }.toMap()
         val savedArtists = savedTracks.mapNotNull { normalizeArtistName(it.artist) }.toSet()
         val seen = history.mapTo(hashSetOf()) { it.track.url }
-        val candidatesByUrl = candidates.asSequence()
+        val uniqueCandidates = candidates.asSequence()
             .filter { it.url.isNotBlank() && it.url !in dismissedUrls }
             .distinctBy { it.url }
-            .mapNotNull { track ->
-                val sound = provider.profile(track) ?: return@mapNotNull null
+            .toList()
+        val profiles = uniqueCandidates.associate { it.url to provider.profile(it) }
+        val candidatesByUrl = uniqueCandidates.mapNotNull { track ->
+                val sound = profiles[track.url] ?: return@mapNotNull null
                 val artist = normalizeArtistName(track.artist)
                 val artistAffinity = artist?.let {
                     (recentArtistWeights[it] ?: 0) * 0.025 +
                         if (it in savedArtists) 0.20 else 0.0
                 } ?: 0.0
-                val similar = profileWeights.maxOfOrNull { (profile, weight) ->
-                    soundSimilarity(sound, profile) * weight
-                } ?: 0.0
+                val similar = if (totalProfileWeight > 0.0) {
+                    profileWeights.sumOf { (profile, weight) ->
+                        soundSimilarity(sound, profile) * weight
+                    } / totalProfileWeight
+                } else 0.0
                 val repeatPenalty = if (track.url in seen) 0.22 else 0.0
                 val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0) / 100.0
                 val score = similar.coerceIn(0.0, 1.0) * 0.58 + artistAffinity +
@@ -128,8 +133,8 @@ internal object RecommendationIntelligence {
             val next = remaining.maxByOrNull { candidate ->
                 val artist = normalizeArtistName(candidate.track.artist)
                 val artistPenalty = (artist?.let { artistCounts[it] } ?: 0) * 0.18
-                val previous = output.lastOrNull()?.let { provider.profile(it.track) }
-                val current = provider.profile(candidate.track)
+                val previous = output.lastOrNull()?.let { profiles[it.track.url] }
+                val current = profiles[candidate.track.url]
                 val transitionPenalty = if (previous != null && current != null) {
                     soundSimilarity(previous, current) * 0.12
                 } else 0.0
@@ -148,13 +153,14 @@ internal object RecommendationIntelligence {
     ): List<CatalogTrack> {
         val remaining = tracks.distinctBy { it.url }.toMutableList()
         if (remaining.size < 3) return remaining
+        val profiles = remaining.associate { it.url to provider.profile(it) }
         val result = mutableListOf(remaining.removeAt(0))
         val artistCounts = mutableMapOf<String, Int>()
         normalizeArtistName(result.first().artist)?.let { artistCounts[it] = 1 }
         while (remaining.isNotEmpty()) {
-            val previous = provider.profile(result.last())
+            val previous = profiles[result.last().url]
             val next = remaining.minByOrNull { candidate ->
-                val profile = provider.profile(candidate)
+                val profile = profiles[candidate.url]
                 val similarity = if (previous != null && profile != null) {
                     soundSimilarity(previous, profile)
                 } else 0.0
@@ -171,7 +177,7 @@ internal object RecommendationIntelligence {
 
     internal fun soundSimilarity(a: SoundProfile, b: SoundProfile): Double {
         if (a.embedding.isNotEmpty() && b.embedding.isNotEmpty() &&
-            a.embedding.size == b.embedding.size
+            a.embedding.size == b.embedding.size && a.modelVersion == b.modelVersion
         ) {
             return cosine(a.embedding, b.embedding)
         }
