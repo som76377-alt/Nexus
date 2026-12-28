@@ -124,9 +124,11 @@ internal class PlaybackListeningTracker {
         } else {
             0.0
         }
+        val completedShortTrack = session.durationMs > 0L &&
+            ratio >= ListeningSessionSummary.FULL_LISTEN_RATIO
         val skipped = isTrackTransition &&
             session.listenedMs < ListeningSessionSummary.SKIP_WINDOW_MS &&
-            ratio < 0.30
+            !completedShortTrack
         return ListeningSessionSummary(
             track = session.track,
             startedAtMs = session.startedAtMs.takeIf { it > 0L } ?: wallClockMs,
