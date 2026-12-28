@@ -53,6 +53,23 @@ class PcmSoundFeatureExtractorTest {
         assertNull(provider.profile(track()))
     }
 
+    @Test
+    fun rejectsNonFinitePcmInsteadOfReturningCorruptFeatures() {
+        val samples = sineWave(440.0)
+        samples[100] = Float.NaN
+        assertNull(PcmSoundFeatureExtractor.embed(samples, 16_000))
+    }
+
+    @Test
+    fun longInputIsAcceptedWithoutExpandingAnalysisBeyondTheBoundedWindow() {
+        val samples = FloatArray(16_000 * 45) { index ->
+            sin(2.0 * PI * 440.0 * index / 16_000.0).toFloat()
+        }
+        val embedding = PcmSoundFeatureExtractor.embed(samples, 16_000)
+        assertNotNull(embedding)
+        assertEquals(38, embedding!!.values.size)
+    }
+
     private fun sineWave(frequency: Double): FloatArray =
         FloatArray(16_000) { index ->
             sin(2.0 * PI * frequency * index / 16_000.0).toFloat()
