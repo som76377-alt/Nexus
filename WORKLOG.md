@@ -349,3 +349,8 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Added regression tests for open-vocabulary clusters, arbitrary pool counts, PCM feature extraction, and metadata-only labelling.
 - Important boundary: the DSP implementation is not connected to Nexus's remote playback pipeline and is not yet used to rank YouTube catalogue tracks. It is ready for a permitted local/licensed PCM source. MERIT, CLAP, OpenL3, Essentia, and YAMNet neural models are still not integrated; no measured model has been selected.
 - No changes to playback resolver/provider order, rooms, Supabase, updater, signing/release workflow, or SPEC.md. Device-level sound quality, runtime, RAM, battery and low-network behavior remain UNVERIFIED. Exact-head CI is pending.
+
+
+- Follow-up cleanup: removed the remaining fixed genre asset and loader, renamed mixer input to dynamic candidate pools, and changed Home copy to avoid implying fixed mood categories.
+- Added a PCM-backed provider test proving DSP profiles are produced only when the caller supplies a permitted buffer; missing PCM returns no profile rather than a guessed acoustic result.
+- Final branch head for this slice is being validated by exact-head Android CI; no APK is claimed until that run completes.
