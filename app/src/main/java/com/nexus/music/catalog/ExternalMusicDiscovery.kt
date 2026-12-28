@@ -230,7 +230,7 @@ internal class ExternalMusicDiscoveryClient(
     }
 
     private fun escapeLucene(value: String): String = value.replace("\\\\", "\\\\\\\\").replace("\\"", "\\\\\\"")
-    private fun normalizeExternal(value: String): String = value.lowercase().replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+    private fun normalizeExternal(value: String): String = value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     private companion object {
         val MBID_PATTERN = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
