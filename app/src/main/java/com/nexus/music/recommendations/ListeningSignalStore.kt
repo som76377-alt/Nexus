@@ -137,17 +137,6 @@ internal class ListeningSignalStore(context: android.content.Context) {
         writeSignals(next)
     }
 
-    fun recordSaved(track: CatalogTrack, nowMs: Long = System.currentTimeMillis()) = synchronized(lock) {
-        val next = (readSignals() + ListeningSignal(track, nowMs, 0L, 0L, false, false, 0))
-            .takeLast(MAX_EVENTS)
-        writeSignals(next)
-        preferences.edit().putString(LAST_ACTION_KEY, "saved").putString(LAST_ACTION_TRACK_KEY, track.url).apply()
-    }
-
-    fun recordDismissed(track: CatalogTrack) = synchronized(lock) {
-        preferences.edit().putString(LAST_ACTION_KEY, "dismissed").putString(LAST_ACTION_TRACK_KEY, track.url).apply()
-    }
-
     private fun readSignals(): List<ListeningSignal> {
         val raw = preferences.getString(EVENTS_KEY, null) ?: return emptyList()
         return runCatching {
@@ -205,8 +194,6 @@ internal class ListeningSignalStore(context: android.content.Context) {
 
     private companion object {
         const val EVENTS_KEY = "events_v1"
-        const val LAST_ACTION_KEY = "last_explicit_action"
-        const val LAST_ACTION_TRACK_KEY = "last_explicit_action_track"
         const val MAX_EVENTS = 1_000
     }
 }
