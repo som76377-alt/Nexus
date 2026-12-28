@@ -24,8 +24,7 @@ internal data class ExternalMusicSourceSettings(
 
 internal class ExternalMusicSourceSettingsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
-        "nexus_external_music_sources_v1",
-        Context.MODE_PRIVATE
+        "nexus_external_music_sources_v1", Context.MODE_PRIVATE
     )
 
     fun read() = ExternalMusicSourceSettings(
@@ -55,12 +54,6 @@ internal data class ExternalTrackCandidate(
     val recordingMbid: String? = null
 )
 
-/**
- * Real external music-intelligence adapters:
- * Last.fm similar-track/artist discovery, ListenBrainz collaborative recommendations
- * and bulk metadata, and MusicBrainz canonical recording identity enrichment.
- * All results remain metadata candidates; playback uses Nexus's existing resolver.
- */
 internal class ExternalMusicDiscoveryClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -68,13 +61,16 @@ internal class ExternalMusicDiscoveryClient(
         .callTimeout(9, TimeUnit.SECONDS)
         .build()
 ) {
+    @Volatile private var lastMusicBrainzRequestAtMs = 0L
+
     suspend fun discover(
         seeds: List<CatalogTrack>,
         settings: ExternalMusicSourceSettings,
         limit: Int = 18
     ): List<ExternalTrackCandidate> = withContext(Dispatchers.IO) {
-        val seedTracks = seeds.distinctBy { normalizeExternal(it.title) + "|" + normalizeExternal(it.artist.orEmpty()) }
-            .take(5)
+        val seedTracks = seeds.distinctBy {
+            normalizeExternal(it.title) + "|" + normalizeExternal(it.artist.orEmpty())
+        }.take(5)
         if (seedTracks.isEmpty()) return@withContext emptyList()
 
         val candidates = coroutineScope {
@@ -94,7 +90,7 @@ internal class ExternalMusicDiscoveryClient(
                     }
                 }
             }
-            if (settings.listenBrainzEnabled && settings.listenBrainzUsername.isNotBlank()) {
+            if (settings.listenBrainzEnabled && isValidListenBrainzUsername(settings.listenBrainzUsername)) {
                 jobs += async(Dispatchers.IO) {
                     val mbids = runCatching {
                         listenBrainzRecommendations(settings.listenBrainzUsername, 20)
@@ -142,8 +138,10 @@ internal class ExternalMusicDiscoveryClient(
                 val name = item.optString("name").trim()
                 val artistName = item.optJSONObject("artist")?.optString("name").orEmpty().trim()
                 if (name.isNotBlank() && artistName.isNotBlank()) add(
-                    ExternalTrackCandidate(name, artistName, "Last.fm similar tracks",
-                        item.optString("match").toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 0.5)
+                    ExternalTrackCandidate(
+                        name, artistName, "Last.fm similar tracks",
+                        item.optString("match").toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 0.5
+                    )
                 )
             }
         }
@@ -165,7 +163,9 @@ internal class ExternalMusicDiscoveryClient(
 
     private fun listenBrainzRecommendations(username: String, limit: Int): List<String> {
         val url = HttpUrl.Builder().scheme("https").host("api.listenbrainz.org")
-            .addPathSegments("1/cf/recommendation/user/\${username.trim()}/recording")
+            .addPathSegments("1/cf/recommendation/user")
+            .addPathSegment(username.trim())
+            .addPathSegment("recording")
             .addQueryParameter("count", limit.toString()).build()
         val rows = getJson(url, "ListenBrainz").optJSONObject("payload")?.optJSONArray("mbids") ?: JSONArray()
         return buildList {
@@ -200,10 +200,15 @@ internal class ExternalMusicDiscoveryClient(
         }
     }
 
-    private data class CanonicalRecording(val title: String, val artist: String, val mbid: String, val confidence: Double)
+    private data class CanonicalRecording(
+        val title: String, val artist: String, val mbid: String, val confidence: Double
+    )
 
     private fun musicBrainzRecording(title: String, artist: String): CanonicalRecording? {
-        val query = "recording:\\"\${escapeLucene(title)}\\" AND artist:\\"\${escapeLucene(artist)}\\""
+        val waitMs = (1_100L - (System.currentTimeMillis() - lastMusicBrainzRequestAtMs)).coerceAtLeast(0L)
+        if (waitMs > 0L) Thread.sleep(waitMs)
+        lastMusicBrainzRequestAtMs = System.currentTimeMillis()
+        val query = "recording:\"" + escapeLucene(title) + "\" AND artist:\"" + escapeLucene(artist) + "\""
         val url = HttpUrl.Builder().scheme("https").host("musicbrainz.org").addPathSegments("ws/2/recording")
             .addQueryParameter("query", query).addQueryParameter("fmt", "json")
             .addQueryParameter("limit", "3").build()
@@ -222,15 +227,21 @@ internal class ExternalMusicDiscoveryClient(
             .header("User-Agent", "NexusAndroid/1.0 (music discovery; https://github.com/som76377-alt/Nexus)")
             .build()
         http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("$service returned HTTP \${response.code}")
-            val json = JSONObject(response.body?.string() ?: throw IOException("$service returned an empty response"))
-            if (json.has("error")) throw IOException("$service API error \${json.opt("error")}: \${json.optString("message")}")
+            if (!response.isSuccessful) throw IOException(service + " returned HTTP " + response.code)
+            val json = JSONObject(response.body?.string() ?: throw IOException(service + " returned an empty response"))
+            if (json.has("error")) throw IOException(service + " API error " + json.opt("error") + ": " + json.optString("message"))
             return json
         }
     }
 
-    private fun escapeLucene(value: String): String = value.replace("\\\\", "\\\\\\\\").replace("\\"", "\\\\\\"")
-    private fun normalizeExternal(value: String): String = value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private fun escapeLucene(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun normalizeExternal(value: String): String =
+        value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    private fun isValidListenBrainzUsername(value: String): Boolean =
+        value.length in 1..64 && value.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }
 
     private companion object {
         val MBID_PATTERN = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
