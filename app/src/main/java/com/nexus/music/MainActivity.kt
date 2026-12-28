@@ -1608,7 +1608,7 @@ class MainActivity : Activity() {
                         val query = if (candidate.title.isBlank()) {
                             "${candidate.artist} official audio"
                         } else {
-                            "\" ${candidate.title}\" \"${candidate.artist}\" official audio"
+                            "${candidate.title} ${candidate.artist} official audio"
                         }.trim()
                         if (query.isBlank()) return@mapNotNull null
                         val id = "external-${candidate.source.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-${(candidate.title + candidate.artist).hashCode().toUInt().toString(16)}"
@@ -1677,7 +1677,7 @@ class MainActivity : Activity() {
 
                 fun renderLoadedFeed() {
                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
-                    val loadedSpecs = homeShelfSpecs.take(nextHomeShelfIndex)
+                    val loadedSpecs = pageToFetch
                     val discoveryMemory = homeDiscoveryMemory.snapshot()
                     val bucketResults = loadedSpecs.associate { spec ->
                         val snapshot = homeSnapshots[spec.id]
