@@ -61,6 +61,7 @@ internal class PriorityAdmissionQueue {
     private data class Waiter(
         var priority: ExtractorWorkPriority,
         val ownerJob: Job?,
+        val cancellationJob: Job?,
         val signal: CompletableDeferred<Unit> = CompletableDeferred(),
         var granted: Boolean = false
     )
@@ -70,7 +71,8 @@ internal class PriorityAdmissionQueue {
     private val promotedJobs = mutableSetOf<Job>()
     private var occupied = false
     private var activePriority = ExtractorWorkPriority.BACKGROUND
-    private var activeJob: Job? = null
+    private var activeOwnerJob: Job? = null
+    private var activeCancellationJob: Job? = null
 
     internal val activePriorityForTest: ExtractorWorkPriority
         get() = synchronized(monitor) { activePriority }
@@ -80,7 +82,7 @@ internal class PriorityAdmissionQueue {
 
     /** Promote one matching speculative owner without cancelling or duplicating its extraction. */
     fun promote(ownerJob: Job): Boolean = synchronized(monitor) {
-        if (activeJob === ownerJob) {
+        if (activeOwnerJob === ownerJob) {
             activePriority = ExtractorWorkPriority.FOREGROUND
             return@synchronized true
         }
@@ -105,21 +107,27 @@ internal class PriorityAdmissionQueue {
         priority: ExtractorWorkPriority,
         ownerJob: Job? = null,
         block: suspend () -> T
-    ): T = kotlinx.coroutines.supervisorScope {
-        // The queue must own a cancellable lease child, not the Home shelf sequencer.
-        // A foreground request can then preempt this extraction while the parent runner
-        // recovers and advances to the next shelf. Explicit shared-worker owners stay intact.
-        val leaseOwner = ownerJob ?: currentCoroutineContext()[Job]
-        acquire(priority, leaseOwner)
-        try {
-            currentCoroutineContext().ensureActive()
-            block()
-        } finally {
-            release()
+    ): T {
+        // Promotion follows the caller/shared-worker identity. Cancellation targets a child
+        // lease scope for ordinary callers, so preemption cannot cancel a Home page sequencer.
+        val callerOwner = ownerJob ?: currentCoroutineContext()[Job]
+        return kotlinx.coroutines.supervisorScope {
+            val cancellationOwner = ownerJob ?: currentCoroutineContext()[Job]
+            acquire(priority, callerOwner, cancellationOwner)
+            try {
+                currentCoroutineContext().ensureActive()
+                block()
+            } finally {
+                release()
+            }
         }
     }
 
-    private suspend fun acquire(priority: ExtractorWorkPriority, ownerJob: Job?) {
+    private suspend fun acquire(
+        priority: ExtractorWorkPriority,
+        ownerJob: Job?,
+        cancellationJob: Job?
+    ) {
         val waiter = synchronized(monitor) {
             val effectivePriority = if (ownerJob != null && promotedJobs.remove(ownerJob)) {
                 ExtractorWorkPriority.FOREGROUND
@@ -129,10 +137,11 @@ internal class PriorityAdmissionQueue {
             if (!occupied && waiters.isEmpty()) {
                 occupied = true
                 activePriority = effectivePriority
-                activeJob = ownerJob
+                activeOwnerJob = ownerJob
+                activeCancellationJob = cancellationJob
                 return
             }
-            Waiter(effectivePriority, ownerJob).also { candidate ->
+            Waiter(effectivePriority, ownerJob, cancellationJob).also { candidate ->
                 val insertion = waiters.indexOfFirst {
                     it.priority.ordinal > candidate.priority.ordinal
                 }
@@ -142,7 +151,7 @@ internal class PriorityAdmissionQueue {
 
         // Cancellation handlers can release the lease, so never cancel while holding the monitor.
         val preemptedJob = synchronized(monitor) {
-            activeJob.takeIf { waiter.priority.ordinal < activePriority.ordinal }
+            activeCancellationJob.takeIf { waiter.priority.ordinal < activePriority.ordinal }
         }
         preemptedJob?.cancel(
             ExtractorWorkPreemptedException("NewPipe work preempted by ${priority.name.lowercase()} request")
@@ -176,14 +185,16 @@ internal class PriorityAdmissionQueue {
         val next = waiters.firstOrNull()
         if (next == null) {
             occupied = false
-            activeJob = null
+            activeOwnerJob = null
+            activeCancellationJob = null
             activePriority = ExtractorWorkPriority.BACKGROUND
             return null
         }
         waiters.removeAt(0)
         next.granted = true
         activePriority = next.priority
-        activeJob = next.ownerJob
+        activeOwnerJob = next.ownerJob
+        activeCancellationJob = next.cancellationJob
         occupied = true
         return next
     }
