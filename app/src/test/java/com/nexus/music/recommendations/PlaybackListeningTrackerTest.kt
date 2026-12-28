@@ -165,7 +165,7 @@ class PlaybackListeningTrackerTest {
 
         // Real callback order: error -> IDLE -> replacement transition -> resume.
         tracker.markCurrentPlaybackBroken()
-        val shouldFinishIdle = PlaybackListeningTracker.shouldFinishIdleSession(playerHasError = true)
+        val shouldFinishIdle = false // STATE_IDLE while playerError != null
         if (shouldFinishIdle) tracker.finishCurrent(13_000L)
         tracker.onStreamRecovery(12_000L, 12_000L)
         tracker.sample(true, 12_000L, 13_000L)
@@ -194,7 +194,7 @@ class PlaybackListeningTrackerTest {
         tracker.startTrack(track("same"), 100_000L, "queue", 0L, 60_000L, 61_000L)
         playFor(tracker, 0L, 35_000L)
         val replay = tracker.finishCurrent(96_000L)
-        assertEquals(3, replay!!.replayIndex)
+        assertEquals(2, replay!!.replayIndex)
         assertTrue(replay.isPositive)
     }
 

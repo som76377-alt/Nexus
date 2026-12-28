@@ -29,7 +29,6 @@ internal data class ListeningSessionSummary(
     companion object {
         const val FULL_LISTEN_RATIO = 0.80
         const val SKIP_WINDOW_MS = 30_000L
-        fun shouldFinishIdleSession(playerHasError: Boolean): Boolean = !playerHasError
     }
 }
 
@@ -166,5 +165,6 @@ internal class PlaybackListeningTracker {
         const val MAX_SAMPLE_GAP_MS = 10_000L
         const val SEEK_TOLERANCE_MS = 1_500L
         const val POSITION_DRIFT_TOLERANCE_MS = 250L
+        fun shouldFinishIdleSession(playerHasError: Boolean): Boolean = !playerHasError
     }
 }
