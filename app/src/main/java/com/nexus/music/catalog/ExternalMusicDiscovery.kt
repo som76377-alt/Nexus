@@ -61,7 +61,7 @@ internal class ExternalMusicDiscoveryClient(
         .callTimeout(9, TimeUnit.SECONDS)
         .build(),
     private val lastFmBaseUrl: HttpUrl = HttpUrl.Builder().scheme("https").host("ws.audioscrobbler.com").build(),
-    private val listenBrainzBaseUrl: HttpUrl = listenBrainzBaseUrl.newBuilder().build(),
+    private val listenBrainzBaseUrl: HttpUrl = HttpUrl.Builder().scheme("https").host("api.listenbrainz.org").build(),
     private val musicBrainzBaseUrl: HttpUrl = HttpUrl.Builder().scheme("https").host("musicbrainz.org").build()
 ) {
     @Volatile private var lastMusicBrainzRequestAtMs = 0L
