@@ -6,12 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
 
-data class GenreBucket(
-    val id: String,
-    val label: String,
-    val query: String
-)
-
 /**
  * Taste/exploration mixer. Candidate pools are discovered at runtime; no minimum
  * number of genre buckets or predefined category inventory is required.
@@ -19,13 +13,13 @@ data class GenreBucket(
 object RecommendationMixer {
     fun mix(
         tasteTracks: List<CatalogTrack>,
-        genreTracks: Map<String, List<CatalogTrack>>,
+        candidatePools: Map<String, List<CatalogTrack>>,
         seed: Long,
         excludedIds: Set<String>,
         limit: Int = 20
     ): List<CatalogTrack> {
         if (limit <= 0) return emptyList()
-        val buckets = genreTracks.entries
+        val pools = candidatePools.entries
             .filter { it.key.isNotBlank() && it.value.isNotEmpty() }
             .shuffled(Random(seed))
         val random = Random(seed xor 0x4E45585553L)
@@ -44,7 +38,7 @@ object RecommendationMixer {
 
         // Rotate through however many independent candidate pools are available. A single
         // pool is valid; an empty pool simply leaves the ranked taste list intact.
-        val shuffledPools = buckets.map { it.value.shuffled(random) }
+        val shuffledPools = pools.map { it.value.shuffled(random) }
         var poolIndex = 0
         val poolOffsets = IntArray(shuffledPools.size)
         while (exploration.size < explorationLimit && shuffledPools.isNotEmpty()) {
