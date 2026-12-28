@@ -37,7 +37,7 @@ object RecommendationMixer {
             .filter { it.url.isNotBlank() && it.url !in seen }
             .distinctBy { it.url }
             .toList()
-            .shuffled(random)
+            // tasteTracks arrive already ranked; randomizing them discards the ranker's work.
             .take((limit * 0.60f).toInt())
             .onEach { seen += it.url }
 
@@ -71,7 +71,27 @@ object RecommendationMixer {
             seen += candidate.url
         }
 
-        return (taste + exploration).shuffled(random).take(limit)
+        // Interleave ranked taste with exploration without changing taste's relative order.
+        val mixed = mutableListOf<CatalogTrack>()
+        var tasteIndex = 0
+        var explorationIndex = 0
+        while (mixed.size < limit &&
+            (tasteIndex < taste.size || explorationIndex < exploration.size)
+        ) {
+            repeat(3) {
+                if (tasteIndex < taste.size && mixed.size < limit) mixed += taste[tasteIndex++]
+            }
+            repeat(2) {
+                if (explorationIndex < exploration.size && mixed.size < limit) {
+                    mixed += exploration[explorationIndex++]
+                }
+            }
+        }
+        while (tasteIndex < taste.size && mixed.size < limit) mixed += taste[tasteIndex++]
+        while (explorationIndex < exploration.size && mixed.size < limit) {
+            mixed += exploration[explorationIndex++]
+        }
+        return mixed.take(limit)
     }
 }
 
