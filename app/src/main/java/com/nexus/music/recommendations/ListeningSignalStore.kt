@@ -52,7 +52,7 @@ internal class PlaybackListeningTracker {
         val sameTrack = current?.track?.url == sourceId
 
         if (current != null && (!hasTrack || !sameTrack || playbackState == STATE_ENDED)) {
-            finished = finish(current, completed = playbackState == STATE_ENDED, wallClockMs)
+            finished = finish(current, completed = playbackState == STATE_ENDED, wallClockMs, classifySkip = hasTrack && !sameTrack)
             active = null
         }
 
@@ -95,13 +95,13 @@ internal class PlaybackListeningTracker {
     fun flush(wallClockMs: Long): ListeningSignal? {
         val current = active ?: return null
         active = null
-        return finish(current, completed = false, wallClockMs)
+        return finish(current, completed = false, wallClockMs, classifySkip = false)
     }
 
-    private fun finish(session: ActiveSession, completed: Boolean, wallClockMs: Long): ListeningSignal {
+    private fun finish(session: ActiveSession, completed: Boolean, wallClockMs: Long, classifySkip: Boolean): ListeningSignal {
         val durationMs = (session.track.durationSeconds ?: 0L) * 1_000L
         val ratio = if (durationMs > 0L) session.listenedMs.toDouble() / durationMs else 0.0
-        val skipped = !completed && session.listenedMs < 30_000L && ratio < 0.25
+        val skipped = classifySkip && !completed && session.listenedMs < 30_000L && ratio < 0.25
         val replayIndex = (sessionCounts[session.track.url] ?: 0) + 1
         sessionCounts[session.track.url] = replayIndex
         return ListeningSignal(
