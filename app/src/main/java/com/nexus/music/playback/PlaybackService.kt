@@ -1,6 +1,7 @@
 package com.nexus.music.playback
 
 import android.os.Build
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
@@ -18,6 +19,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -26,6 +29,8 @@ import androidx.media3.session.MediaSessionService
 import com.nexus.music.BuildConfig
 import com.nexus.music.catalog.AudioNetworkPolicy
 import com.nexus.music.catalog.NexusCatalog
+import com.nexus.music.catalog.PcmSoundFeatureExtractor
+import com.nexus.music.catalog.PlaybackSoundProfileStore
 import com.nexus.music.catalog.StreamAddressFamily
 import com.nexus.music.catalog.StreamProvider
 import com.nexus.music.rooms.AndroidRoomNetworkMonitor
@@ -50,6 +55,9 @@ import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Owns the one ExoPlayer, its MediaSession and the room coordinator.
@@ -64,6 +72,10 @@ class PlaybackService : MediaSessionService() {
     private var roomsApi: RoomsApi? = null
     private var playbackNetworkRegistration: AutoCloseable? = null
     private lateinit var serviceScope: CoroutineScope
+    private val soundAnalysisExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NexusSoundAnalysis").apply { isDaemon = true }
+    }
+    private val soundAnalysisPending = AtomicBoolean(false)
 
     companion object {
         private const val USER_AGENT =
@@ -132,8 +144,45 @@ class PlaybackService : MediaSessionService() {
         )
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(cachedDataSourceFactory)
-        val renderersFactory = DefaultRenderersFactory(this)
-            .setEnableDecoderFallback(true)
+        val activeAudioSourceId = AtomicReference<String?>(null)
+        val audioIsPlaying = AtomicBoolean(false)
+        val soundProfileStore = PlaybackSoundProfileStore(this)
+        val soundTap = PlaybackAudioFeatureTap(
+            sourceId = activeAudioSourceId::get,
+            isPlaying = audioIsPlaying::get
+        ) { sourceId, samples, sampleRateHz, channels ->
+            // Never run FFT work on Media3's audio thread. Keep only one pending window so
+            // slow devices skip analysis windows rather than building an unbounded work queue.
+            if (soundAnalysisPending.compareAndSet(false, true)) {
+                runCatching {
+                    soundAnalysisExecutor.execute {
+                        try {
+                            PcmSoundFeatureExtractor.profile(samples, sampleRateHz, channels)
+                                ?.let { soundProfileStore.put(sourceId, it) }
+                        } finally {
+                            soundAnalysisPending.set(false)
+                        }
+                    }
+                }.onFailure { soundAnalysisPending.set(false) }
+            }
+        }
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean,
+                enableOffload: Boolean
+            ): AudioSink {
+                // Offload bypasses PCM processors. Keep the identity tap in the decoded PCM
+                // path; it does not alter samples sent to AudioTrack.
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setOffloadMode(DefaultAudioSink.OFFLOAD_MODE_DISABLED)
+                    .setAudioProcessors(arrayOf(soundTap))
+                    .build()
+            }
+        }.setEnableDecoderFallback(true)
 
         // The Media3 default waits for about 1 second of buffered audio before first output.
         // Start sooner when the first bytes arrive, while retaining a larger rebuffer threshold
@@ -159,6 +208,8 @@ class PlaybackService : MediaSessionService() {
             }
 
         player = exoPlayer
+        activeAudioSourceId.set(exoPlayer.currentMediaItem?.mediaId?.takeIf(String::isNotBlank))
+        audioIsPlaying.set(exoPlayer.isPlaying)
         val catalog = NexusCatalog.repository(this)
         val audioCacheLookup = PersistentAudioCacheLookup(this)
         val cachedAudioResolver = CachedAudioResolver(
@@ -298,8 +349,13 @@ class PlaybackService : MediaSessionService() {
             }
         })
         exoPlayer.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                audioIsPlaying.set(isPlaying)
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val currentSource = mediaItem?.mediaId.orEmpty()
+                activeAudioSourceId.set(currentSource.takeIf(String::isNotBlank))
                 failedProvidersBySource.keys.removeAll { it != currentSource }
                 if (activeRecoverySource != null && currentSource != activeRecoverySource) {
                     mutableRecoveryStatus.value = null
@@ -425,6 +481,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         playbackNetworkRegistration?.close()
         playbackNetworkRegistration = null
+        soundAnalysisExecutor.shutdownNow()
         if (activeRoomController.value === roomController) {
             activeRoomController.value = null
         }
