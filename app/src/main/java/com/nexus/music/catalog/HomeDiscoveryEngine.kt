@@ -15,8 +15,11 @@ internal object HomeDiscoveryEngine {
     private const val MAX_DYNAMIC_SHELVES = 40
     private const val ARTISTS_PER_EXPANSION = 4
 
-    fun discoveredGroups(tracks: List<CatalogTrack>): List<HomeDiscoveryGroup> {
-        val clusters = SoundClusterDiscovery.discover(tracks)
+    fun discoveredGroups(
+        tracks: List<CatalogTrack>,
+        provider: AudioFeatureProvider = MetadataSoundFeatureProvider
+    ): List<HomeDiscoveryGroup> {
+        val clusters = SoundClusterDiscovery.discover(tracks, provider = provider)
         val categories = clusters.mapNotNull { cluster ->
             val queryTerms = cluster.descriptorTerms.take(4)
             if (queryTerms.isEmpty()) return@mapNotNull null
@@ -40,7 +43,8 @@ internal object HomeDiscoveryEngine {
         recentTracks: List<CatalogTrack>,
         savedTracks: List<CatalogTrack>,
         memory: HomeDiscoveryMemory,
-        seed: Long
+        seed: Long,
+        provider: AudioFeatureProvider = MetadataSoundFeatureProvider
     ): List<HomeShelfSpec> {
         val random = Random(seed)
         val libraryTracks = (savedTracks + recentTracks).distinctBy { it.url }
@@ -53,7 +57,7 @@ internal object HomeDiscoveryEngine {
             .distinctBy { normalizeArtistName(it) }
             .take(4)
 
-        val soundClusters = SoundClusterDiscovery.discover(libraryTracks)
+        val soundClusters = SoundClusterDiscovery.discover(libraryTracks, provider = provider)
         val soundQueries = soundClusters.mapNotNull { cluster ->
             val terms = cluster.descriptorTerms.take(4)
             if (terms.isEmpty()) return@mapNotNull null
