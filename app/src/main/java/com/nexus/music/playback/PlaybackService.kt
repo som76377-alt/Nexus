@@ -192,7 +192,7 @@ class PlaybackService : MediaSessionService() {
             val track = catalogTrack(item)
             if (track == null) {
                 persistListeningSession(
-                    playbackListeningTracker.finishCurrent(System.currentTimeMillis(), isTrackTransition = true)
+                    playbackListeningTracker.finishCurrent(System.currentTimeMillis())
                 )
                 return
             }
@@ -385,7 +385,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
                     persistListeningSession(
                         playbackListeningTracker.finishCurrent(System.currentTimeMillis())
                     )
