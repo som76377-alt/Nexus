@@ -1804,22 +1804,24 @@ class MainActivity : Activity() {
 
     private fun showRecommendationLab() {
         if (!BuildConfig.DEBUG) return
+        val candidateSnapshot = homeSnapshots.values.flatMap { it.pool }.distinctBy { it.url }
         recommendationStatusText?.apply {
             text = "Comparing recommendation engines…"
             visibility = View.VISIBLE
         }
         activityScope.launch {
             val report = withContext(Dispatchers.IO) {
-                val candidates = homeSnapshots.values.flatMap { it.pool }.distinctBy { it.url }
+                val candidates = candidateSnapshot
                 val recent = libraryStore.recentTracks()
                 val saved = libraryStore.savedTracks()
                 val memory = homeDiscoveryMemory.snapshot()
                 val baseline = HomeDiscoveryEngine.rankTracks(
                     candidates, memory, recent, saved, seed = 0x4E45585553L
                 ).take(10)
+                val listening = listeningBehavior.snapshot()
                 val advanced = RecommendationIntelligence.rank(
                     candidates = candidates,
-                    listening = listeningBehavior.snapshot(),
+                    listening = listening,
                     recentTracks = recent,
                     savedTracks = saved,
                     dismissedUrls = memory.dismissedTrackUrls,
@@ -1827,7 +1829,7 @@ class MainActivity : Activity() {
                 )
                 buildString {
                     appendLine("Candidate pool: ${candidates.size}")
-                    appendLine("Listening records: ${listeningBehavior.snapshot().size}")
+                    appendLine("Listening records: ${listening.size}")
                     appendLine("Feature provider: metadata inference (not waveform analysis)")
                     appendLine()
                     appendLine("CURRENT BASELINE")
