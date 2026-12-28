@@ -73,6 +73,26 @@ class ExternalMusicDiscoveryClientTest {
             assertTrue(results.any { it.title == "Collaborative Track" && it.source.startsWith("ListenBrainz") })
             assertTrue(results.any { it.artist == "Adjacent Artist" && it.title.isBlank() })
             assertEquals(5, server.requestCount)
+            client.discover(
+                seeds = listOf(
+                    CatalogTrack(
+                        url = "https://www.youtube.com/watch?v=seed123",
+                        title = "Seed Track",
+                        artist = "Seed Artist",
+                        thumbnailUrl = null,
+                        durationSeconds = 210L,
+                        viewCount = null
+                    )
+                ),
+                settings = ExternalMusicSourceSettings(
+                    lastFmEnabled = true,
+                    lastFmApiKey = "test-key",
+                    listenBrainzEnabled = true,
+                    listenBrainzUsername = "listener_01",
+                    musicBrainzEnabled = true
+                )
+            )
+            assertEquals("Cached results must avoid repeating provider requests", 5, server.requestCount)
         } finally {
             server.shutdown()
         }
