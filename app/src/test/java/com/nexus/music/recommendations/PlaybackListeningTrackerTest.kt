@@ -183,8 +183,7 @@ class PlaybackListeningTrackerTest {
     @Test fun autoNextFinalizesPreviousTrackAndStartsNext() {
         val tracker = PlaybackListeningTracker()
         start(tracker, "first")
-        tracker.sample(true, 0L, 0L)
-        tracker.sample(true, 45_000L, 45_000L)
+        playFor(tracker, 0L, 45_000L)
         val previous = tracker.startTrack(
             track("second"),
             100_000L,
