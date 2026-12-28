@@ -2,13 +2,13 @@ package com.nexus.music.catalog
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeout
 
 /**
- * Runs shelves concurrently; the caller bounds provider pressure with a semaphore.
- * The fetcher applies its deadline after acquiring a provider/extractor lease.
+ * Runs background shelves sequentially so Home never floods the extractor/provider.
+ * Each fetch applies its deadline after acquiring its provider/extractor lease.
+ * A failed or timed-out shelf does not prevent later shelves from being attempted.
  */
 internal class HomeShelfRefreshRunner(private val perShelfTimeoutMs: Long) {
     init { require(perShelfTimeoutMs > 0L) }
@@ -19,18 +19,16 @@ internal class HomeShelfRefreshRunner(private val perShelfTimeoutMs: Long) {
         onResult: suspend (HomeShelfSpec, List<CatalogTrack>) -> Unit,
         onFailure: suspend (HomeShelfSpec, Throwable) -> Unit = { _, _ -> }
     ) = supervisorScope {
-        shelves.map { shelf ->
-            launch {
-                try {
-                    onResult(shelf, fetch(shelf, perShelfTimeoutMs))
-                } catch (timeout: TimeoutCancellationException) {
-                    onFailure(shelf, timeout)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    onFailure(shelf, error)
-                }
+        for (shelf in shelves) {
+            try {
+                onResult(shelf, fetch(shelf, perShelfTimeoutMs))
+            } catch (timeout: TimeoutCancellationException) {
+                onFailure(shelf, timeout)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                onFailure(shelf, error)
             }
-        }.joinAll()
+        }
     }
 }
