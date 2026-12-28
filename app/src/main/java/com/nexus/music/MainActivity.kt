@@ -317,14 +317,9 @@ class MainActivity : Activity() {
             onPlaylists = ::showPlaylists,
             onBlend = ::showBlend,
             partnerConnected = false,
-            categories = discoveryShelves.map { shelf ->
-                HomeDiscoveryGroup(
-                    title = shelf.title,
-                    categories = shelf.buckets.map { bucket ->
-                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
-                    }
-                )
-            },
+            categories = HomeDiscoveryEngine.discoveredGroups(
+                libraryStore.recentTracks() + libraryStore.savedTracks()
+            ),
             onCategorySelected = ::openDiscoveryCategory
         ), verticalParams(8))
 
@@ -1388,17 +1383,7 @@ class MainActivity : Activity() {
 
         val generation = ++recommendationsGeneration
         if (reroll || homeShelfSpecs.isEmpty()) {
-            val groups = discoveryShelves.map { shelf ->
-                HomeDiscoveryGroup(
-                    title = shelf.title,
-                    categories = shelf.buckets.map { bucket ->
-                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
-                    },
-                    id = shelf.id
-                )
-            }
             homeShelfSpecs = HomeDiscoveryEngine.createInitialPlan(
-                groups = groups,
                 recentTracks = libraryStore.recentTracks(),
                 savedTracks = libraryStore.savedTracks(),
                 memory = homeDiscoveryMemory.snapshot(),
