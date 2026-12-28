@@ -67,7 +67,7 @@ class PcmSoundFeatureExtractorTest {
         }
         val embedding = PcmSoundFeatureExtractor.embed(samples, 16_000)
         assertNotNull(embedding)
-        assertEquals(38, embedding!!.values.size)
+        assertEquals(92, embedding!!.values.size)
     }
 
     private fun sineWave(frequency: Double): FloatArray =
