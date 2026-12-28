@@ -158,7 +158,7 @@ class PlaybackService : MediaSessionService() {
             .apply {
                 setAudioAttributes(musicAudioAttributes, /* handleAudioFocus = */ true)
                 setHandleAudioBecomingNoisy(true)
-            }}
+            }
 
         player = exoPlayer
         val catalog = NexusCatalog.repository(this)
