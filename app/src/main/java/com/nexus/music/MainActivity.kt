@@ -2127,11 +2127,8 @@ class MainActivity : Activity() {
                     "Explore this sound" -> {
                         val profile = MetadataSoundFeatureProvider.profile(track)
                         val terms = profile.descriptors.keys.toList()
-                        val query = buildList {
-                            if (profile.vocalMode == "instrumental") add("instrumental")
-                            addAll(terms)
-                            add("music")
-                        }.joinToString(" ").ifBlank { "${track.title} similar style music" }
+                        val query = (terms + "music").joinToString(" ")
+                            .ifBlank { "${track.title} similar style music" }
                         ensureSearchContent()
                         selectedScope = YoutubeSearchScope.MUSIC_SONGS
                         searchPanel.setSelectedScope(selectedScope)
