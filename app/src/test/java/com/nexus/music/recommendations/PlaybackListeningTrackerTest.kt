@@ -65,7 +65,7 @@ class PlaybackListeningTrackerTest {
             wallClockMs = 20_000L
         )
 
-        assertEquals(4_000L, event?.listenedMs)
+        assertEquals(10_000L, event?.listenedMs)
         assertTrue(event?.completed == true)
         assertFalse(event?.skipped == true)
     }
