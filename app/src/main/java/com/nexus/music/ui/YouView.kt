@@ -16,6 +16,7 @@ class YouView(
     hapticsEnabled: Boolean,
     private val onReduceEffectsChanged: (Boolean) -> Unit,
     private val onHapticsChanged: (Boolean) -> Unit,
+    private val onDiscoverySources: () -> Unit,
     private val onAbout: () -> Unit
 ) : LinearLayout(context) {
     private val ink = NexusDesignSystem.Palette.foreground
@@ -46,6 +47,21 @@ class YouView(
         })
         addView(settingRow("Reduce effects", "Use fewer visual effects", reduceEffects, onReduceEffectsChanged))
         addView(settingRow("Haptics", "Vibration on selected actions", hapticsEnabled, onHapticsChanged))
+
+        addView(sectionTitle("Music discovery"), LayoutParams(-1, -2).apply {
+            topMargin = dp(28)
+            bottomMargin = dp(8)
+        })
+        addView(TextView(context).apply {
+            text = "Recommendation sources"
+            textSize = 14f
+            setTextColor(ink)
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(56)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onDiscoverySources() }
+        }, LayoutParams(-1, -2))
 
         addView(sectionTitle("Application"), LayoutParams(-1, -2).apply {
             topMargin = dp(28)
