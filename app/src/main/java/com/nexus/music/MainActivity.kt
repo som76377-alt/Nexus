@@ -54,6 +54,8 @@ import com.nexus.music.recommendations.GenreBucket
 import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
+import com.nexus.music.recommendations.PlaybackListeningTracker
+import com.nexus.music.recommendations.ListeningSignalStore
 import com.nexus.music.catalog.ResolvedAudio
 import com.nexus.music.catalog.AudioNetworkPolicy
 import com.nexus.music.catalog.NexusCatalog
@@ -178,6 +180,8 @@ class MainActivity : Activity() {
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
     private val recommendationCache by lazy { RecommendationCacheStore(this) }
+    private val playbackListeningTracker by lazy { PlaybackListeningTracker() }
+    private val listeningSignalStore by lazy { ListeningSignalStore(this) }
     private val discoveryShelves by lazy { readDiscoveryShelves() }
     private var recommendationStatusText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
@@ -1167,6 +1171,21 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
+        playbackListeningTracker.onSnapshot(
+            sourceId = snapshot.sourceId,
+            title = snapshot.title,
+            artist = snapshot.artist,
+            artworkUrl = snapshot.artworkUrl,
+            positionMs = snapshot.positionMs,
+            durationMs = snapshot.durationMs,
+            playbackState = snapshot.playbackState,
+            playWhenReady = snapshot.playWhenReady,
+            elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            wallClockMs = System.currentTimeMillis()
+        )?.let { signal ->
+            listeningSignalStore.record(signal)
+            homeDiscoveryMemory.recordListeningSignal(signal)
+        }
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
         }
@@ -2133,6 +2152,7 @@ class MainActivity : Activity() {
                 when (item.title.toString()) {
                     "Save" -> {
                         libraryStore.save(track)
+                        homeDiscoveryMemory.recordSaved(track)
                         NexusHaptics.confirm(anchor, experienceSettings)
                         if (activeContentKey == "search") renderSearchResults()
                     }
@@ -2280,7 +2300,6 @@ class MainActivity : Activity() {
             viewCount = null
         )
         libraryStore.recordPlayed(playedTrack)
-        homeDiscoveryMemory.recordPlayed(playedTrack)
         Toast.makeText(this, "Starting playback", Toast.LENGTH_SHORT).show()
     }
 
@@ -2356,6 +2375,10 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        playbackListeningTracker.flush(System.currentTimeMillis())?.let { signal ->
+            listeningSignalStore.record(signal)
+            homeDiscoveryMemory.recordListeningSignal(signal)
+        }
         roomScreen?.onHostStop()
         isActivityStarted = false
         NexusPerformance.setForeground(false)
