@@ -67,6 +67,7 @@ class PlaybackListeningTrackerTest {
         val second = tracker.finishCurrent(31_000L)
         assertEquals(1, first!!.replayIndex)
         assertEquals(2, second!!.replayIndex)
+        assertTrue(second.isPositive)
     }
 
     @Test fun pausedTimeDoesNotAccumulate() {
