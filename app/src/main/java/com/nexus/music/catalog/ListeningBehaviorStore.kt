@@ -43,7 +43,10 @@ internal class ListeningBehaviorStore(context: Context) {
         val url = snapshot.sourceId.takeIf(CatalogUrlValidator::isValidHttpsUrl)
         if (url != activeUrl) {
             finishActive(completed = false, nowMs = nowMs)
-            val canStartSession = snapshot.playbackState != androidx.media3.common.Player.STATE_ENDED
+            // Selecting/clearing a media item can publish STATE_IDLE. Do not count that
+            // as a listening start; wait until Media3 has entered buffering or ready state.
+            val canStartSession = snapshot.playbackState != androidx.media3.common.Player.STATE_IDLE &&
+                snapshot.playbackState != androidx.media3.common.Player.STATE_ENDED
             activeUrl = url.takeIf { canStartSession }
             activeTrack = if (url != null && canStartSession) CatalogTrack(
                 url = url,
