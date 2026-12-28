@@ -1,0 +1,229 @@
+package com.nexus.music.catalog
+
+import android.content.Context
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal data class ExternalMusicSourceSettings(
+    val lastFmEnabled: Boolean = false,
+    val lastFmApiKey: String = "",
+    val listenBrainzEnabled: Boolean = false,
+    val listenBrainzUsername: String = "",
+    val musicBrainzEnabled: Boolean = true
+)
+
+internal class ExternalMusicSourceSettingsStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(
+        "nexus_external_music_sources_v1",
+        Context.MODE_PRIVATE
+    )
+
+    fun read() = ExternalMusicSourceSettings(
+        lastFmEnabled = prefs.getBoolean("lastfm_enabled", false),
+        lastFmApiKey = prefs.getString("lastfm_api_key", "").orEmpty(),
+        listenBrainzEnabled = prefs.getBoolean("listenbrainz_enabled", false),
+        listenBrainzUsername = prefs.getString("listenbrainz_username", "").orEmpty(),
+        musicBrainzEnabled = prefs.getBoolean("musicbrainz_enabled", true)
+    )
+
+    fun write(settings: ExternalMusicSourceSettings) {
+        prefs.edit()
+            .putBoolean("lastfm_enabled", settings.lastFmEnabled)
+            .putString("lastfm_api_key", settings.lastFmApiKey.trim())
+            .putBoolean("listenbrainz_enabled", settings.listenBrainzEnabled)
+            .putString("listenbrainz_username", settings.listenBrainzUsername.trim())
+            .putBoolean("musicbrainz_enabled", settings.musicBrainzEnabled)
+            .apply()
+    }
+}
+
+internal data class ExternalTrackCandidate(
+    val title: String,
+    val artist: String,
+    val source: String,
+    val confidence: Double,
+    val recordingMbid: String? = null
+)
+
+/**
+ * Real external music-intelligence adapters:
+ * Last.fm similar-track/artist discovery, ListenBrainz collaborative recommendations
+ * and bulk metadata, and MusicBrainz canonical recording identity enrichment.
+ * All results remain metadata candidates; playback uses Nexus's existing resolver.
+ */
+internal class ExternalMusicDiscoveryClient(
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(7, TimeUnit.SECONDS)
+        .callTimeout(9, TimeUnit.SECONDS)
+        .build()
+) {
+    suspend fun discover(
+        seeds: List<CatalogTrack>,
+        settings: ExternalMusicSourceSettings,
+        limit: Int = 18
+    ): List<ExternalTrackCandidate> = withContext(Dispatchers.IO) {
+        val seedTracks = seeds.distinctBy { normalizeExternal(it.title) + "|" + normalizeExternal(it.artist.orEmpty()) }
+            .take(5)
+        if (seedTracks.isEmpty()) return@withContext emptyList()
+
+        val candidates = mutableListOf<ExternalTrackCandidate>()
+        if (settings.lastFmEnabled && settings.lastFmApiKey.isNotBlank()) {
+            seedTracks.take(3).forEach { seed ->
+                runCatching { lastFmSimilarTracks(seed, settings.lastFmApiKey, 8) }
+                    .getOrDefault(emptyList()).forEach(candidates::add)
+            }
+            seedTracks.mapNotNull { it.artist }.distinct().take(2).forEach { artist ->
+                runCatching { lastFmSimilarArtists(artist, settings.lastFmApiKey, 6) }
+                    .getOrDefault(emptyList()).forEach { similarArtist ->
+                        candidates += ExternalTrackCandidate("", similarArtist, "Last.fm similar artists", 0.45)
+                    }
+            }
+        }
+
+        if (settings.listenBrainzEnabled && settings.listenBrainzUsername.isNotBlank()) {
+            val mbids = runCatching { listenBrainzRecommendations(settings.listenBrainzUsername, 25) }
+                .getOrDefault(emptyList())
+            if (mbids.isNotEmpty()) {
+                runCatching { listenBrainzMetadata(mbids.take(25)) }
+                    .getOrDefault(emptyList()).forEach(candidates::add)
+            }
+        }
+
+        val deduped = candidates.asSequence()
+            .filter { it.artist.isNotBlank() && (it.title.isNotBlank() || it.source == "Last.fm similar artists") }
+            .distinctBy { normalizeExternal(it.title) + "|" + normalizeExternal(it.artist) }
+            .take(limit)
+            .toList()
+
+        if (!settings.musicBrainzEnabled) return@withContext deduped
+        val firstTrack = deduped.firstOrNull { it.title.isNotBlank() } ?: return@withContext deduped
+        val canonical = runCatching { musicBrainzRecording(firstTrack.title, firstTrack.artist) }.getOrNull()
+            ?: return@withContext deduped
+        val index = deduped.indexOf(firstTrack)
+        if (index < 0) return@withContext deduped
+        deduped.toMutableList().also { mutable ->
+            mutable[index] = firstTrack.copy(
+                title = canonical.title,
+                artist = canonical.artist,
+                recordingMbid = canonical.mbid,
+                confidence = maxOf(firstTrack.confidence, canonical.confidence)
+            )
+        }
+    }
+
+    private fun lastFmSimilarTracks(seed: CatalogTrack, apiKey: String, limit: Int): List<ExternalTrackCandidate> {
+        val artist = seed.artist?.takeIf(String::isNotBlank) ?: return emptyList()
+        val url = HttpUrl.Builder().scheme("https").host("ws.audioscrobbler.com").addPathSegments("2.0/")
+            .addQueryParameter("method", "track.getSimilar")
+            .addQueryParameter("artist", artist).addQueryParameter("track", seed.title)
+            .addQueryParameter("api_key", apiKey).addQueryParameter("format", "json")
+            .addQueryParameter("autocorrect", "1").addQueryParameter("limit", limit.toString()).build()
+        val tracks = getJson(url, "Last.fm").optJSONObject("similartracks")?.optJSONArray("track") ?: JSONArray()
+        return buildList {
+            for (i in 0 until tracks.length()) {
+                val item = tracks.optJSONObject(i) ?: continue
+                val name = item.optString("name").trim()
+                val artistName = item.optJSONObject("artist")?.optString("name").orEmpty().trim()
+                if (name.isNotBlank() && artistName.isNotBlank()) add(
+                    ExternalTrackCandidate(name, artistName, "Last.fm similar tracks",
+                        item.optString("match").toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 0.5)
+                )
+            }
+        }
+    }
+
+    private fun lastFmSimilarArtists(artist: String, apiKey: String, limit: Int): List<String> {
+        val url = HttpUrl.Builder().scheme("https").host("ws.audioscrobbler.com").addPathSegments("2.0/")
+            .addQueryParameter("method", "artist.getSimilar").addQueryParameter("artist", artist)
+            .addQueryParameter("api_key", apiKey).addQueryParameter("format", "json")
+            .addQueryParameter("autocorrect", "1").addQueryParameter("limit", limit.toString()).build()
+        val artists = getJson(url, "Last.fm").optJSONObject("similarartists")?.optJSONArray("artist") ?: JSONArray()
+        return buildList {
+            for (i in 0 until artists.length()) {
+                val name = artists.optJSONObject(i)?.optString("name").orEmpty().trim()
+                if (name.isNotBlank()) add(name)
+            }
+        }
+    }
+
+    private fun listenBrainzRecommendations(username: String, limit: Int): List<String> {
+        val url = HttpUrl.Builder().scheme("https").host("api.listenbrainz.org")
+            .addPathSegments("1/cf/recommendation/user/\${username.trim()}/recording")
+            .addQueryParameter("count", limit.toString()).build()
+        val rows = getJson(url, "ListenBrainz").optJSONObject("payload")?.optJSONArray("mbids") ?: JSONArray()
+        return buildList {
+            for (i in 0 until rows.length()) {
+                val mbid = rows.optJSONObject(i)?.optString("recording_mbid").orEmpty()
+                if (MBID_PATTERN.matches(mbid)) add(mbid)
+            }
+        }
+    }
+
+    private fun listenBrainzMetadata(mbids: List<String>): List<ExternalTrackCandidate> {
+        if (mbids.isEmpty()) return emptyList()
+        val url = HttpUrl.Builder().scheme("https").host("api.listenbrainz.org")
+            .addPathSegments("1/metadata/recording/")
+            .addQueryParameter("recording_mbids", mbids.joinToString(","))
+            .addQueryParameter("inc", "artist tag").build()
+        val root = getJson(url, "ListenBrainz")
+        return buildList {
+            mbids.forEach { mbid ->
+                val item = root.optJSONObject(mbid) ?: return@forEach
+                val recording = item.optJSONObject("recording")
+                val title = recording?.optString("name").orEmpty().trim()
+                val artist = recording?.optString("artist_credit_name").orEmpty().trim()
+                    .ifBlank {
+                        item.optJSONObject("artist")?.optJSONArray("artists")
+                            ?.optJSONObject(0)?.optString("name").orEmpty().trim()
+                    }
+                if (title.isNotBlank() && artist.isNotBlank()) add(
+                    ExternalTrackCandidate(title, artist, "ListenBrainz collaborative filtering", 0.7, mbid)
+                )
+            }
+        }
+    }
+
+    private data class CanonicalRecording(val title: String, val artist: String, val mbid: String, val confidence: Double)
+
+    private fun musicBrainzRecording(title: String, artist: String): CanonicalRecording? {
+        val query = "recording:\\"\${escapeLucene(title)}\\" AND artist:\\"\${escapeLucene(artist)}\\""
+        val url = HttpUrl.Builder().scheme("https").host("musicbrainz.org").addPathSegments("ws/2/recording")
+            .addQueryParameter("query", query).addQueryParameter("fmt", "json")
+            .addQueryParameter("limit", "3").build()
+        val root = getJson(url, "MusicBrainz")
+        val best = root.optJSONArray("recordings")?.optJSONObject(0) ?: return null
+        val id = best.optString("id")
+        val name = best.optString("title").trim()
+        val credits = best.optJSONArray("artist-credit")
+        val artistName = credits?.optJSONObject(0)?.optJSONObject("artist")?.optString("name").orEmpty().trim()
+        if (!MBID_PATTERN.matches(id) || name.isBlank() || artistName.isBlank()) return null
+        return CanonicalRecording(name, artistName, id, best.optInt("score", 0).coerceIn(0, 100) / 100.0)
+    }
+
+    private fun getJson(url: HttpUrl, service: String): JSONObject {
+        val request = Request.Builder().url(url).get().header("Accept", "application/json")
+            .header("User-Agent", "NexusAndroid/1.0 (music discovery; https://github.com/som76377-alt/Nexus)")
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("$service returned HTTP \${response.code}")
+            val json = JSONObject(response.body?.string() ?: throw IOException("$service returned an empty response"))
+            if (json.has("error")) throw IOException("$service API error \${json.opt("error")}: \${json.optString("message")}")
+            return json
+        }
+    }
+
+    private fun escapeLucene(value: String): String = value.replace("\\\\", "\\\\\\\\").replace("\\"", "\\\\\\"")
+    private fun normalizeExternal(value: String): String = value.lowercase().replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ").trim()
+
+    private companion object {
+        val MBID_PATTERN = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    }
+}
