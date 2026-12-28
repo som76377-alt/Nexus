@@ -221,3 +221,31 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
         )
     }
 }
+
+/** Audio bytes/samples supplied by a caller with an explicit permitted-source policy. */
+internal data class PermittedPcmBuffer(
+    val samples: FloatArray,
+    val sampleRateHz: Int,
+    val channelCount: Int = 1
+)
+
+internal fun interface PermittedPcmSource {
+    fun read(track: CatalogTrack): PermittedPcmBuffer?
+}
+
+/**
+ * Adapter for user-owned or explicitly licensed audio. It deliberately does not provide
+ * a YouTube/remote-stream implementation; the caller must enforce source rights.
+ */
+internal class PcmAudioFeatureProvider(
+    private val source: PermittedPcmSource
+) : AudioFeatureProvider {
+    override fun profile(track: CatalogTrack): SoundProfile? {
+        val buffer = source.read(track) ?: return null
+        return PcmSoundFeatureExtractor.profile(
+            samples = buffer.samples,
+            sampleRateHz = buffer.sampleRateHz,
+            channelCount = buffer.channelCount
+        )
+    }
+}
