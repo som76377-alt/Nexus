@@ -66,6 +66,7 @@ import com.nexus.music.catalog.HomeDiscoveryEngine
 import com.nexus.music.catalog.HomeDiscoveryMemoryStore
 import com.nexus.music.catalog.ListeningBehaviorStore
 import com.nexus.music.catalog.RecommendationIntelligence
+import com.nexus.music.catalog.MetadataSoundFeatureProvider
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
@@ -2061,6 +2062,8 @@ class MainActivity : Activity() {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
+            menu.add("Explore this sound")
+            menu.add("Not interested")
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Save" -> {
@@ -2078,6 +2081,28 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
+                    "Explore this sound" -> {
+                        val profile = MetadataSoundFeatureProvider.profile(track)
+                        val terms = (profile.moods + profile.instruments + profile.textures)
+                            .filter { it != "instrumental" && it != "lofi-production" }
+                            .distinct()
+                        val query = buildList {
+                            if (profile.vocalMode == "instrumental") add("instrumental")
+                            addAll(terms)
+                            add("music")
+                        }.joinToString(" ").ifBlank { "${track.title} similar style music" }
+                        ensureSearchContent()
+                        selectedScope = YoutubeSearchScope.MUSIC_SONGS
+                        searchPanel.setSelectedScope(selectedScope)
+                        searchPanel.queryInput.setText(query)
+                        showSearch()
+                        performSearch()
+                    }
+                    "Not interested" -> {
+                        homeDiscoveryMemory.recordNotInterested(track)
+                        Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
                 }
                 true
             }
