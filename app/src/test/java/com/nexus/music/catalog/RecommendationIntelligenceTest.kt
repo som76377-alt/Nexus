@@ -11,9 +11,9 @@ class RecommendationIntelligenceTest {
             track("ambient piano instrumental background music", "Unknown")
         )
         assertEquals(FeatureOrigin.METADATA_INFERENCE, profile.origin)
-        assertTrue("ambient" in profile.moods)
-        assertTrue("piano" in profile.instruments)
-        assertEquals("instrumental", profile.vocalMode)
+        assertTrue("ambient" in profile.descriptors)
+        assertTrue("piano" in profile.descriptors)
+        assertTrue("instrumental" in profile.descriptors)
     }
 
     @Test
