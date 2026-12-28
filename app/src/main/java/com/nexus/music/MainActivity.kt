@@ -1838,6 +1838,14 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-2, dp(48))
         )
         homeShelvesContainer.addView(header, verticalParams(12))
+        homeShelvesContainer.addView(
+            text(
+                "Sound features are analysed on this device during playback; audio itself is never saved.",
+                11f,
+                secondaryText
+            ),
+            verticalParams(2)
+        )
     }
 
     private fun renderRecommendationTiles(
