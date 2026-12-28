@@ -24,13 +24,30 @@ internal class HomeShelfRefreshRunner(private val perShelfTimeoutMs: Long) {
                 onResult(shelf, fetch(shelf, perShelfTimeoutMs))
             } catch (timeout: TimeoutCancellationException) {
                 onFailure(shelf, timeout)
-            } catch (preempted: ExtractorWorkPreemptedException) {
-                onFailure(shelf, preempted)
             } catch (cancelled: CancellationException) {
-                throw cancelled
+                // A cancelled shared-search Deferred can expose a wrapper cancellation
+                // rather than the original preemption subtype. Recover only if the
+                // typed preemption remains in its cause chain.
+                if (cancelled.hasExtractorPreemptionCause()) {
+                    onFailure(shelf, cancelled)
+                } else {
+                    throw cancelled
+                }
             } catch (error: Exception) {
                 onFailure(shelf, error)
             }
         }
     }
+}
+
+private fun Throwable.hasExtractorPreemptionCause(): Boolean {
+    val visited = java.util.Collections.newSetFromMap(
+        java.util.IdentityHashMap<Throwable, Boolean>()
+    )
+    var current: Throwable? = this
+    while (current != null && visited.add(current)) {
+        if (current is ExtractorWorkPreemptedException) return true
+        current = current.cause
+    }
+    return false
 }
