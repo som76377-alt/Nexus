@@ -366,7 +366,8 @@ class PlaybackService : MediaSessionService() {
                 playbackListeningTracker.sample(
                     isPlaying = isPlaying,
                     positionMs = exoPlayer.currentPosition,
-                    elapsedRealtimeMs = SystemClock.elapsedRealtime()
+                    elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+                    durationMs = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
                 )
             }
 
@@ -465,7 +466,8 @@ class PlaybackService : MediaSessionService() {
                 playbackListeningTracker.sample(
                     isPlaying = exoPlayer.isPlaying,
                     positionMs = exoPlayer.currentPosition,
-                    elapsedRealtimeMs = SystemClock.elapsedRealtime()
+                    elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+                    durationMs = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
                 )
                 delay(1_000L)
             }
