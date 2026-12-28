@@ -1,0 +1,141 @@
+package com.nexus.music.recommendations
+
+import com.nexus.music.catalog.CatalogTrack
+
+/**
+ * A completed playback session. Only forward player-position progress while audio is
+ * actually playing contributes to listenedMs; paused time and seek jumps are excluded.
+ */
+internal data class ListeningSessionSummary(
+    val track: CatalogTrack,
+    val startedAtMs: Long,
+    val listenedMs: Long,
+    val durationMs: Long,
+    val source: String,
+    val replayIndex: Int,
+    val skipped: Boolean
+) {
+    val listenRatio: Double
+        get() = if (durationMs > 0L) (listenedMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else 0.0
+
+    val isFullListen: Boolean get() = durationMs > 0L && listenRatio >= FULL_LISTEN_RATIO
+
+    companion object {
+        const val FULL_LISTEN_RATIO = 0.80
+        const val SKIP_WINDOW_MS = 30_000L
+    }
+}
+
+/**
+ * Service-owned accumulator. Call sample at a steady interval and on play/pause changes.
+ * Position discontinuities must call onSeek so a seek is never mistaken for listened audio.
+ */
+internal class PlaybackListeningTracker {
+    private data class ActiveSession(
+        val track: CatalogTrack,
+        val startedAtMs: Long,
+        val durationMs: Long,
+        val source: String,
+        var listenedMs: Long,
+        var lastPositionMs: Long,
+        var lastElapsedRealtimeMs: Long,
+        var wasPlaying: Boolean
+    )
+
+    private var active: ActiveSession? = null
+    private val replayCounts = mutableMapOf<String, Int>()
+
+    fun startTrack(
+        track: CatalogTrack,
+        durationMs: Long,
+        source: String,
+        positionMs: Long,
+        elapsedRealtimeMs: Long,
+        wallClockMs: Long
+    ): ListeningSessionSummary? {
+        val finished = finishCurrent(wallClockMs, isTrackTransition = true)
+        active = ActiveSession(
+            track = track,
+            startedAtMs = wallClockMs,
+            durationMs = durationMs.coerceAtLeast(0L),
+            source = source.ifBlank { "unknown" },
+            listenedMs = 0L,
+            lastPositionMs = positionMs.coerceAtLeast(0L),
+            lastElapsedRealtimeMs = elapsedRealtimeMs,
+            wasPlaying = false
+        )
+        return finished
+    }
+
+    fun sample(
+        isPlaying: Boolean,
+        positionMs: Long,
+        elapsedRealtimeMs: Long
+    ) {
+        val session = active ?: return
+        val position = positionMs.coerceAtLeast(0L)
+        if (!isPlaying) {
+            session.lastPositionMs = position
+            session.lastElapsedRealtimeMs = elapsedRealtimeMs
+            session.wasPlaying = false
+            return
+        }
+        if (!session.wasPlaying) {
+            session.lastPositionMs = position
+            session.lastElapsedRealtimeMs = elapsedRealtimeMs
+            session.wasPlaying = true
+            return
+        }
+
+        val elapsedDelta = elapsedRealtimeMs - session.lastElapsedRealtimeMs
+        val positionDelta = position - session.lastPositionMs
+        // A normal sample advances approximately as much as elapsed realtime. A larger
+        // jump is a seek/discontinuity, not evidence that the skipped audio was heard.
+        if (elapsedDelta in 1L..MAX_SAMPLE_GAP_MS &&
+            positionDelta in 1L..(elapsedDelta + SEEK_TOLERANCE_MS)
+        ) {
+            session.listenedMs += minOf(positionDelta, elapsedDelta + POSITION_DRIFT_TOLERANCE_MS)
+        }
+        session.lastPositionMs = position
+        session.lastElapsedRealtimeMs = elapsedRealtimeMs
+    }
+
+    fun onSeek(positionMs: Long, elapsedRealtimeMs: Long) {
+        val session = active ?: return
+        session.lastPositionMs = positionMs.coerceAtLeast(0L)
+        session.lastElapsedRealtimeMs = elapsedRealtimeMs
+    }
+
+    fun finishCurrent(
+        wallClockMs: Long,
+        isTrackTransition: Boolean = false
+    ): ListeningSessionSummary? {
+        val session = active ?: return null
+        active = null
+        val replayIndex = (replayCounts[session.track.url] ?: 0) + 1
+        replayCounts[session.track.url] = replayIndex
+        val ratio = if (session.durationMs > 0L) {
+            session.listenedMs.toDouble() / session.durationMs
+        } else {
+            0.0
+        }
+        val skipped = isTrackTransition &&
+            session.listenedMs < ListeningSessionSummary.SKIP_WINDOW_MS &&
+            ratio < 0.30
+        return ListeningSessionSummary(
+            track = session.track,
+            startedAtMs = session.startedAtMs.takeIf { it > 0L } ?: wallClockMs,
+            listenedMs = session.listenedMs.coerceAtLeast(0L),
+            durationMs = session.durationMs,
+            source = session.source,
+            replayIndex = replayIndex,
+            skipped = skipped
+        )
+    }
+
+    private companion object {
+        const val MAX_SAMPLE_GAP_MS = 10_000L
+        const val SEEK_TOLERANCE_MS = 1_500L
+        const val POSITION_DRIFT_TOLERANCE_MS = 250L
+    }
+}
