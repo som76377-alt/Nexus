@@ -28,7 +28,9 @@ internal class RecommendationLabDeviceMonitor(context: Context) {
         val now = SystemClock.elapsedRealtime()
         val cpuNow = Process.getElapsedCpuTime()
         val wallDelta = (now - previousElapsedMs).coerceAtLeast(1L)
-        val cpuPercent = (cpuNow - previousCpuMs).coerceAtLeast(0L).toDouble() / wallDelta * 100.0
+        val cpuPercent = if (wallDelta >= 1_000L) {
+            (cpuNow - previousCpuMs).coerceAtLeast(0L).toDouble() / wallDelta * 100.0
+        } else null
         previousElapsedMs = now
         previousCpuMs = cpuNow
         val memory = Debug.MemoryInfo()
@@ -48,7 +50,7 @@ internal class RecommendationLabDeviceMonitor(context: Context) {
             appendLine("LIVE DEVICE / APP COST · refreshes every 5 seconds")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
             appendLine("Android: ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT} · ABI ${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"}")
-            appendLine("CPU cores: ${runtime.availableProcessors()} · app CPU: ${fmt(cpuPercent)}% of one core (interval)")
+            appendLine("CPU cores: ${runtime.availableProcessors()} · app CPU: ${cpuPercent?.let { "${fmt(it)}% of one core (interval)" } ?: "warming up"}")
             appendLine("App memory PSS: ${memory.totalPss / 1024} MB (native ${memory.nativePss / 1024}, Java ${memory.dalvikPss / 1024}, other ${memory.otherPss / 1024} MB)")
             appendLine("App heap: ${(runtime.totalMemory() - runtime.freeMemory()) / MIB} MB used / ${runtime.maxMemory() / MIB} MB max")
             appendLine("System RAM: ${systemMemory.availMem / MIB} MB available / ${systemMemory.totalMem / MIB} MB total")
@@ -74,13 +76,15 @@ internal class RecommendationLabDeviceMonitor(context: Context) {
 
     private fun batterySnapshot(): BatterySnapshot {
         val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.takeIf { it > 0 } ?: 100
+        val level = if (rawLevel >= 0) (rawLevel * 100 / scale).coerceIn(0, 100) else -1
         val voltage = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }
         val rawTemp = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
         val temperature = rawTemp.takeIf { it != Int.MIN_VALUE }?.div(10.0)
         val manager = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val rawCurrent = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
-        val current = rawCurrent.takeIf { it != Int.MIN_VALUE && it != 0 }?.div(1000.0)
+        val current = rawCurrent.takeIf { it != Int.MIN_VALUE }?.div(1000.0)
         return BatterySnapshot(level, current, voltage, temperature)
     }
 
