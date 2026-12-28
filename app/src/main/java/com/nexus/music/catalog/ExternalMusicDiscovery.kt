@@ -59,7 +59,10 @@ internal class ExternalMusicDiscoveryClient(
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(7, TimeUnit.SECONDS)
         .callTimeout(9, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    private val lastFmBaseUrl: HttpUrl = HttpUrl.Builder().scheme("https").host("ws.audioscrobbler.com").build(),
+    private val listenBrainzBaseUrl: HttpUrl = listenBrainzBaseUrl.newBuilder().build(),
+    private val musicBrainzBaseUrl: HttpUrl = HttpUrl.Builder().scheme("https").host("musicbrainz.org").build()
 ) {
     @Volatile private var lastMusicBrainzRequestAtMs = 0L
 
@@ -126,7 +129,7 @@ internal class ExternalMusicDiscoveryClient(
 
     private fun lastFmSimilarTracks(seed: CatalogTrack, apiKey: String, limit: Int): List<ExternalTrackCandidate> {
         val artist = seed.artist?.takeIf(String::isNotBlank) ?: return emptyList()
-        val url = HttpUrl.Builder().scheme("https").host("ws.audioscrobbler.com").addPathSegments("2.0/")
+        val url = lastFmBaseUrl.newBuilder().addPathSegments("2.0/")
             .addQueryParameter("method", "track.getSimilar")
             .addQueryParameter("artist", artist).addQueryParameter("track", seed.title)
             .addQueryParameter("api_key", apiKey).addQueryParameter("format", "json")
@@ -148,7 +151,7 @@ internal class ExternalMusicDiscoveryClient(
     }
 
     private fun lastFmSimilarArtists(artist: String, apiKey: String, limit: Int): List<String> {
-        val url = HttpUrl.Builder().scheme("https").host("ws.audioscrobbler.com").addPathSegments("2.0/")
+        val url = lastFmBaseUrl.newBuilder().addPathSegments("2.0/")
             .addQueryParameter("method", "artist.getSimilar").addQueryParameter("artist", artist)
             .addQueryParameter("api_key", apiKey).addQueryParameter("format", "json")
             .addQueryParameter("autocorrect", "1").addQueryParameter("limit", limit.toString()).build()
@@ -162,7 +165,7 @@ internal class ExternalMusicDiscoveryClient(
     }
 
     private fun listenBrainzRecommendations(username: String, limit: Int): List<String> {
-        val url = HttpUrl.Builder().scheme("https").host("api.listenbrainz.org")
+        val url = listenBrainzBaseUrl.newBuilder()
             .addPathSegments("1/cf/recommendation/user")
             .addPathSegment(username.trim())
             .addPathSegment("recording")
@@ -178,7 +181,7 @@ internal class ExternalMusicDiscoveryClient(
 
     private fun listenBrainzMetadata(mbids: List<String>): List<ExternalTrackCandidate> {
         if (mbids.isEmpty()) return emptyList()
-        val url = HttpUrl.Builder().scheme("https").host("api.listenbrainz.org")
+        val url = listenBrainzBaseUrl.newBuilder()
             .addPathSegments("1/metadata/recording/")
             .addQueryParameter("recording_mbids", mbids.joinToString(","))
             .addQueryParameter("inc", "artist tag").build()
@@ -209,7 +212,7 @@ internal class ExternalMusicDiscoveryClient(
         if (waitMs > 0L) Thread.sleep(waitMs)
         lastMusicBrainzRequestAtMs = System.currentTimeMillis()
         val query = "recording:\"" + escapeLucene(title) + "\" AND artist:\"" + escapeLucene(artist) + "\""
-        val url = HttpUrl.Builder().scheme("https").host("musicbrainz.org").addPathSegments("ws/2/recording")
+        val url = musicBrainzBaseUrl.newBuilder().addPathSegments("ws/2/recording")
             .addQueryParameter("query", query).addQueryParameter("fmt", "json")
             .addQueryParameter("limit", "3").build()
         val root = getJson(url, "MusicBrainz")
