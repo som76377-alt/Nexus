@@ -26,7 +26,7 @@ internal object SoundClusterDiscovery {
         val candidates = tracks.distinctBy { it.url }.mapNotNull { track ->
             provider.profile(track)?.takeIf { it.embedding.isNotEmpty() || it.descriptors.isNotEmpty() }
                 ?.let { track to it }
-        }
+        }.sortedBy { it.first.url }
         if (candidates.size < minimumMembers) return emptyList()
 
         // Complete-link assignment prevents a weak A~C pair from being grouped merely
