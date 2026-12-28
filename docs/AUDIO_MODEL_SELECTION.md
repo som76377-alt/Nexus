@@ -2,7 +2,7 @@
 
 ## Decision
 
-Do not ship MERIT, CLAP, OpenL3, Essentia, or YAMNet as an unconditional Android dependency yet. Nexus now has a small, dependency-free DSP baseline that extracts continuous spectral/temporal vectors from PCM supplied by an explicitly permitted source. It is not a genre classifier or a trained neural model. It is the first acoustic baseline to measure against the research models.
+Do not ship MERIT, CLAP, OpenL3, Essentia, or YAMNet as an unconditional Android dependency yet. Nexus now has a small, dependency-free DSP baseline connected to Media3's decoded PCM during active user playback. It extracts continuous spectral/temporal vectors locally and passes the original samples through unchanged. It is not a genre classifier or a trained neural model.
 
 The product must not define a closed genre/mood/instrument/vocal taxonomy. Sound descriptors and cluster membership are open-vocabulary outputs discovered from available features. The number of clusters emerges from the candidate set; clusters can appear, disappear, split, or merge. The metadata fallback extracts free-form title terms and is clearly labelled metadata inference, not audio understanding.
 
@@ -35,7 +35,7 @@ A model can be evaluated against a corpus of public-domain, explicitly licensed,
 
 - AudioFeatureProvider supports open-vocabulary profiles and optional model embeddings.
 - MetadataSoundFeatureProvider extracts arbitrary title descriptors and is explicitly metadata-only.
-- PcmSoundFeatureExtractor implements a dependency-free 38-dimensional spectral/temporal DSP baseline for transient permitted PCM; PcmAudioFeatureProvider is gated by a caller-supplied PermittedPcmSource.
+- PcmSoundFeatureExtractor implements a dependency-free 92-dimensional spectral/temporal DSP baseline. PlaybackAudioFeatureTap now collects transient decoded PCM windows during active playback, and PlaybackSoundProfileStore persists only local feature vectors. PcmAudioFeatureProvider remains gated by a caller-supplied PermittedPcmSource.
 - SoundClusterDiscovery derives cluster count and labels from observed profiles; it does not use fixed genre/mood/instrument categories.
-- No neural model is integrated, and the DSP provider is not connected to Nexus remote playback. No recommendation feature claims measured acoustic similarity for YouTube catalogue tracks.
-- The next gate is a permitted-audio benchmark, human pairwise judgments, and low/mid-range Android resource measurement.
+- No neural model is integrated. The live DSP provider is connected to active playback, but only previously played tracks have measured acoustic profiles; unmeasured YouTube catalogue candidates still use metadata fallback. No claim of neural melody/harmony understanding is made.
+- The next gate is a permitted-audio benchmark, human pairwise judgments, coverage measurement, and low/mid-range Android resource/battery measurement.
