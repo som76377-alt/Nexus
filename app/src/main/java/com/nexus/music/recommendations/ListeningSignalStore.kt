@@ -82,7 +82,7 @@ internal class PlaybackListeningTracker {
             val positionDelta = positionMs - session.lastPositionMs
             val elapsedDelta = (elapsedRealtimeMs - session.lastElapsedMs).coerceAtLeast(0L)
             // Ignore seeks and stale snapshots. Normal UI polling is 500 ms.
-            val plausibleMax = (elapsedDelta + 1_500L).coerceAtLeast(2_000L).coerceAtMost(5_000L)
+            val plausibleMax = (elapsedDelta + 1_500L).coerceAtLeast(2_000L).coerceAtMost(10_000L)
             if (positionDelta in 1L..plausibleMax) {
                 session.listenedMs += positionDelta
             }
