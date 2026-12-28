@@ -48,12 +48,36 @@ class HomeDiscoveryView(
         orientation = VERTICAL
         setPadding(0, dp(10), 0, dp(22))
 
-        addView(TextView(context).apply {
-            text = "Nexus"
-            textSize = 32f
+        val hero = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = GradientDrawable().apply {
+                setColor(NexusDesignSystem.Palette.surface)
+                cornerRadius = dp(NexusDesignSystem.Shape.large).toFloat()
+                setStroke(dp(1), Color.argb(55, 184, 192, 194))
+            }
+            setPadding(dp(16), dp(15), dp(16), dp(16))
+        }
+        hero.addView(TextView(context).apply {
+            text = "N E X U S   /   H O M E"
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(NexusDesignSystem.Palette.metal)
+            typeface = boldTypeface
+        })
+        hero.addView(TextView(context).apply {
+            text = "Find your next sound."
+            textSize = 25f
             setTextColor(ink)
+            typeface = boldTypeface
+            setPadding(0, dp(7), 0, dp(3))
+        })
+        hero.addView(TextView(context).apply {
+            text = "Familiar favourites, new worlds, and music for every mood."
+            textSize = 12f
+            setTextColor(muted)
             typeface = interfaceTypeface
-        }, LayoutParams(-1, -2))
+        })
+        addView(hero, LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         val shortcutsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -79,7 +103,7 @@ class HomeDiscoveryView(
         addView(shortcutsScroll, LayoutParams(-1, dp(52)))
 
         addView(TextView(context).apply {
-            text = "Browse"
+            text = "Explore by sound"
             textSize = 18f
             setTextColor(ink)
             typeface = boldTypeface
@@ -116,8 +140,12 @@ class HomeDiscoveryView(
                     isClickable = true
                     isFocusable = true
                     background = RippleDrawable(
-                        ColorStateList.valueOf(Color.argb(28, 255, 255, 255)),
-                        null,
+                        ColorStateList.valueOf(Color.argb(35, 184, 192, 194)),
+                        GradientDrawable().apply {
+                            setColor(NexusDesignSystem.Palette.surface)
+                            cornerRadius = dp(10).toFloat()
+                            setStroke(dp(1), Color.argb(65, 184, 192, 194))
+                        },
                         null
                     )
                     setOnClickListener { onCategorySelected(category) }
