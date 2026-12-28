@@ -54,8 +54,7 @@ internal class PlaybackListeningTracker {
         // Count the final position delta before closing a completed or changed track.
         // Do not carry position changes across a track switch, pause, or seek.
         if (current != null && sameTrack &&
-            (playWhenReady || playbackState == STATE_ENDED) && playbackState == STATE_READY || 
-            (current != null && sameTrack && playbackState == STATE_ENDED)
+            ((playWhenReady && playbackState == STATE_READY) || playbackState == STATE_ENDED)
         ) {
             val positionDelta = positionMs - current.lastPositionMs
             val elapsedDelta = (elapsedRealtimeMs - current.lastElapsedMs).coerceAtLeast(0L)
