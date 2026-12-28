@@ -1,6 +1,7 @@
 package com.nexus.music.catalog
 
 import kotlin.math.ln
+import kotlin.math.pow
 
 /** Offline ranking metrics used by the recommendation benchmark and future in-app lab. */
 internal data class RecommendationMetrics(
@@ -26,7 +27,7 @@ internal object RecommendationEvaluator {
         val gains = top.map { (relevance[it.url] ?: 0).coerceIn(0, 3) }
         val relevant = gains.count { it > 0 }
         val dcg = gains.withIndex().sumOf { (index, gain) ->
-            (kotlin.math.pow(2.0, gain.toDouble()) - 1.0) / (ln(index + 2.0) / ln(2.0))
+            (2.0.pow(gain.toDouble()) - 1.0) / (ln(index + 2.0) / ln(2.0))
         }
         val ideal = relevance.values.map { it.coerceIn(0, 3) }.sortedDescending().take(k)
         val idcg = ideal.withIndex().sumOf { (index, gain) ->
