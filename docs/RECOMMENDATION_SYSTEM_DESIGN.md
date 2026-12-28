@@ -24,7 +24,7 @@ Local listening ledger (canonical URL only)
         v
 Listener profile
   - artist/track affinity
-  - mood / instrumentation / texture / vocal preference
+  - open-vocabulary sound descriptors and emergent clusters
   - recency decay and confidence
         |
         +-------------------------------+
@@ -64,17 +64,22 @@ Catalogue candidate retrieval      Sound feature provider
 
 ## Sound representation
 
-The app now has a versioned `SoundProfile` contract with independent mood, instrumentation, texture, vocal-mode, energy, and tempo fields, plus feature origin and model version.
+The system must not depend on a fixed list of genres, moods, instruments, vocal types, or vibe labels. It uses open-vocabulary descriptor weights and optional continuous embeddings. Clusters are discovered from the current data: their number and membership are not preset, and they may split, merge, appear, or disappear as evidence changes.
 
-**Important current limitation:** the built-in provider infers weak tags from catalogue text. It is a fallback, not acoustic analysis. It must be labelled as metadata inference and must not be used to claim that two tracks sound alike based on their waveforms.
+Implemented pieces:
+- `SoundProfile` stores arbitrary descriptor keys, optional model embedding values, feature origin, and feature version.
+- `MetadataSoundFeatureProvider` extracts free-form terms from track titles. It is explicitly metadata inference and is not evidence of actual audio similarity.
+- `SoundClusterDiscovery` derives clusters from observed profile similarity and generates labels from terms found in cluster members; it has no genre taxonomy.
+- `PcmSoundFeatureExtractor` computes a compact 38-dimensional spectral/temporal vector from PCM; it is a lightweight DSP baseline, not a trained music model.
+- `PcmAudioFeatureProvider` requires an explicit `PermittedPcmSource`. It does not read, record, or index remote YouTube playback.
 
-A real `AudioFeatureProvider` must be selected only after:
-- model/checkpoint and code license review, including commercial redistribution and derivative-feature rights;
-- a permitted audio corpus is assembled (public-domain, licensed, or user-owned clips);
-- inference footprint, latency, memory, and battery are measured;
-- instrumental/BGM, vocal music, ambient, cinematic, acoustic, electronic, and genre-crossing examples are evaluated separately.
+A future neural `AudioEmbeddingProvider` may supply embeddings only after:
+- model/checkpoint, code, and training-data license review;
+- a permitted audio corpus and human pairwise judgments are assembled;
+- inference footprint, latency, memory, and battery are measured on low/mid-range Android;
+- the model beats metadata and DSP baselines for cross-artist sound similarity.
 
-Candidate research queue: MERIT-style disentangled melody/rhythm/timbre embeddings, CLAP-style audio/text embeddings, OpenL3-style embeddings, and lightweight DSP descriptors. Essentia is not a default dependency: its licensing and model terms require a separate review. Do not extract arbitrary YouTube playback audio for model training or indexing. No model is approved by name alone.
+Candidate research queue: MERIT-style disentangled melody/rhythm/timbre embeddings, CLAP-style audio/text embeddings, and OpenL3-style embeddings. YAMNet may be tested as a mobile general-audio embedding baseline, but its AudioSet class list must not become Nexus's product taxonomy. Essentia is not a default dependency: its licensing and model terms require a separate review. No arbitrary remote playback audio may be extracted for model training or indexing.
 
 ## Ranking and sequencing
 
@@ -90,14 +95,14 @@ The diversity pass penalizes consecutive same-artist runs and excessive sound-pr
 
 ## Home experience
 
-The Home page must distinguish:
-- **Made for you** — strongest personal match;
-- **Sound worlds** — instrumental/BGM and cross-artist sound discovery;
-- **Continue exploring** — new artists/styles;
-- **Your library** — saved, history, playlists;
-- **Fresh picks** — novelty without pretending they are personalized.
+Home should be driven by dynamically discovered listener patterns, not a static genre/mood menu. The interface may show:
+- strongest personal matches;
+- emergent sound clusters with labels derived from their member tracks;
+- new artist and catalogue discoveries;
+- saved, history, and playlists;
+- exploratory candidates that are not yet confidently personalized.
 
-Every recommendation should eventually expose a concise reason (for example, “similar mellow piano texture” or “because you saved …”) and allow positive/negative feedback. Avoid showing a reason that the underlying feature provider cannot support.
+Every recommendation should eventually expose a concise reason only when the underlying feature provider supports it. A metadata-derived descriptor must never be presented as measured acoustic similarity. The listener can correct the system through positive/negative feedback.
 
 ## Evaluation gates
 
@@ -112,7 +117,8 @@ Do not ship a new ranker based on subjective confidence alone. Maintain a fixed,
 Track:
 - pairwise preference win rate and NDCG@10;
 - sound-match precision@10;
-- distinct artists and sound clusters per shelf;
+- distinct artists and emergent sound clusters per shelf;
+- cluster stability and usefulness as new tracks arrive, without fixed category coverage targets;
 - repeat rate over 1/7/30 days;
 - playlist transition ratings;
 - cold-start quality;
@@ -124,8 +130,8 @@ Compare old and new ranking on the same candidates and fixtures. A benchmark wit
 
 1. **Listening signals and pure ranking contracts** — local ledger, versioned feature contract, deterministic tests. (Foundation is being implemented now.)
 2. **Home feedback and explainability** — explicit like/not-interested controls, reasons, resettable recommendation lab.
-3. **Permitted audio benchmark** — collect licensed clips, evaluate candidate feature providers, audit licenses, publish measured results.
-4. **Measured audio feature provider** — integrate only the winner behind the interface; keep metadata fallback.
+3. **Permitted audio benchmark** — collect licensed clips, evaluate the DSP baseline and candidate neural providers, audit licenses, publish measured results.
+4. **Measured audio feature provider** — integrate only a provider that beats the baseline behind the interface; keep metadata fallback and open-vocabulary clustering.
 5. **Candidate retrieval and sound index** — precomputed compact descriptors, incremental refresh, offline cache.
 6. **Playlist sequencing and Home redesign** — coherent playlists, dedicated instrumental/BGM discovery, polished Home shelves.
 7. **A/B and device validation** — compare against baseline; test cold start, long listening, weak Wi-Fi/mobile data, battery and memory.
