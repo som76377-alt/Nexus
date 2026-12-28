@@ -64,6 +64,8 @@ import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
 import com.nexus.music.catalog.HomeDiscoveryEngine
 import com.nexus.music.catalog.HomeDiscoveryMemoryStore
+import com.nexus.music.catalog.ListeningBehaviorStore
+import com.nexus.music.catalog.RecommendationIntelligence
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
@@ -189,6 +191,7 @@ class MainActivity : Activity() {
     private var recommendationsJob: Job? = null
     private val homeCache by lazy { HomeDiscoveryCacheStore(this) }
     private val homeDiscoveryMemory by lazy { HomeDiscoveryMemoryStore(this) }
+    private val listeningBehavior by lazy { ListeningBehaviorStore(this) }
     private var homeShelfSpecs: List<HomeShelfSpec> = emptyList()
     private var nextHomeShelfIndex = 0
     private var homePageLoading = false
@@ -1159,6 +1162,7 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
+        listeningBehavior.observe(snapshot)
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
         }
@@ -1468,6 +1472,7 @@ class MainActivity : Activity() {
                         libraryStore.savedTracks()
                     )
                 }
+                val listeningEvents = withContext(Dispatchers.IO) { listeningBehavior.snapshot() }
                 val cachedById = withContext(Dispatchers.IO) {
                     page.mapNotNull { spec ->
                         val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
@@ -1495,13 +1500,21 @@ class MainActivity : Activity() {
                     val bucketResults = loadedSpecs.associate { spec ->
                         val snapshot = homeSnapshots[spec.id]
                         val pool = snapshot?.pool ?: cachedById[spec.id] ?: emptyList()
-                        spec.id to HomeDiscoveryEngine.rankTracks(
+                        val tasteRanked = HomeDiscoveryEngine.rankTracks(
                             tracks = pool,
                             memory = discoveryMemory,
                             recentTracks = recentTracks,
                             savedTracks = savedTracks,
                             seed = generation xor spec.id.hashCode().toLong()
-                        ).take(HOME_POOL_LIMIT)
+                        )
+                        spec.id to RecommendationIntelligence.rank(
+                            candidates = tasteRanked,
+                            listening = listeningEvents,
+                            recentTracks = recentTracks,
+                            savedTracks = savedTracks,
+                            dismissedUrls = discoveryMemory.dismissedTrackUrls,
+                            limit = HOME_POOL_LIMIT
+                        ).map { it.track }
                     }
                     val shelves = loadedSpecs.map { spec ->
                         DiscoveryShelf(
@@ -1510,12 +1523,14 @@ class MainActivity : Activity() {
                             listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
                         )
                     }
-                    val forYou = RecommendationMixer.mix(
-                        tasteTracks = tasteTracks,
-                        genreTracks = bucketResults,
-                        seed = Random.nextLong(),
-                        excludedIds = excludedIds,
-                        limit = 20
+                    val forYou = RecommendationIntelligence.sequence(
+                        RecommendationMixer.mix(
+                            tasteTracks = tasteTracks,
+                            genreTracks = bucketResults,
+                            seed = Random.nextLong(),
+                            excludedIds = excludedIds,
+                            limit = 20
+                        )
                     )
                     val scrollY = mainScroll.scrollY
                     renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
