@@ -22,14 +22,14 @@ internal class PlaybackAudioFeatureTap(
     private var windowSize = 0
     private var currentSourceId: String? = null
     private var sourceFramePhase = 0.0
-    private var inputFrameIndex = 0L
     private var sampleRateHz = 0
     private var channelCount = 0
     private var encoding = C.ENCODING_INVALID
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0 ||
-            inputAudioFormat.encoding !in setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT)
+            (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+                inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT)
         ) {
             resetCapture()
             return AudioProcessor.AudioFormat.NOT_SET
@@ -76,7 +76,7 @@ internal class PlaybackAudioFeatureTap(
             mono = (mono / channelCount).coerceIn(-1.0, 1.0)
 
             sourceFramePhase += targetRateHz.toDouble()
-            if (sourceFramePhase >= sampleRateHz) {
+            while (sourceFramePhase >= sampleRateHz) {
                 sourceFramePhase -= sampleRateHz
                 if (windowSize < window.size) window[windowSize++] = mono.toFloat()
                 if (windowSize == window.size) {
@@ -85,14 +85,12 @@ internal class PlaybackAudioFeatureTap(
                     runCatching { onWindow(activeId, completed, targetRateHz, 1) }
                 }
             }
-            inputFrameIndex++
         }
     }
 
     private fun resetCapture() {
         windowSize = 0
         sourceFramePhase = 0.0
-        inputFrameIndex = 0L
         currentSourceId = null
     }
 
