@@ -21,7 +21,8 @@ internal data class AudioEmbedding(
     val modelId: String,
     val modelVersion: String
 ) {
-    fun isUsable(): Boolean = modelId.isNotBlank() && modelVersion.isNotBlank() && values.size >= 8 && values.all { it.isFinite() }
+    fun isUsable(): Boolean = modelId.isNotBlank() && modelVersion.isNotBlank() &&
+        values.size >= 8 && values.all { it.isFinite() }
 }
 
 /**
@@ -78,23 +79,17 @@ internal object RecommendationIntelligence {
         savedTracks: List<CatalogTrack>,
         dismissedUrls: Set<String> = emptySet(),
         provider: AudioFeatureProvider = MetadataSoundFeatureProvider,
-        limit: Int = 30
+        limit: Int = 30,
+        nowMs: Long = System.currentTimeMillis()
     ): List<RankedRecommendation> {
         if (limit <= 0) return emptyList()
         val history = listening.sortedByDescending { it.lastPlayedAtMs }
         val weightedHistory = history.filter { it.listenedMs >= MIN_MEANINGFUL_LISTEN_MS }
         val profileWeights = weightedHistory.mapNotNull { event ->
             provider.profile(event.track)?.let { profile ->
-                val completion = event.completionRatio
-                val skipRate = event.skips.toDouble() / event.playStarts.coerceAtLeast(1)
-                val ageMs = (System.currentTimeMillis() - event.lastPlayedAtMs).coerceAtLeast(0L)
-                val recency = 2.0.pow(-ageMs.toDouble() / THIRTY_DAYS_MS)
-                val positive = (0.25 + completion * 0.75) *
-                    (1.0 + ln(event.listenedMs / 60_000.0 + 1.0) * 0.25) *
-                    (1.0 - 0.75 * skipRate.coerceIn(0.0, 1.0)) * recency
-                profile to positive
+                profile to listeningWeight(event, nowMs)
             }
-        }
+        }.filter { it.second > MIN_WEIGHT }
         val totalProfileWeight = profileWeights.sumOf { it.second }
         val recentArtistWeights = recentTracks.mapNotNull { normalizeArtistName(it.artist) }
             .distinct().take(10).mapIndexed { index, artist -> artist to (10 - index) }.toMap()
@@ -106,30 +101,30 @@ internal object RecommendationIntelligence {
             .toList()
         val profiles = uniqueCandidates.associate { it.url to provider.profile(it) }
         val candidatesByUrl = uniqueCandidates.mapNotNull { track ->
-                val sound = profiles[track.url] ?: return@mapNotNull null
-                val artist = normalizeArtistName(track.artist)
-                val artistAffinity = artist?.let {
-                    (recentArtistWeights[it] ?: 0) * 0.025 +
-                        if (it in savedArtists) 0.20 else 0.0
-                } ?: 0.0
-                val similar = if (totalProfileWeight > 0.0) {
-                    profileWeights.sumOf { (profile, weight) ->
-                        soundSimilarity(sound, profile) * weight
-                    } / totalProfileWeight
-                } else 0.0
-                val repeatPenalty = if (track.url in seen) 0.22 else 0.0
-                val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0) / 100.0
-                val score = similar.coerceIn(0.0, 1.0) * 0.58 + artistAffinity +
-                    popularity.coerceAtMost(0.12) - repeatPenalty
-                val reason = when {
-                    sound.origin != FeatureOrigin.METADATA_INFERENCE && similar >= 0.55 -> "Similar sound"
-                    similar >= 0.35 -> "Related descriptors"
-                    artistAffinity >= 0.15 -> "From your listening"
-                    track.url !in seen -> "Fresh discovery"
-                    else -> "Explore"
-                }
-                RankedRecommendation(track, score, reason, similar, sound.origin)
-            }.sortedByDescending { it.score }.toList()
+            val sound = profiles[track.url] ?: return@mapNotNull null
+            val artist = normalizeArtistName(track.artist)
+            val artistAffinity = artist?.let {
+                (recentArtistWeights[it] ?: 0) * 0.025 +
+                    if (it in savedArtists) 0.20 else 0.0
+            } ?: 0.0
+            val similar = if (totalProfileWeight > 0.0) {
+                profileWeights.sumOf { (profile, weight) ->
+                    soundSimilarity(sound, profile) * weight
+                } / totalProfileWeight
+            } else 0.0
+            val repeatPenalty = if (track.url in seen) 0.22 else 0.0
+            val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0) / 100.0
+            val score = similar.coerceIn(0.0, 1.0) * 0.58 + artistAffinity +
+                popularity.coerceAtMost(0.12) - repeatPenalty
+            val reason = when {
+                sound.origin != FeatureOrigin.METADATA_INFERENCE && similar >= 0.55 -> "Similar sound"
+                similar >= 0.35 -> "Related descriptors"
+                artistAffinity >= 0.15 -> "From your listening"
+                track.url !in seen -> "Fresh discovery"
+                else -> "Explore"
+            }
+            RankedRecommendation(track, score, reason, similar, sound.origin)
+        }.sortedByDescending { it.score }
 
         val remaining = candidatesByUrl.toMutableList()
         val output = mutableListOf<RankedRecommendation>()
@@ -150,6 +145,26 @@ internal object RecommendationIntelligence {
             normalizeArtistName(next.track.artist)?.let { artistCounts[it] = (artistCounts[it] ?: 0) + 1 }
         }
         return output
+    }
+
+    /**
+     * Uses explicit completion and skip outcomes alongside listening depth. Replays add
+     * a small bounded confidence boost, while recent behaviour decays with a 30-day
+     * half-life so old habits do not permanently dominate current taste.
+     */
+    internal fun listeningWeight(event: ListeningBehavior, nowMs: Long): Double {
+        val starts = event.playStarts.coerceAtLeast(1)
+        val completionRate = (event.completions.toDouble() / starts).coerceIn(0.0, 1.0)
+        val skipRate = (event.skips.toDouble() / starts).coerceIn(0.0, 1.0)
+        val depth = event.completionRatio.coerceIn(0.0, 1.0)
+        val engagement = maxOf(completionRate, depth)
+        val replayConfidence = (ln(starts.toDouble() + 1.0) / ln(6.0)).coerceIn(0.0, 1.0)
+        val ageMs = (nowMs - event.lastPlayedAtMs).coerceAtLeast(0L)
+        val recency = 2.0.pow(-ageMs.toDouble() / THIRTY_DAYS_MS)
+        return (0.15 + engagement * 0.85) *
+            (1.0 - 0.85 * skipRate) *
+            (1.0 + replayConfidence * 0.15) *
+            recency
     }
 
     fun sequence(
@@ -218,5 +233,6 @@ internal object RecommendationIntelligence {
     }
 
     private const val MIN_MEANINGFUL_LISTEN_MS = 20_000L
+    private const val MIN_WEIGHT = 1e-6
     private const val THIRTY_DAYS_MS = 30.0 * 24.0 * 60.0 * 60.0 * 1_000.0
 }
