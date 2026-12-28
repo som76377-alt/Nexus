@@ -31,7 +31,7 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
         channelCount: Int
     ): AudioEmbedding? {
         if (sampleRateHz !in 8_000..48_000 || channelCount !in 1..2) return null
-        if (samples.size < FFT_SIZE * channelCount || samples.any { !it.isFinite() }) return null
+        if (samples.size < FFT_SIZE * channelCount) return null
         val frameCount = samples.size / channelCount
         val ratio = sampleRateHz.toDouble() / TARGET_RATE
         val targetCount = minOf((frameCount / ratio).toInt(), MAX_ANALYSIS_SAMPLES)
@@ -53,6 +53,8 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
             } else right
             (leftChannel + (rightChannel - leftChannel) * fraction).toFloat().coerceIn(-1f, 1f)
         }
+
+        if (mono.any { !it.isFinite() }) return null
 
         val frameVectors = mutableListOf<DoubleArray>()
         var previousBands: DoubleArray? = null
