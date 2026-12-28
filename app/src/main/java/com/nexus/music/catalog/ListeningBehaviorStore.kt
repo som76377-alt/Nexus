@@ -24,7 +24,9 @@ internal data class ListeningBehavior(
     val lastPlayedAtMs: Long
 ) {
     val completionRatio: Double
-        get() = if (durationMs > 0L) (listenedMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else 0.0
+        get() = if (durationMs > 0L && playStarts > 0) {
+            (listenedMs.toDouble() / (durationMs * playStarts.toDouble())).coerceIn(0.0, 1.0)
+        } else 0.0
 }
 
 internal class ListeningBehaviorStore(context: Context) {
@@ -34,6 +36,7 @@ internal class ListeningBehaviorStore(context: Context) {
     private var activeTrack: CatalogTrack? = null
     private var lastPositionMs = 0L
     private var sessionListenedMs = 0L
+    private var sessionPersistedMs = 0L
     private var lastPersistAtMs = 0L
 
     fun observe(snapshot: PlaybackSnapshot, nowMs: Long = System.currentTimeMillis()) = synchronized(lock) {
@@ -51,13 +54,21 @@ internal class ListeningBehaviorStore(context: Context) {
             ) else null
             lastPositionMs = snapshot.positionMs.coerceAtLeast(0L)
             sessionListenedMs = 0L
+            sessionPersistedMs = 0L
             lastPersistAtMs = nowMs
             if (url != null) mutate(url) { old ->
                 old.copy(track = activeTrack ?: old.track, playStarts = old.playStarts + 1, lastPlayedAtMs = nowMs)
             }
         }
 
-        val track = activeTrack ?: return@synchronized
+        val existingTrack = activeTrack ?: return@synchronized
+        val track = existingTrack.copy(
+            title = snapshot.title.ifBlank { existingTrack.title },
+            artist = snapshot.artist.takeIf(String::isNotBlank) ?: existingTrack.artist,
+            thumbnailUrl = snapshot.artworkUrl ?: existingTrack.thumbnailUrl,
+            durationSeconds = snapshot.durationMs.takeIf { it > 0L }?.div(1_000L) ?: existingTrack.durationSeconds
+        )
+        activeTrack = track
         if (snapshot.isPlaying && snapshot.sourceId == track.url) {
             val position = snapshot.positionMs.coerceAtLeast(0L)
             val delta = position - lastPositionMs
@@ -84,10 +95,13 @@ internal class ListeningBehaviorStore(context: Context) {
 
     private fun persistProgress(track: CatalogTrack, sessionMs: Long, durationMs: Long, nowMs: Long) {
         if (sessionMs <= 0L) return
+        val deltaToPersist = (sessionMs - sessionPersistedMs).coerceAtLeast(0L)
+        if (deltaToPersist == 0L && durationMs <= 0L) return
+        sessionPersistedMs = max(sessionPersistedMs, sessionMs)
         mutate(track.url) { old ->
             old.copy(
                 track = track.copy(durationSeconds = durationMs.takeIf { it > 0L }?.div(1_000L) ?: track.durationSeconds),
-                listenedMs = max(old.listenedMs, sessionMs),
+                listenedMs = old.listenedMs + deltaToPersist,
                 durationMs = max(old.durationMs, durationMs),
                 lastPlayedAtMs = nowMs
             )
@@ -113,6 +127,7 @@ internal class ListeningBehaviorStore(context: Context) {
         activeTrack = null
         lastPositionMs = 0L
         sessionListenedMs = 0L
+        sessionPersistedMs = 0L
     }
 
     private fun mutate(url: String, transform: (ListeningBehavior) -> ListeningBehavior) {
