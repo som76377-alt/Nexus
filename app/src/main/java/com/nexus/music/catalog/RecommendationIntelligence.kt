@@ -1,6 +1,7 @@
 package com.nexus.music.catalog
 
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /** Origin is always explicit: metadata-derived descriptors are not acoustic measurements. */
@@ -85,8 +86,12 @@ internal object RecommendationIntelligence {
         val profileWeights = weightedHistory.mapNotNull { event ->
             provider.profile(event.track)?.let { profile ->
                 val completion = event.completionRatio
+                val skipRate = event.skips.toDouble() / event.playStarts.coerceAtLeast(1)
+                val ageMs = (System.currentTimeMillis() - event.lastPlayedAtMs).coerceAtLeast(0L)
+                val recency = 2.0.pow(-ageMs.toDouble() / THIRTY_DAYS_MS)
                 val positive = (0.25 + completion * 0.75) *
-                    (1.0 + ln(event.listenedMs / 60_000.0 + 1.0) * 0.25)
+                    (1.0 + ln(event.listenedMs / 60_000.0 + 1.0) * 0.25) *
+                    (1.0 - 0.75 * skipRate.coerceIn(0.0, 1.0)) * recency
                 profile to positive
             }
         }
@@ -209,4 +214,5 @@ internal object RecommendationIntelligence {
     }
 
     private const val MIN_MEANINGFUL_LISTEN_MS = 20_000L
+    private const val THIRTY_DAYS_MS = 30.0 * 24.0 * 60.0 * 60.0 * 1_000.0
 }
