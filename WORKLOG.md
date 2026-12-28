@@ -337,3 +337,15 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - No audio model is integrated yet. Nexus currently plays remote catalogue streams; do not capture, retain, or index arbitrary YouTube playback audio for model purposes without a permitted source and rights review. Acoustic-model quality and Android resource use remain unbenchmarked.
 - No playback path, provider order, rooms, Supabase backend, updater, signing workflow, or SPEC.md changes. Device-level recommendation quality, latency, RAM and battery remain UNVERIFIED.
 - Follow-up fixes and the new regression test are committed on the PR branch; exact-head CI is pending for the updated branch head.
+
+
+## 2026-12-28 — Open-vocabulary sound discovery and acoustic baseline
+
+- Removed the fixed `genre-buckets.json` catalogue and its Home loader. Home's discovery chips are now derived from emergent clusters in recent/saved library metadata; initial search seeds are generated from discovered cluster descriptors and listener artist history.
+- Replaced the fixed mood/instrument/texture word maps with open-vocabulary title descriptors. Metadata-derived terms are explicitly labelled metadata inference and are not represented as acoustic facts.
+- Added `SoundClusterDiscovery`: cluster count and membership emerge from similarity between observed profiles; labels are generated from member descriptors, not a predefined genre taxonomy.
+- Removed the mixer's hard requirement for at least five genre buckets. It now accepts any number of runtime candidate pools, including zero, while preserving ranked taste order.
+- Added `AudioEmbeddingProvider` and `PcmSoundFeatureExtractor`, a dependency-free 38-dimensional spectral/temporal DSP baseline for PCM. Added `PcmAudioFeatureProvider`, which requires an explicit `PermittedPcmSource`; no remote YouTube stream source, capture, or persistence was added.
+- Added regression tests for open-vocabulary clusters, arbitrary pool counts, PCM feature extraction, and metadata-only labelling.
+- Important boundary: the DSP implementation is not connected to Nexus's remote playback pipeline and is not yet used to rank YouTube catalogue tracks. It is ready for a permitted local/licensed PCM source. MERIT, CLAP, OpenL3, Essentia, and YAMNet neural models are still not integrated; no measured model has been selected.
+- No changes to playback resolver/provider order, rooms, Supabase, updater, signing/release workflow, or SPEC.md. Device-level sound quality, runtime, RAM, battery and low-network behavior remain UNVERIFIED. Exact-head CI is pending.
