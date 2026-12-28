@@ -1496,11 +1496,14 @@ class MainActivity : Activity() {
                     )
                 }
 
+                val renderedShelfIds = mutableSetOf<String>()
+
                 fun appendHomeShelves(specs: List<HomeShelfSpec>) {
                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
                     val memory = homeDiscoveryMemory.snapshot()
                     val appendedTracks = mutableListOf<CatalogTrack>()
                     specs.forEach { spec ->
+                        if (spec.id in renderedShelfIds) return@forEach
                         val pool = homeSnapshots[spec.id]?.pool ?: cachedById[spec.id].orEmpty()
                         val tracks = HomeDiscoveryEngine.rankTracks(
                             tracks = pool,
@@ -1513,6 +1516,7 @@ class MainActivity : Activity() {
                             .take(HOME_POOL_LIMIT)
                         if (tracks.isNotEmpty()) {
                             addRecommendationShelf(spec.title, tracks)
+                            renderedShelfIds += spec.id
                             appendedTracks += tracks.take(HOME_SHELF_VISIBLE_LIMIT)
                         }
                     }
@@ -1558,7 +1562,7 @@ class MainActivity : Activity() {
                     if (initialPage) {
                         // The first page owns the initial feed render. Later pages append
                         // only their new shelves and never rebuild existing rows.
-                        renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
+                        renderedShelfIds += renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
                     } else {
                         appendHomeShelves(page)
                     }
@@ -1632,7 +1636,9 @@ class MainActivity : Activity() {
                 } else {
                     // If only some shelves had a cache, append the uncached results once
                     // after the page finishes. Never replace cached rows that are already visible.
-                    if (initialPage) appendHomeShelves(page.filterNot { it.id in cachedById })
+                    // Cached rows already on screen are skipped by renderedShelfIds. Append
+                    // every other shelf, including fresh results from partially cached later pages.
+                    appendHomeShelves(page)
                     recommendationStatusText?.apply {
                         text = if (discoveryTimedOut) "Showing available results" else
                             if (nextHomeShelfIndex < homeShelfSpecs.size) "Scroll for more discoveries" else "Discovery pool refreshed"
@@ -1705,16 +1711,23 @@ class MainActivity : Activity() {
         generation: Long,
         forYou: List<CatalogTrack>,
         excludedIds: Set<String>
-    ) {
-        if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
+    ): Set<String> {
+        if (generation != recommendationsGeneration || isFinishing || isDestroyed) return emptySet()
+        val renderedShelfIds = linkedSetOf<String>()
         val shelfTracks = shelves.mapNotNull { shelf ->
             val tracks = shelf.buckets.flatMap { bucketResults[it.id].orEmpty() }
                 .filterNot { it.url in excludedIds }
                 .distinctBy { it.url }
                 .take(HOME_POOL_LIMIT)
-            if (tracks.isEmpty()) null else shelf.title to tracks
+            if (tracks.isEmpty()) {
+                null
+            } else {
+                renderedShelfIds += shelf.id
+                shelf.title to tracks
+            }
         }
         renderRecommendationTiles(forYou, shelfTracks)
+        return renderedShelfIds
     }
 
     private suspend fun searchDiscoveryBucket(
