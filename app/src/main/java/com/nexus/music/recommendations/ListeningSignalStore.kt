@@ -51,6 +51,18 @@ internal class PlaybackListeningTracker {
         val hasTrack = sourceId.isNotBlank() && title.isNotBlank()
         val sameTrack = current?.track?.url == sourceId
 
+        // Count the final position delta before closing a completed or changed track.
+        // Do not carry position changes across a track switch, pause, or seek.
+        if (current != null && sameTrack &&
+            (playWhenReady || playbackState == STATE_ENDED) && playbackState == STATE_READY || 
+            (current != null && sameTrack && playbackState == STATE_ENDED)
+        ) {
+            val positionDelta = positionMs - current.lastPositionMs
+            val elapsedDelta = (elapsedRealtimeMs - current.lastElapsedMs).coerceAtLeast(0L)
+            val plausibleMax = (elapsedDelta + 1_500L).coerceAtLeast(2_000L).coerceAtMost(10_000L)
+            if (positionDelta in 1L..plausibleMax) current.listenedMs += positionDelta
+        }
+
         if (current != null && (!hasTrack || !sameTrack || playbackState == STATE_ENDED)) {
             finished = finish(current, completed = playbackState == STATE_ENDED, wallClockMs, classifySkip = hasTrack && !sameTrack)
             active = null
@@ -78,15 +90,6 @@ internal class PlaybackListeningTracker {
             active = session
         }
 
-        if (session != null && playWhenReady && playbackState == STATE_READY) {
-            val positionDelta = positionMs - session.lastPositionMs
-            val elapsedDelta = (elapsedRealtimeMs - session.lastElapsedMs).coerceAtLeast(0L)
-            // Ignore seeks and stale snapshots. Normal UI polling is 500 ms.
-            val plausibleMax = (elapsedDelta + 1_500L).coerceAtLeast(2_000L).coerceAtMost(10_000L)
-            if (positionDelta in 1L..plausibleMax) {
-                session.listenedMs += positionDelta
-            }
-        }
         session?.lastPositionMs = positionMs.coerceAtLeast(0L)
         session?.lastElapsedMs = elapsedRealtimeMs
         return finished
