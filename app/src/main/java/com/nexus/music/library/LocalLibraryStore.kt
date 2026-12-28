@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.recommendations.ListeningEventWriter
 import com.nexus.music.catalog.CatalogUrlValidator
 
 /**
@@ -15,7 +16,8 @@ import com.nexus.music.catalog.CatalogUrlValidator
 data class PlayHistoryEvent(val track: CatalogTrack, val playedAtMs: Long)
 
 class LocalLibraryStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences("nexus_library", Context.MODE_PRIVATE)
+    private val preferencesContextHolder = context.applicationContext
+    private val preferences = preferencesContextHolder.getSharedPreferences("nexus_library", Context.MODE_PRIVATE)
     private val lock = Any()
 
     fun savedTracks(): List<CatalogTrack> = read(SAVED_KEY)
@@ -29,6 +31,7 @@ class LocalLibraryStore(context: Context) {
     fun save(track: CatalogTrack) {
         if (!valid(track)) return
         write(SAVED_KEY, (listOf(track) + savedTracks().filterNot { it.url == track.url }).take(MAX_SAVED))
+        ListeningEventWriter.recordStrongPositive(preferencesContext(), track, "SAVE", "saved_library")
     }
 
     fun remove(track: CatalogTrack) {
@@ -74,6 +77,7 @@ class LocalLibraryStore(context: Context) {
     fun addToWatchLater(track: CatalogTrack) {
         if (!valid(track)) return
         write(WATCH_LATER_KEY, (listOf(track) + watchLaterTracks().filterNot { it.url == track.url }).take(MAX_PLAYLIST_TRACKS))
+        ListeningEventWriter.recordStrongPositive(preferencesContext(), track, "PLAYLIST_ADD", "watch_later")
     }
 
     fun removeFromWatchLater(track: CatalogTrack) {
@@ -128,6 +132,7 @@ class LocalLibraryStore(context: Context) {
         if (name !in playlistNames()) return
         val key = playlistKey(name)
         write(key, (listOf(track) + read(key).filterNot { it.url == track.url }).take(MAX_PLAYLIST_TRACKS))
+        ListeningEventWriter.recordStrongPositive(preferencesContext(), track, "PLAYLIST_ADD", name)
     }
 
     fun removeFromPlaylist(track: CatalogTrack, name: String) {
@@ -138,6 +143,8 @@ class LocalLibraryStore(context: Context) {
         val key = playlistKey(name)
         write(key, read(key).filterNot { it.url == track.url })
     }
+
+    private fun preferencesContext(): Context = preferencesContextHolder
 
     private fun valid(track: CatalogTrack): Boolean =
         CatalogUrlValidator.isValidHttpsUrl(track.url)
