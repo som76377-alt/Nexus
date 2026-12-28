@@ -65,6 +65,8 @@ import com.nexus.music.catalog.HomeDiscoveryMemoryStore
 import com.nexus.music.catalog.ListeningBehaviorStore
 import com.nexus.music.catalog.RecommendationIntelligence
 import com.nexus.music.catalog.MetadataSoundFeatureProvider
+import com.nexus.music.catalog.PlaybackSoundProfileStore
+import com.nexus.music.catalog.PlaybackAwareAudioFeatureProvider
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
@@ -190,6 +192,8 @@ class MainActivity : Activity() {
     private val homeCache by lazy { HomeDiscoveryCacheStore(this) }
     private val homeDiscoveryMemory by lazy { HomeDiscoveryMemoryStore(this) }
     private val listeningBehavior by lazy { ListeningBehaviorStore(this) }
+    private val playbackSoundProfiles by lazy { PlaybackSoundProfileStore(this) }
+    private val playbackAudioFeatureProvider by lazy { PlaybackAwareAudioFeatureProvider(playbackSoundProfiles) }
     private var homeShelfSpecs: List<HomeShelfSpec> = emptyList()
     private var nextHomeShelfIndex = 0
     private var homePageLoading = false
@@ -315,7 +319,8 @@ class MainActivity : Activity() {
             onBlend = ::showBlend,
             partnerConnected = false,
             categories = HomeDiscoveryEngine.discoveredGroups(
-                libraryStore.recentTracks() + libraryStore.savedTracks()
+                libraryStore.recentTracks() + libraryStore.savedTracks(),
+                provider = playbackAudioFeatureProvider
             ),
             onCategorySelected = ::openDiscoveryCategory
         ), verticalParams(8))
@@ -1384,7 +1389,8 @@ class MainActivity : Activity() {
                 recentTracks = libraryStore.recentTracks(),
                 savedTracks = libraryStore.savedTracks(),
                 memory = homeDiscoveryMemory.snapshot(),
-                seed = Random.nextLong()
+                seed = Random.nextLong(),
+                provider = playbackAudioFeatureProvider
             )
             homeDiscoveryExcludedIds = recommendationHistory.shownIds() + displayedRecommendationIds
         }
@@ -1496,6 +1502,7 @@ class MainActivity : Activity() {
                             recentTracks = recentTracks,
                             savedTracks = savedTracks,
                             dismissedUrls = discoveryMemory.dismissedTrackUrls,
+                            provider = playbackAudioFeatureProvider,
                             limit = HOME_POOL_LIMIT
                         ).map { it.track }
                     }
@@ -1513,7 +1520,8 @@ class MainActivity : Activity() {
                             seed = Random.nextLong(),
                             excludedIds = excludedIds,
                             limit = 20
-                        )
+                        ),
+                        provider = playbackAudioFeatureProvider
                     )
                     val scrollY = mainScroll.scrollY
                     renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
@@ -1772,12 +1780,13 @@ class MainActivity : Activity() {
                     recentTracks = recent,
                     savedTracks = saved,
                     dismissedUrls = memory.dismissedTrackUrls,
+                    provider = playbackAudioFeatureProvider,
                     limit = 10
                 )
                 buildString {
                     appendLine("Candidate pool: ${candidates.size}")
                     appendLine("Listening records: ${listening.size}")
-                    appendLine("Feature provider: metadata inference (not waveform analysis)")
+                    appendLine("Feature provider: locally analysed playback PCM when available; title descriptors otherwise")
                     appendLine()
                     appendLine("CURRENT BASELINE")
                     baseline.forEachIndexed { index, track ->
