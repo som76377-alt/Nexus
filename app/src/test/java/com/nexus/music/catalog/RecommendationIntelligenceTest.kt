@@ -69,6 +69,51 @@ class RecommendationIntelligenceTest {
         assertEquals(tracks.size, sequence.size)
     }
 
+    @Test
+    fun embeddingsFromDifferentModelVersionsAreNeverComparedByDimensionAlone() {
+        val first = SoundProfile(
+            embedding = List(8) { if (it == 0) 1.0 else 0.0 },
+            origin = FeatureOrigin.DSP_ANALYSIS,
+            modelVersion = "model-a-v1"
+        )
+        val second = first.copy(modelVersion = "model-b-v1")
+
+        assertEquals(0.0, RecommendationIntelligence.soundSimilarity(first, second), 0.0)
+    }
+
+    @Test
+    fun rankerComputesEachCandidateProfileOnlyOnce() {
+        val calls = mutableMapOf<String, Int>()
+        val provider = object : AudioFeatureProvider {
+            override fun profile(track: CatalogTrack): SoundProfile {
+                calls[track.url] = (calls[track.url] ?: 0) + 1
+                return MetadataSoundFeatureProvider.profile(track)
+            }
+        }
+        val historyTrack = track("ambient piano", "History")
+        val candidates = listOf(
+            track("ambient piano one", "A"),
+            track("ambient piano two", "B"),
+            track("ambient piano three", "C")
+        )
+        val history = ListeningBehavior(
+            track = historyTrack, listenedMs = 90_000L, durationMs = 180_000L,
+            playStarts = 1, completions = 0, skips = 0, lastPlayedAtMs = 100L
+        )
+
+        RecommendationIntelligence.rank(
+            candidates = candidates,
+            listening = listOf(history),
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            provider = provider,
+            limit = 3
+        )
+
+        assertEquals(1, calls[historyTrack.url])
+        candidates.forEach { assertEquals(1, calls[it.url]) }
+    }
+
     private fun track(title: String, artist: String) = CatalogTrack(
         url = "https://www.youtube.com/watch?v=" + title.hashCode().toUInt().toString(16) + artist.hashCode().toUInt().toString(16),
         title = title,
