@@ -828,7 +828,7 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(current.lastFmApiKey)
-            singleLine = true
+            isSingleLine = true
         }
         val listenBrainzEnabled = CheckBox(this).apply {
             text = "Enable ListenBrainz collaborative recommendations"
@@ -838,7 +838,7 @@ class MainActivity : Activity() {
             hint = "ListenBrainz public username"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setText(current.listenBrainzUsername)
-            singleLine = true
+            isSingleLine = true
         }
         val musicBrainzEnabled = CheckBox(this).apply {
             text = "Use MusicBrainz to verify recording identity"
