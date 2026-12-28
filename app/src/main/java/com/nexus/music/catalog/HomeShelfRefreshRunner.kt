@@ -24,6 +24,8 @@ internal class HomeShelfRefreshRunner(private val perShelfTimeoutMs: Long) {
                 onResult(shelf, fetch(shelf, perShelfTimeoutMs))
             } catch (timeout: TimeoutCancellationException) {
                 onFailure(shelf, timeout)
+            } catch (preempted: ExtractorWorkPreemptedException) {
+                onFailure(shelf, preempted)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
