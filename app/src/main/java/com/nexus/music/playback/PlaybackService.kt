@@ -170,6 +170,7 @@ class PlaybackService : MediaSessionService() {
         // Listening observation is service-owned so it continues when the Activity is backgrounded.
         val playbackListeningTracker = PlaybackListeningTracker()
         listeningTracker = playbackListeningTracker
+        var recoveryReplacementMediaId: String? = null
         fun catalogTrack(item: MediaItem?): CatalogTrack? {
             item ?: return null
             val sourceId = item.mediaId.takeIf(String::isNotBlank) ?: return null
@@ -241,6 +242,7 @@ class PlaybackService : MediaSessionService() {
                     )
                     .build()
                 // Local-only repair: mutate the raw ExoPlayer, never the room-intent wrapper.
+                recoveryReplacementMediaId = replacement.sourceUrl
                 exoPlayer.setMediaItem(replacementItem, resumePositionMs)
                 exoPlayer.prepare()
                 exoPlayer.playWhenReady = resumeWhenReady
@@ -351,6 +353,15 @@ class PlaybackService : MediaSessionService() {
         exoPlayer.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val currentSource = mediaItem?.mediaId.orEmpty()
+                val isRecoveryReplacement = recoveryReplacementMediaId == currentSource
+                if (isRecoveryReplacement) {
+                    recoveryReplacementMediaId = null
+                    playbackListeningTracker.onStreamRecovery(
+                        positionMs = exoPlayer.currentPosition,
+                        elapsedRealtimeMs = SystemClock.elapsedRealtime()
+                    )
+                    return
+                }
                 failedProvidersBySource.keys.removeAll { it != currentSource }
                 if (activeRecoverySource != null && currentSource != activeRecoverySource) {
                     mutableRecoveryStatus.value = null
