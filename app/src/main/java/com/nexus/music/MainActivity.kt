@@ -1596,35 +1596,37 @@ class MainActivity : Activity() {
                         libraryStore.savedTracks()
                     )
                 }
-                val externalCandidates = runCatching {
-                    externalMusicDiscovery.discover(
-                        seeds = tasteTracks.take(12),
-                        settings = externalMusicSettings.read(),
-                        limit = 12
-                    )
-                }.getOrDefault(emptyList())
-                val externalShelves = externalCandidates.mapNotNull { candidate ->
-                    val query = if (candidate.title.isBlank()) {
-                        "${candidate.artist} songs"
-                    } else {
-                        "\" ${candidate.title}\" \"${candidate.artist}\""
-                    }.trim()
-                    if (query.isBlank()) return@mapNotNull null
-                    val id = "external-${candidate.source.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-${(candidate.title + candidate.artist).hashCode().toUInt().toString(16)}"
-                    HomeShelfSpec(
-                        id = id,
-                        title = when {
-                            candidate.source.startsWith("ListenBrainz") -> "Listeners with related tastes enjoy"
-                            candidate.source.startsWith("Last.fm similar artists") -> "Related artist · ${candidate.artist}"
-                            else -> "Related to ${candidate.title}"
-                        },
-                        query = if (candidate.title.isBlank()) "${candidate.artist} official audio" else "\"${candidate.title}\" \"${candidate.artist}\" official audio",
-                        scope = YoutubeSearchScope.MUSIC_SONGS
-                    )
-                }.distinctBy { it.id }.take(6)
-                if (externalShelves.isNotEmpty()) {
-                    homeShelfSpecs = (homeShelfSpecs + externalShelves).distinctBy { it.id }
-                    pageToFetch = (page + externalShelves).distinctBy { it.id }
+                if (initialPage) {
+                    val externalCandidates = runCatching {
+                        externalMusicDiscovery.discover(
+                            seeds = tasteTracks.take(12),
+                            settings = externalMusicSettings.read(),
+                            limit = 12
+                        )
+                    }.getOrDefault(emptyList())
+                    val externalShelves = externalCandidates.mapNotNull { candidate ->
+                        val query = if (candidate.title.isBlank()) {
+                            "${candidate.artist} official audio"
+                        } else {
+                            "\" ${candidate.title}\" \"${candidate.artist}\" official audio"
+                        }.trim()
+                        if (query.isBlank()) return@mapNotNull null
+                        val id = "external-${candidate.source.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-${(candidate.title + candidate.artist).hashCode().toUInt().toString(16)}"
+                        HomeShelfSpec(
+                            id = id,
+                            title = when {
+                                candidate.source.startsWith("ListenBrainz") -> "Listeners with related tastes enjoy"
+                                candidate.source.startsWith("Last.fm similar artists") -> "Related artist · ${candidate.artist}"
+                                else -> "Related to ${candidate.title}"
+                            },
+                            query = query,
+                            scope = YoutubeSearchScope.MUSIC_SONGS
+                        )
+                    }.distinctBy { it.id }.take(6)
+                    if (externalShelves.isNotEmpty()) {
+                        homeShelfSpecs = (homeShelfSpecs + externalShelves).distinctBy { it.id }
+                        pageToFetch = (page + externalShelves).distinctBy { it.id }
+                    }
                 }
                 val cachedById = withContext(Dispatchers.IO) {
                     pageToFetch.mapNotNull { spec ->
