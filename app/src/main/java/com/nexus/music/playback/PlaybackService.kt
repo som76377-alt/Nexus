@@ -197,7 +197,7 @@ class PlaybackService : MediaSessionService() {
                 return
             }
             val metadata = item!!.mediaMetadata
-            val source = metadata.extras?.getString("nexus_playback_source") ?: "unknown"
+            val source = metadata.extras?.getString("nexus_playback_source") ?: "media_session"
             val elapsed = SystemClock.elapsedRealtime()
             persistListeningSession(
                 playbackListeningTracker.startTrack(
