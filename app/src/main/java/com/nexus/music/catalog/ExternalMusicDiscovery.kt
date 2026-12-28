@@ -74,7 +74,8 @@ internal class ExternalMusicDiscoveryClient(
         val seedTracks = seeds.distinctBy {
             normalizeExternal(it.title) + "|" + normalizeExternal(it.artist.orEmpty())
         }.take(5)
-        if (seedTracks.isEmpty()) return@withContext emptyList()
+        val hasListenBrainzProfile = settings.listenBrainzEnabled && isValidListenBrainzUsername(settings.listenBrainzUsername)
+        if (seedTracks.isEmpty() && !hasListenBrainzProfile) return@withContext emptyList()
 
         val candidates = coroutineScope {
             val jobs = mutableListOf<kotlinx.coroutines.Deferred<List<ExternalTrackCandidate>>>()
@@ -93,13 +94,13 @@ internal class ExternalMusicDiscoveryClient(
                     }
                 }
             }
-            if (settings.listenBrainzEnabled && isValidListenBrainzUsername(settings.listenBrainzUsername)) {
+            if (hasListenBrainzProfile) {
                 jobs += async(Dispatchers.IO) {
-                    val mbids = runCatching {
+                    val recommendations = runCatching {
                         listenBrainzRecommendations(settings.listenBrainzUsername, 20)
                     }.getOrDefault(emptyList())
-                    if (mbids.isEmpty()) emptyList()
-                    else runCatching { listenBrainzMetadata(mbids) }.getOrDefault(emptyList())
+                    if (recommendations.isEmpty()) emptyList()
+                    else runCatching { listenBrainzMetadata(recommendations) }.getOrDefault(emptyList())
                 }
             }
             val sourceResults = jobs.awaitAll()
@@ -171,7 +172,7 @@ internal class ExternalMusicDiscoveryClient(
         }
     }
 
-    private fun listenBrainzRecommendations(username: String, limit: Int): List<String> {
+    private fun listenBrainzRecommendations(username: String, limit: Int): List<Pair<String, Double>> {
         val url = listenBrainzBaseUrl.newBuilder()
             .addPathSegments("1/cf/recommendation/user")
             .addPathSegment(username.trim())
@@ -181,13 +182,16 @@ internal class ExternalMusicDiscoveryClient(
         return buildList {
             for (i in 0 until rows.length()) {
                 val mbid = rows.optJSONObject(i)?.optString("recording_mbid").orEmpty()
-                if (MBID_PATTERN.matches(mbid)) add(mbid)
+                if (MBID_PATTERN.matches(mbid)) add(mbid to rows.optJSONObject(i)?.optDouble("score", 0.0)?.coerceAtLeast(0.0) ?: 0.0)
             }
         }
     }
 
-    private fun listenBrainzMetadata(mbids: List<String>): List<ExternalTrackCandidate> {
-        if (mbids.isEmpty()) return emptyList()
+    private fun listenBrainzMetadata(recommendations: List<Pair<String, Double>>): List<ExternalTrackCandidate> {
+        if (recommendations.isEmpty()) return emptyList()
+        val mbids = recommendations.map { it.first }
+        val scores = recommendations.toMap()
+        val maxScore = scores.values.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
         val url = listenBrainzBaseUrl.newBuilder()
             .addPathSegments("1/metadata/recording/")
             .addQueryParameter("recording_mbids", mbids.joinToString(","))
@@ -204,10 +208,13 @@ internal class ExternalMusicDiscoveryClient(
                             ?.optJSONObject(0)?.optString("name").orEmpty().trim()
                     }
                 if (title.isNotBlank() && artist.isNotBlank()) add(
-                    ExternalTrackCandidate(title, artist, "ListenBrainz collaborative filtering", 0.7, mbid)
+                    ExternalTrackCandidate(
+                        title, artist, "ListenBrainz collaborative filtering",
+                        ((scores[mbid] ?: 0.0) / maxScore).coerceIn(0.0, 1.0), mbid
+                    )
                 )
             }
-        }
+        }.sortedByDescending { it.confidence }
     }
 
     private data class CanonicalRecording(
