@@ -22,11 +22,16 @@ internal object HomeDiscoveryEngine {
         val clusters = SoundClusterDiscovery.discover(tracks, provider = provider)
         val categories = clusters.mapNotNull { cluster ->
             val queryTerms = cluster.descriptorTerms.take(4)
-            if (queryTerms.isEmpty()) return@mapNotNull null
+            val query = if (queryTerms.isNotEmpty()) {
+                queryTerms.joinToString(" ") + " music"
+            } else {
+                val representative = cluster.tracks.firstOrNull() ?: return@mapNotNull null
+                "\"\${representative.title}\" similar songs different artists"
+            }
             HomeDiscoveryCategory(
                 id = "sound-${cluster.id}",
                 label = cluster.label,
-                query = queryTerms.joinToString(" ") + " music",
+                query = query,
                 scope = YoutubeSearchScope.MUSIC_SONGS
             )
         }
@@ -60,11 +65,16 @@ internal object HomeDiscoveryEngine {
         val soundClusters = SoundClusterDiscovery.discover(libraryTracks, provider = provider)
         val soundQueries = soundClusters.mapNotNull { cluster ->
             val terms = cluster.descriptorTerms.take(4)
-            if (terms.isEmpty()) return@mapNotNull null
+            val query = if (terms.isNotEmpty()) {
+                terms.joinToString(" ") + " music similar sound"
+            } else {
+                val representative = cluster.tracks.firstOrNull() ?: return@mapNotNull null
+                "\"\${representative.title}\" similar songs different artists"
+            }
             HomeShelfSpec(
                 id = "sound-${cluster.id}",
                 title = cluster.label,
-                query = terms.joinToString(" ") + " music similar sound",
+                query = query,
                 scope = YoutubeSearchScope.MUSIC_SONGS
             )
         }
