@@ -191,7 +191,9 @@ internal object RecommendationIntelligence {
     }
 
     private fun cosine(left: List<Double>, right: List<Double>): Double {
-        if (left.isEmpty() || left.size != right.size) return 0.0
+        if (left.isEmpty() || left.size != right.size ||
+            left.any { !it.isFinite() } || right.any { !it.isFinite() }
+        ) return 0.0
         var dot = 0.0
         var leftNorm = 0.0
         var rightNorm = 0.0
@@ -205,7 +207,9 @@ internal object RecommendationIntelligence {
     }
 
     private fun cosineSparse(left: Map<String, Double>, right: Map<String, Double>): Double {
-        if (left.isEmpty() || right.isEmpty()) return 0.0
+        if (left.isEmpty() || right.isEmpty() ||
+            left.values.any { !it.isFinite() } || right.values.any { !it.isFinite() }
+        ) return 0.0
         val dot = left.entries.sumOf { (key, value) -> value * (right[key] ?: 0.0) }
         val leftNorm = sqrt(left.values.sumOf { it * it })
         val rightNorm = sqrt(right.values.sumOf { it * it })
