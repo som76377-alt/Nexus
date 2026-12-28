@@ -326,3 +326,14 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Exact-head Android CI run #1447 for `8d31e59b6e5cf042a90f1b823aee7459fefe0381` is currently running. Lint is in progress; unit tests and debug APK assembly/upload have not yet run. No APK is available from this PR yet.
 - No playback resolver/provider order, room protocol, Supabase backend, updater, signing/release workflow, or `SPEC.md` changes. Physical-device behavior remains **UNVERIFIED**.
 - This is the first implementation slice, not the completed acoustic recommendation system. No MERIT/CLAP/OpenL3/Essentia model has been integrated; real audio-model selection requires permitted-audio benchmarks and a separate license/runtime review.
+
+
+## 2026-12-28 — Recommendation correctness and audio-model feasibility follow-up
+
+- Exact-head Android CI for the original recommendation foundation commit `31e938f2bae28d61d58c7d30955f8bb213339318` passed in run #1448 (Android lint, unit tests, debug APK assembly and artifact upload).
+- Fixed a ranking-order defect: `RecommendationMixer` previously shuffled already-ranked taste candidates and shuffled the final mixed list, discarding the personalized ranker's ordering. It now keeps taste order stable and interleaves the ranked taste list with discovery candidates. Added `RecommendationMixerTest` to guard relative order.
+- Fixed listening-ledger start accounting so a media item selected while Media3 is still `STATE_IDLE` does not increment playStarts before buffering/ready.
+- Added `docs/AUDIO_MODEL_SELECTION.md` with the model/license/runtime assessment and benchmark protocol. MERIT is not selected for direct Android deployment because its MERT-v1-330M backbone is large and its published training dataset is CC BY-NC-SA 4.0; CLAP requires an MS-PL license review; OpenL3 requires mobile runtime/footprint testing; Essentia has AGPL/model-license constraints. YAMNet/TFLite is the first mobile feasibility baseline, not a final music similarity model.
+- No audio model is integrated yet. Nexus currently plays remote catalogue streams; do not capture, retain, or index arbitrary YouTube playback audio for model purposes without a permitted source and rights review. Acoustic-model quality and Android resource use remain unbenchmarked.
+- No playback path, provider order, rooms, Supabase backend, updater, signing workflow, or SPEC.md changes. Device-level recommendation quality, latency, RAM and battery remain UNVERIFIED.
+- Follow-up fixes and the new regression test are committed on the PR branch; exact-head CI is pending for the updated branch head.
