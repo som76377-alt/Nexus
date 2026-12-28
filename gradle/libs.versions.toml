@@ -2,7 +2,7 @@
 agp = "9.5.0"
 kotlin = "2.4.10"
 media3 = "1.11.1"
-newpipe-extractor = "v0.27.1"
+newpipe-extractor = "v0.27.2"
 okhttp = "4.12.0"
 coroutines = "1.10.2"
 metrics = "1.0.0"
