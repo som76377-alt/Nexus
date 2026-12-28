@@ -813,6 +813,98 @@ class MainActivity : Activity() {
         renderBottomNavigation(NexusUi.NavigationTab.YOU)
     }
 
+    private fun showMusicDiscoverySources() {
+        val current = externalMusicSettings.read()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val lastFmEnabled = CheckBox(this).apply {
+            text = "Enable Last.fm similar tracks and artists"
+            isChecked = current.lastFmEnabled
+        }
+        val lastFmKey = EditText(this).apply {
+            hint = "Last.fm API key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(current.lastFmApiKey)
+            singleLine = true
+        }
+        val listenBrainzEnabled = CheckBox(this).apply {
+            text = "Enable ListenBrainz collaborative recommendations"
+            isChecked = current.listenBrainzEnabled
+        }
+        val listenBrainzUser = EditText(this).apply {
+            hint = "ListenBrainz public username"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setText(current.listenBrainzUsername)
+            singleLine = true
+        }
+        val musicBrainzEnabled = CheckBox(this).apply {
+            text = "Use MusicBrainz to verify recording identity"
+            isChecked = current.musicBrainzEnabled
+        }
+        content.addView(text(
+            "External sources add candidate music and recording metadata. Nexus still searches and plays through its existing catalogue. Listening history is not uploaded by these integrations.",
+            13f, secondaryText
+        ))
+        content.addView(lastFmEnabled, verticalParams(8))
+        content.addView(lastFmKey, verticalParams(4))
+        content.addView(text(
+            "Last.fm requires an API key from your own developer account.",
+            11f, secondaryText
+        ), verticalParams(2))
+        content.addView(listenBrainzEnabled, verticalParams(12))
+        content.addView(listenBrainzUser, verticalParams(4))
+        content.addView(text(
+            "ListenBrainz recommendations are based on the public profile username you enter. Its recommendation endpoint is experimental.",
+            11f, secondaryText
+        ), verticalParams(2))
+        content.addView(musicBrainzEnabled, verticalParams(12))
+
+        AlertDialog.Builder(this)
+            .setTitle("Music discovery sources")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Clear", null)
+            .setPositiveButton("Save", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val key = lastFmKey.text.toString().trim()
+                        val username = listenBrainzUser.text.toString().trim()
+                        if (lastFmEnabled.isChecked && key.isBlank()) {
+                            lastFmKey.error = "Enter a Last.fm API key or disable Last.fm"
+                            return@setOnClickListener
+                        }
+                        if (listenBrainzEnabled.isChecked && username.isBlank()) {
+                            listenBrainzUser.error = "Enter a ListenBrainz username or disable ListenBrainz"
+                            return@setOnClickListener
+                        }
+                        externalMusicSettings.write(
+                            ExternalMusicSourceSettings(
+                                lastFmEnabled = lastFmEnabled.isChecked,
+                                lastFmApiKey = key,
+                                listenBrainzEnabled = listenBrainzEnabled.isChecked,
+                                listenBrainzUsername = username,
+                                musicBrainzEnabled = musicBrainzEnabled.isChecked
+                            )
+                        )
+                        dialog.dismiss()
+                        Toast.makeText(this, "Music discovery sources saved", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        externalMusicSettings.write(ExternalMusicSourceSettings())
+                        dialog.dismiss()
+                        Toast.makeText(this, "External music sources cleared", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                dialog.show()
+            }
+    }
+
     private fun showAboutNexus() {
         AlertDialog.Builder(this)
             .setTitle("Nexus")
