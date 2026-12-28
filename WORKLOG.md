@@ -354,3 +354,15 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Follow-up cleanup: removed the remaining fixed genre asset and loader, renamed mixer input to dynamic candidate pools, and changed Home copy to avoid implying fixed mood categories.
 - Added a PCM-backed provider test proving DSP profiles are produced only when the caller supplies a permitted buffer; missing PCM returns no profile rather than a guessed acoustic result.
 - Final branch head for this slice is being validated by exact-head Android CI; no APK is claimed until that run completes.
+
+
+## 2026-12-28 — Recommendation quality follow-up
+
+- Normalized sound evidence across the listener profile so a longer history cannot inflate the sound score simply by containing more events; recent artist signals are deduplicated before weighting.
+- Listener evidence now discounts repeated early skips and decays with a 30-day half-life, allowing the taste profile to adapt instead of treating old listening as permanently dominant.
+- Cached feature profiles within each ranking/sequence pass so an acoustic provider is not repeatedly invoked from the O(n²) reranker.
+- Embedding comparisons now require a matching feature/model version; equal vector length alone is not treated as proof that two coordinate spaces are comparable.
+- Replaced transitive connected-component sound clustering with deterministic complete-link assignment to reduce unrelated tracks being chained into one cluster through a single bridge track. Added a regression test for the chaining case.
+- Bounded PCM resampling and analysis to the first ~15.5 seconds, reject non-finite input samples in the analysed window, and removed per-frame list allocations from spectral-flatness and flux calculations. DSP feature version incremented to `2`.
+- Added regression coverage for model-version mismatch, one-profile-per-track reuse, invalid PCM, bounded long-input processing, and cluster chaining.
+- These changes improve correctness and bounded resource use, but do not change the audio-source limitation: no permitted PCM source is wired to remote YouTube playback, no neural audio model is integrated, and actual music-similarity quality remains unmeasured. Exact-head CI and APK are still pending.
