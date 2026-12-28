@@ -59,7 +59,7 @@ internal object SoundClusterDiscovery {
                     .mapValues { (_, weights) -> weights.average() }
                     .entries.sortedByDescending { it.value }
                     .take(3).map { it.key }
-                val label = terms.joinToString(" · ").ifBlank { "Emerging sound" }
+                val label = terms.joinToString(" · ").ifBlank { "Sound pattern · ${members.size}" }
                 val id = members.map { it.first.url }.sorted().joinToString("|").hashCode()
                     .toUInt().toString(16)
                 val origins = profiles.map { it.origin }.distinct()
