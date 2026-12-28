@@ -366,3 +366,15 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Bounded PCM resampling and analysis to the first ~15.5 seconds, reject non-finite input samples in the analysed window, and removed per-frame list allocations from spectral-flatness and flux calculations. DSP feature version incremented to `2`.
 - Added regression coverage for model-version mismatch, one-profile-per-track reuse, invalid PCM, bounded long-input processing, and cluster chaining.
 - These changes improve correctness and bounded resource use, but do not change the audio-source limitation: no permitted PCM source is wired to remote YouTube playback, no neural audio model is integrated, and actual music-similarity quality remains unmeasured. Exact-head CI and APK are still pending.
+
+
+## 2026-12-28 — Live playback acoustic feature path
+
+- Added a Media3 decoded-PCM identity processor that observes only active playback, downmixes/resamples transient samples to 16 kHz, and emits bounded eight-second windows.
+- FFT extraction runs on a single background executor with one pending window maximum; overloaded devices skip an analysis window instead of blocking playback or building an unbounded queue.
+- The processor passes original decoded PCM through unchanged. PCM samples are not persisted; only versioned feature vectors are stored locally, bounded to 300 canonical catalogue URLs.
+- Connected the stored acoustic profiles to Home ranking, sequencing, and emergent sound clustering. Unmeasured tracks retain the explicit metadata fallback; the UI discloses local-only analysis.
+- Expanded DSP representation from 38 to 92 continuous values: normalized spectral bands, temporal variation, frame statistics, and energy-envelope autocorrelation. No fixed genre/mood/instrument taxonomy was introduced.
+- Added pass-through and paused-playback gating tests, plus updated DSP dimension tests.
+- CI run #1498 initially stopped at the Media3 opt-in convention guard because the new test imported Kotlin's opt-in annotation. Corrected it to use androidx.annotation.OptIn; the rerun is in progress on the latest head. No APK or green CI is claimed yet.
+- Scope remains limited to audio already decoded for user playback. Unplayed YouTube candidates are not fetched/decode-sampled in the background; this needs a separate source-rights/platform-terms review. Thus acoustic cold-start coverage is still incomplete and recommendation quality is UNVERIFIED.
