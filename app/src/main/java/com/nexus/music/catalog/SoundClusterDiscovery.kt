@@ -66,11 +66,8 @@ internal object SoundClusterDiscovery {
                 val label = terms.joinToString(" · ").ifBlank { "Emerging sound" }
                 val id = members.map { it.url }.sorted().joinToString("|").hashCode()
                     .toUInt().toString(16)
-                val origin = if (profiles.all { it.origin == FeatureOrigin.AUDIO_MODEL }) {
-                    FeatureOrigin.AUDIO_MODEL
-                } else {
-                    FeatureOrigin.METADATA_INFERENCE
-                }
+                val origins = profiles.map { it.origin }.distinct()
+                val origin = origins.singleOrNull() ?: FeatureOrigin.METADATA_INFERENCE
                 DiscoveredSoundCluster(id, label, terms, members, origin)
             }
             .sortedWith(compareByDescending<DiscoveredSoundCluster> { it.tracks.size }.thenBy { it.label })
