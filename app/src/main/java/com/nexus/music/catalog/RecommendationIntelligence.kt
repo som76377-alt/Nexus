@@ -1,82 +1,64 @@
 package com.nexus.music.catalog
 
-import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.sqrt
 
-/**
- * Compact, versioned feature contract for recommendation providers.
- *
- * A future licensed/offline audio model can implement AudioFeatureProvider and populate
- * measured features. The built-in provider below is deliberately labelled METADATA:
- * title/query words are not acoustic analysis and must never be presented as such.
- */
+/** Origin is always explicit: metadata-derived descriptors are not acoustic measurements. */
 internal enum class FeatureOrigin { METADATA_INFERENCE, AUDIO_MODEL }
 
 internal data class SoundProfile(
-    val moods: Set<String> = emptySet(),
-    val instruments: Set<String> = emptySet(),
-    val textures: Set<String> = emptySet(),
-    val vocalMode: String = "unknown",
-    val energy: Double? = null,
-    val tempoBpm: Double? = null,
+    /** Open-vocabulary descriptor weights; keys are discovered, never selected from a genre list. */
+    val descriptors: Map<String, Double> = emptyMap(),
+    /** Optional model embedding. Dimensions are defined by the model, not by Nexus categories. */
+    val embedding: List<Double> = emptyList(),
     val origin: FeatureOrigin = FeatureOrigin.METADATA_INFERENCE,
-    val modelVersion: String = "metadata-v1"
+    val modelVersion: String = "metadata-open-vocabulary-v2"
 )
 
+internal data class AudioEmbedding(
+    val values: List<Double>,
+    val modelId: String,
+    val modelVersion: String
+) {
+    fun isUsable(): Boolean = values.size >= 8 && values.all { it.isFinite() }
+}
+
+/**
+ * Track-level feature adapter. Production acoustic implementations must be backed by a
+ * permitted audio source; this interface alone does not grant permission to capture streams.
+ */
 internal interface AudioFeatureProvider {
     fun profile(track: CatalogTrack): SoundProfile?
 }
 
+/** Model adapter contract for transient, permitted PCM windows; no audio is persisted here. */
+internal interface AudioEmbeddingProvider {
+    fun embed(samples: FloatArray, sampleRateHz: Int, channelCount: Int = 1): AudioEmbedding?
+}
+
+/**
+ * Open-vocabulary metadata fallback. It extracts descriptive terms from the title rather
+ * than mapping tracks into a hand-authored genre/mood/instrument taxonomy.
+ */
 internal object MetadataSoundFeatureProvider : AudioFeatureProvider {
-    private val vocab = mapOf(
-        "ambient" to listOf("ambient", "atmosphere", "drone", "soundscape", "ethereal"),
-        "cinematic" to listOf("cinematic", "orchestral", "score", "soundtrack", "epic"),
-        "lofi" to listOf("lofi", "lo-fi", "chillhop", "study beats"),
-        "calm" to listOf("calm", "peaceful", "relaxing", "sleep", "meditation"),
-        "melancholic" to listOf("sad", "melancholic", "emotional", "nostalgic"),
-        "uplifting" to listOf("uplifting", "happy", "hopeful", "feel good"),
-        "dark" to listOf("dark", " ominous", "tense", "horror"),
-        "dreamy" to listOf("dreamy", "dream", "soft", "floating")
-    )
-    private val instruments = mapOf(
-        "piano" to listOf("piano", "keys", "keyboard"),
-        "guitar" to listOf("guitar", "acoustic", "fingerstyle"),
-        "strings" to listOf("strings", "violin", "cello", "orchestra"),
-        "synth" to listOf("synth", "synthwave", "electronic", "synthesizer"),
-        "percussion" to listOf("drum", "percussion", "beat", "rhythm"),
-        "flute" to listOf("flute", "woodwind"),
-        "voice" to listOf("vocal", "choir", "singer", "voice")
+    private val noiseTerms = setOf(
+        "official", "audio", "video", "music", "lyrics", "lyric", "visualizer",
+        "remastered", "remaster", "version", "edit", "extended", "hd", "4k",
+        "topic", "records", "record", "feat", "ft", "prod", "youtube"
     )
 
     override fun profile(track: CatalogTrack): SoundProfile {
-        val text = "${track.title} ${track.artist.orEmpty()}".lowercase()
-        fun matches(dictionary: Map<String, List<String>>) =
-            dictionary.filterValues { words -> words.any(text::contains) }.keys
-        val vocal = when {
-            listOf("instrumental", "no vocals", "without vocals", "bgm", "background music").any(text::contains) -> "instrumental"
-            listOf("vocal", "lyrics", "singer", "feat.", " ft. ").any(text::contains) -> "vocal"
-            else -> "unknown"
-        }
-        val energy = when {
-            listOf("ambient", "sleep", "meditation", "calm", "soft piano").any(text::contains) -> 0.2
-            listOf("lofi", "chill", "acoustic", "study").any(text::contains) -> 0.4
-            listOf("dance", "edm", "workout", "metal", "hardstyle").any(text::contains) -> 0.85
-            else -> null
-        }
-        return SoundProfile(
-            moods = matches(vocab),
-            instruments = matches(instruments),
-            textures = buildSet {
-                if (vocal == "instrumental") add("instrumental")
-                if ("live" in text) add("live")
-                if ("acoustic" in text) add("acoustic")
-                if ("remix" in text) add("remix")
-                if ("lofi" in text || "lo-fi" in text) add("lofi-production")
-            },
-            vocalMode = vocal,
-            energy = energy
-        )
+        val terms = TOKEN_REGEX.findAll(track.title.lowercase())
+            .map { it.value }
+            .filter { it !in noiseTerms && it.any(Char::isLetter) }
+            .toList()
+        val counts = terms.groupingBy { it }.eachCount()
+        val maxCount = counts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+        val descriptors = counts.mapValues { (_, count) -> count.toDouble() / maxCount }
+        return SoundProfile(descriptors = descriptors)
     }
+
+    private val TOKEN_REGEX = Regex("[\\p{L}\\p{N}]{2,}")
 }
 
 internal data class RankedRecommendation(
@@ -88,10 +70,6 @@ internal data class RankedRecommendation(
 )
 
 internal object RecommendationIntelligence {
-    /**
-     * Multi-signal, diversity-aware ranking. Audio similarity is used only when the
-     * provider supplies it; metadata inference has a lower ceiling and is labelled.
-     */
     fun rank(
         candidates: List<CatalogTrack>,
         listening: List<ListeningBehavior>,
@@ -107,7 +85,8 @@ internal object RecommendationIntelligence {
         val profileWeights = weightedHistory.mapNotNull { event ->
             provider.profile(event.track)?.let { profile ->
                 val completion = event.completionRatio
-                val positive = (0.25 + completion * 0.75) * (1.0 + ln(event.listenedMs / 60_000.0 + 1.0) * 0.25)
+                val positive = (0.25 + completion * 0.75) *
+                    (1.0 + ln(event.listenedMs / 60_000.0 + 1.0) * 0.25)
                 profile to positive
             }
         }
@@ -130,12 +109,11 @@ internal object RecommendationIntelligence {
                 } ?: 0.0
                 val repeatPenalty = if (track.url in seen) 0.22 else 0.0
                 val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0) / 100.0
-                val modelBonus = if (sound.origin == FeatureOrigin.AUDIO_MODEL) 0.12 else 0.0
-                val score = similar.coerceIn(0.0, 1.0) * 0.48 + artistAffinity +
-                    popularity.coerceAtMost(0.12) + modelBonus - repeatPenalty
+                val score = similar.coerceIn(0.0, 1.0) * 0.58 + artistAffinity +
+                    popularity.coerceAtMost(0.12) - repeatPenalty
                 val reason = when {
                     sound.origin == FeatureOrigin.AUDIO_MODEL && similar >= 0.55 -> "Similar sound"
-                    similar >= 0.35 -> "Related mood & style"
+                    similar >= 0.35 -> "Related descriptors"
                     artistAffinity >= 0.15 -> "From your listening"
                     track.url !in seen -> "Fresh discovery"
                     else -> "Explore"
@@ -143,7 +121,6 @@ internal object RecommendationIntelligence {
                 RankedRecommendation(track, score, reason, similar, sound.origin)
             }.sortedByDescending { it.score }.toList()
 
-        // Greedy reranking balances relevance with artist and inferred sound diversity.
         val remaining = candidatesByUrl.toMutableList()
         val output = mutableListOf<RankedRecommendation>()
         val artistCounts = mutableMapOf<String, Int>()
@@ -153,7 +130,9 @@ internal object RecommendationIntelligence {
                 val artistPenalty = (artist?.let { artistCounts[it] } ?: 0) * 0.18
                 val previous = output.lastOrNull()?.let { provider.profile(it.track) }
                 val current = provider.profile(candidate.track)
-                val transitionPenalty = if (previous != null && current != null) soundSimilarity(previous, current) * 0.12 else 0.0
+                val transitionPenalty = if (previous != null && current != null) {
+                    soundSimilarity(previous, current) * 0.12
+                } else 0.0
                 candidate.score - artistPenalty - transitionPenalty
             } ?: break
             remaining.remove(next)
@@ -163,7 +142,6 @@ internal object RecommendationIntelligence {
         return output
     }
 
-    /** Creates a coherent listening order while avoiding long same-artist runs. */
     fun sequence(
         tracks: List<CatalogTrack>,
         provider: AudioFeatureProvider = MetadataSoundFeatureProvider
@@ -177,11 +155,12 @@ internal object RecommendationIntelligence {
             val previous = provider.profile(result.last())
             val next = remaining.minByOrNull { candidate ->
                 val profile = provider.profile(candidate)
-                val similarity = if (previous != null && profile != null) soundSimilarity(previous, profile) else 0.0
+                val similarity = if (previous != null && profile != null) {
+                    soundSimilarity(previous, profile)
+                } else 0.0
                 val artist = normalizeArtistName(candidate.artist)
                 val repeat = artist?.let { artistCounts[it] ?: 0 } ?: 0
-                abs((previous?.energy ?: 0.5) - (profile?.energy ?: 0.5)) * 0.25 -
-                    similarity * 0.45 + repeat * 0.35
+                -similarity * 0.45 + repeat * 0.35
             } ?: break
             remaining.remove(next)
             result += next
@@ -191,19 +170,37 @@ internal object RecommendationIntelligence {
     }
 
     internal fun soundSimilarity(a: SoundProfile, b: SoundProfile): Double {
-        fun overlap(left: Set<String>, right: Set<String>): Double {
-            if (left.isEmpty() || right.isEmpty()) return 0.0
-            return left.intersect(right).size.toDouble() / left.union(right).size
+        if (a.embedding.isNotEmpty() && b.embedding.isNotEmpty() &&
+            a.embedding.size == b.embedding.size
+        ) {
+            return cosine(a.embedding, b.embedding)
         }
-        val mood = overlap(a.moods, b.moods)
-        val instruments = overlap(a.instruments, b.instruments)
-        val texture = overlap(a.textures, b.textures)
-        val vocal = if (a.vocalMode == "unknown" || b.vocalMode == "unknown") 0.0
-            else if (a.vocalMode == b.vocalMode) 1.0 else 0.0
-        val energy = if (a.energy != null && b.energy != null) 1.0 - abs(a.energy - b.energy) else 0.0
-        val measured = a.origin == FeatureOrigin.AUDIO_MODEL && b.origin == FeatureOrigin.AUDIO_MODEL
-        val weighted = mood * 0.30 + instruments * 0.25 + texture * 0.20 + vocal * 0.15 + energy * 0.10
-        return if (measured) weighted else weighted * 0.55
+        return cosineSparse(a.descriptors, b.descriptors) *
+            if (a.origin == FeatureOrigin.AUDIO_MODEL && b.origin == FeatureOrigin.AUDIO_MODEL) 1.0 else 0.55
+    }
+
+    private fun cosine(left: List<Double>, right: List<Double>): Double {
+        if (left.isEmpty() || left.size != right.size) return 0.0
+        var dot = 0.0
+        var leftNorm = 0.0
+        var rightNorm = 0.0
+        left.indices.forEach { index ->
+            dot += left[index] * right[index]
+            leftNorm += left[index] * left[index]
+            rightNorm += right[index] * right[index]
+        }
+        if (leftNorm <= 0.0 || rightNorm <= 0.0) return 0.0
+        return (dot / (sqrt(leftNorm) * sqrt(rightNorm))).coerceIn(-1.0, 1.0)
+            .let { (it + 1.0) / 2.0 }
+    }
+
+    private fun cosineSparse(left: Map<String, Double>, right: Map<String, Double>): Double {
+        if (left.isEmpty() || right.isEmpty()) return 0.0
+        val dot = left.entries.sumOf { (key, value) -> value * (right[key] ?: 0.0) }
+        val leftNorm = sqrt(left.values.sumOf { it * it })
+        val rightNorm = sqrt(right.values.sumOf { it * it })
+        if (leftNorm <= 0.0 || rightNorm <= 0.0) return 0.0
+        return (dot / (leftNorm * rightNorm)).coerceIn(0.0, 1.0)
     }
 
     private const val MIN_MEANINGFUL_LISTEN_MS = 20_000L
