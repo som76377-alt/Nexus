@@ -34,7 +34,7 @@ class PlaybackListeningTrackerTest {
 
     @Test fun skipUnderThirtySecondsIsNegative() {
         val tracker = PlaybackListeningTracker()
-        start(tracker)
+        start(tracker, durationMs = 60_000L)
         tracker.sample(true, 0L, 0L)
         tracker.sample(true, 25_000L, 25_000L)
         val event = tracker.startTrack(track("two"), 100_000L, "queue", 0L, 25_000L, 26_000L)
@@ -42,6 +42,17 @@ class PlaybackListeningTrackerTest {
         assertTrue(event!!.skipped)
         assertFalse(event.isFullListen)
         assertEquals(25_000L, event.listenedMs)
+    }
+
+    @Test fun completedShortTrackIsNotMisclassifiedAsSkip() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, durationMs = 25_000L)
+        tracker.sample(true, 0L, 0L)
+        tracker.sample(true, 25_000L, 25_000L)
+        val event = tracker.startTrack(track("next"), 100_000L, "queue", 0L, 25_000L, 26_000L)
+        assertNotNull(event)
+        assertTrue(event!!.isFullListen)
+        assertFalse(event.skipped)
     }
 
     @Test fun listeningToEightyPercentIsPositive() {
