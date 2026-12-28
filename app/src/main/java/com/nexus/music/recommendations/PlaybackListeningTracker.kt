@@ -19,6 +19,7 @@ internal data class ListeningSessionSummary(
         get() = if (durationMs > 0L) (listenedMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else 0.0
 
     val isFullListen: Boolean get() = durationMs > 0L && listenRatio >= FULL_LISTEN_RATIO
+    val isPositive: Boolean get() = isFullListen || replayIndex > 1
 
     companion object {
         const val FULL_LISTEN_RATIO = 0.80
