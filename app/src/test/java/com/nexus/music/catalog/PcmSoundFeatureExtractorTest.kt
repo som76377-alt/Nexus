@@ -37,6 +37,17 @@ class PcmSoundFeatureExtractorTest {
     }
 
     @Test
+    fun permittedSourceProviderReturnsMeasuredDspProfileWhenAudioExists() {
+        val provider = PcmAudioFeatureProvider {
+            PermittedPcmBuffer(sineWave(440.0), sampleRateHz = 16_000)
+        }
+        val profile = provider.profile(track())
+        assertNotNull(profile)
+        assertEquals(FeatureOrigin.DSP_ANALYSIS, profile!!.origin)
+        assertTrue(profile.embedding.isNotEmpty())
+    }
+
+    @Test
     fun permittedSourceProviderDoesNotInventFeaturesWhenNoAudioIsAvailable() {
         val provider = PcmAudioFeatureProvider { null }
         assertNull(provider.profile(track()))
