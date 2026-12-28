@@ -13,6 +13,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.common.util.UnstableApi
@@ -202,6 +203,15 @@ class PlaybackService : MediaSessionService() {
             .build()
             .apply {
                 setAudioAttributes(musicAudioAttributes, /* handleAudioFocus = */ true)
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setAudioOffloadPreferences(
+                        TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(
+                                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                            )
+                            .build()
+                    )
+                    .build()
                 setHandleAudioBecomingNoisy(true)
             }
 
