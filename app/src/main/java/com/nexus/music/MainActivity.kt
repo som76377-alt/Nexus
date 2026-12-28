@@ -21,6 +21,8 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ImageButton
@@ -70,6 +72,9 @@ import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
+import com.nexus.music.catalog.ExternalMusicDiscoveryClient
+import com.nexus.music.catalog.ExternalMusicSourceSettings
+import com.nexus.music.catalog.ExternalMusicSourceSettingsStore
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
@@ -182,6 +187,8 @@ class MainActivity : Activity() {
     private val recommendationCache by lazy { RecommendationCacheStore(this) }
     private val playbackListeningTracker by lazy { PlaybackListeningTracker() }
     private val listeningSignalStore by lazy { ListeningSignalStore(this) }
+    private val externalMusicDiscovery by lazy { ExternalMusicDiscoveryClient() }
+    private val externalMusicSettings by lazy { ExternalMusicSourceSettingsStore(this) }
     private val discoveryShelves by lazy { readDiscoveryShelves() }
     private var recommendationStatusText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
@@ -794,6 +801,7 @@ class MainActivity : Activity() {
                 hapticsEnabled = experienceSettings.hapticsEnabled,
                 onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
                 onHapticsChanged = { experienceSettings.hapticsEnabled = it },
+                onDiscoverySources = ::showMusicDiscoverySources,
                 onAbout = ::showAboutNexus
             ),
             LinearLayout.LayoutParams(-1, -2)
