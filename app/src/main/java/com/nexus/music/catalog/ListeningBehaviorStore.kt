@@ -29,6 +29,12 @@ internal data class ListeningBehavior(
         } else 0.0
 }
 
+internal object ListeningBehaviorPolicy {
+    fun shouldStartSession(playbackState: Int): Boolean =
+        playbackState != androidx.media3.common.Player.STATE_IDLE &&
+            playbackState != androidx.media3.common.Player.STATE_ENDED
+}
+
 internal class ListeningBehaviorStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nexus_listening_behavior_v1", Context.MODE_PRIVATE)
     private val lock = Any()
@@ -45,8 +51,7 @@ internal class ListeningBehaviorStore(context: Context) {
             finishActive(completed = false, nowMs = nowMs)
             // Selecting/clearing a media item can publish STATE_IDLE. Do not count that
             // as a listening start; wait until Media3 has entered buffering or ready state.
-            val canStartSession = snapshot.playbackState != androidx.media3.common.Player.STATE_IDLE &&
-                snapshot.playbackState != androidx.media3.common.Player.STATE_ENDED
+            val canStartSession = ListeningBehaviorPolicy.shouldStartSession(snapshot.playbackState)
             activeUrl = url.takeIf { canStartSession }
             activeTrack = if (url != null && canStartSession) CatalogTrack(
                 url = url,
