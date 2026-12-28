@@ -45,15 +45,25 @@ class HomeDiscoveryEngineTest {
             track("four", "New Artist One"),
             track("five", "Dismissed Artist")
         )
+        val memory = emptyMemory().copy(dislikedArtists = setOf("dismissed artist"))
         val expanded = HomeDiscoveryEngine.expandFromResults(
             results = results,
             knownArtists = setOf("Known Artist"),
             existingShelfIds = emptySet(),
-            memory = emptyMemory().copy(dislikedArtists = setOf("dismissed artist")),
+            memory = memory,
+            currentShelfCount = 5,
+            seed = 7L
+        )
+        val repeated = HomeDiscoveryEngine.expandFromResults(
+            results = results,
+            knownArtists = setOf("Known Artist"),
+            existingShelfIds = emptySet(),
+            memory = memory,
             currentShelfCount = 5,
             seed = 7L
         )
 
+        assertEquals(expanded, repeated)
         assertEquals(2, expanded.size)
         assertTrue(expanded.all { it.title.startsWith("A new voice:") })
         assertTrue(expanded.none { it.title.contains("Known Artist") || it.title.contains("Dismissed Artist") })
@@ -81,6 +91,36 @@ class HomeDiscoveryEngineTest {
         assertEquals(unseen, ranked.first())
         assertFalse(ranked.contains(dismissed))
         assertTrue(ranked.contains(previouslyRecommended))
+    }
+
+    @Test
+    fun rankingIsStableForTheSameRecommendationGeneration() {
+        val tracks = listOf(
+            track("one", "Artist One"),
+            track("two", "Artist Two"),
+            track("three", "Artist Three"),
+            track("four", "Artist One")
+        )
+        val memory = emptyMemory().copy(
+            playedArtistWeights = mapOf("artist one" to 8, "artist two" to 3)
+        )
+
+        val first = HomeDiscoveryEngine.rankTracks(
+            tracks = tracks,
+            memory = memory,
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 991L
+        )
+        val repeated = HomeDiscoveryEngine.rankTracks(
+            tracks = tracks,
+            memory = memory,
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 991L
+        )
+
+        assertEquals(first, repeated)
     }
 
     @Test
