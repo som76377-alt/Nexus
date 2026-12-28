@@ -170,15 +170,13 @@ class PlaybackService : MediaSessionService() {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
-                enableAudioOutputPlaybackParams: Boolean,
-                enableOffload: Boolean
-            ): AudioSink {
+                enableAudioOutputPlaybackParams: Boolean
+            ): AudioSink? {
                 // Offload bypasses PCM processors. Keep the identity tap in the decoded PCM
                 // path; it does not alter samples sent to AudioTrack.
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .setOffloadMode(DefaultAudioSink.OFFLOAD_MODE_DISABLED)
                     .setAudioProcessors(arrayOf(soundTap))
                     .build()
             }
