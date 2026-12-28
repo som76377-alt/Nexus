@@ -21,6 +21,8 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ImageButton
@@ -54,6 +56,8 @@ import com.nexus.music.recommendations.GenreBucket
 import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
+import com.nexus.music.recommendations.PlaybackListeningTracker
+import com.nexus.music.recommendations.ListeningSignalStore
 import com.nexus.music.catalog.ResolvedAudio
 import com.nexus.music.catalog.AudioNetworkPolicy
 import com.nexus.music.catalog.NexusCatalog
@@ -68,6 +72,9 @@ import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
+import com.nexus.music.catalog.ExternalMusicDiscoveryClient
+import com.nexus.music.catalog.ExternalMusicSourceSettings
+import com.nexus.music.catalog.ExternalMusicSourceSettingsStore
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
@@ -178,6 +185,10 @@ class MainActivity : Activity() {
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
     private val recommendationCache by lazy { RecommendationCacheStore(this) }
+    private val playbackListeningTracker by lazy { PlaybackListeningTracker() }
+    private val listeningSignalStore by lazy { ListeningSignalStore(this) }
+    private val externalMusicDiscovery by lazy { ExternalMusicDiscoveryClient() }
+    private val externalMusicSettings by lazy { ExternalMusicSourceSettingsStore(this) }
     private val discoveryShelves by lazy { readDiscoveryShelves() }
     private var recommendationStatusText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
@@ -790,6 +801,7 @@ class MainActivity : Activity() {
                 hapticsEnabled = experienceSettings.hapticsEnabled,
                 onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
                 onHapticsChanged = { experienceSettings.hapticsEnabled = it },
+                onDiscoverySources = ::showMusicDiscoverySources,
                 onAbout = ::showAboutNexus
             ),
             LinearLayout.LayoutParams(-1, -2)
@@ -799,6 +811,98 @@ class MainActivity : Activity() {
         })
         displayContent(youContent, "you")
         renderBottomNavigation(NexusUi.NavigationTab.YOU)
+    }
+
+    private fun showMusicDiscoverySources() {
+        val current = externalMusicSettings.read()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val lastFmEnabled = CheckBox(this).apply {
+            text = "Enable Last.fm similar tracks and artists"
+            isChecked = current.lastFmEnabled
+        }
+        val lastFmKey = EditText(this).apply {
+            hint = "Last.fm API key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(current.lastFmApiKey)
+            singleLine = true
+        }
+        val listenBrainzEnabled = CheckBox(this).apply {
+            text = "Enable ListenBrainz collaborative recommendations"
+            isChecked = current.listenBrainzEnabled
+        }
+        val listenBrainzUser = EditText(this).apply {
+            hint = "ListenBrainz public username"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setText(current.listenBrainzUsername)
+            singleLine = true
+        }
+        val musicBrainzEnabled = CheckBox(this).apply {
+            text = "Use MusicBrainz to verify recording identity"
+            isChecked = current.musicBrainzEnabled
+        }
+        content.addView(text(
+            "When enabled, Nexus sends selected track and artist names to request related music. ListenBrainz uses the public username you enter. Your raw listening history is not uploaded.",
+            13f, secondaryText
+        ))
+        content.addView(lastFmEnabled, verticalParams(8))
+        content.addView(lastFmKey, verticalParams(4))
+        content.addView(text(
+            "Last.fm requires an API key from your own developer account. The key is kept in this app’s private preferences.",
+            11f, secondaryText
+        ), verticalParams(2))
+        content.addView(listenBrainzEnabled, verticalParams(12))
+        content.addView(listenBrainzUser, verticalParams(4))
+        content.addView(text(
+            "ListenBrainz recommendations are based on the public profile username you enter. Its recommendation endpoint is experimental.",
+            11f, secondaryText
+        ), verticalParams(2))
+        content.addView(musicBrainzEnabled, verticalParams(12))
+
+        AlertDialog.Builder(this)
+            .setTitle("Music discovery sources")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Clear", null)
+            .setPositiveButton("Save", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val key = lastFmKey.text.toString().trim()
+                        val username = listenBrainzUser.text.toString().trim()
+                        if (lastFmEnabled.isChecked && key.isBlank()) {
+                            lastFmKey.error = "Enter a Last.fm API key or disable Last.fm"
+                            return@setOnClickListener
+                        }
+                        if (listenBrainzEnabled.isChecked && username.isBlank()) {
+                            listenBrainzUser.error = "Enter a ListenBrainz username or disable ListenBrainz"
+                            return@setOnClickListener
+                        }
+                        externalMusicSettings.write(
+                            ExternalMusicSourceSettings(
+                                lastFmEnabled = lastFmEnabled.isChecked,
+                                lastFmApiKey = key,
+                                listenBrainzEnabled = listenBrainzEnabled.isChecked,
+                                listenBrainzUsername = username,
+                                musicBrainzEnabled = musicBrainzEnabled.isChecked
+                            )
+                        )
+                        dialog.dismiss()
+                        Toast.makeText(this, "Music discovery sources saved", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        externalMusicSettings.write(ExternalMusicSourceSettings())
+                        dialog.dismiss()
+                        Toast.makeText(this, "External music sources cleared", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun showAboutNexus() {
@@ -1167,6 +1271,21 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
+        playbackListeningTracker.onSnapshot(
+            sourceId = snapshot.sourceId,
+            title = snapshot.title,
+            artist = snapshot.artist,
+            artworkUrl = snapshot.artworkUrl,
+            positionMs = snapshot.positionMs,
+            durationMs = snapshot.durationMs,
+            playbackState = snapshot.playbackState,
+            playWhenReady = snapshot.playWhenReady,
+            elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            wallClockMs = System.currentTimeMillis()
+        )?.let { signal ->
+            listeningSignalStore.record(signal)
+            homeDiscoveryMemory.recordListeningSignal(signal)
+        }
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
         }
@@ -1467,6 +1586,7 @@ class MainActivity : Activity() {
         recommendationsJob = activityScope.launch {
             var discoveryTimedOut = false
             var hasRenderedFeed = false
+            var pageToFetch = page
             try {
                 val catalog = withContext(Dispatchers.IO) { repository }
                 val (tasteTracks, recentTracks, savedTracks) = withContext(Dispatchers.IO) {
@@ -1476,8 +1596,40 @@ class MainActivity : Activity() {
                         libraryStore.savedTracks()
                     )
                 }
+                if (initialPage) {
+                    val externalCandidates = runCatching {
+                        externalMusicDiscovery.discover(
+                            seeds = tasteTracks.take(12),
+                            settings = externalMusicSettings.read(),
+                            limit = 12
+                        )
+                    }.getOrDefault(emptyList())
+                    val externalShelves = externalCandidates.mapNotNull { candidate ->
+                        val query = if (candidate.title.isBlank()) {
+                            "${candidate.artist} official audio"
+                        } else {
+                            "${candidate.title} ${candidate.artist} official audio"
+                        }.trim()
+                        if (query.isBlank()) return@mapNotNull null
+                        val id = "external-${candidate.source.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-${(candidate.title + candidate.artist).hashCode().toUInt().toString(16)}"
+                        HomeShelfSpec(
+                            id = id,
+                            title = when {
+                                candidate.source.startsWith("ListenBrainz") -> "Listeners with related tastes enjoy"
+                                candidate.source.startsWith("Last.fm similar artists") -> "Related artist · ${candidate.artist}"
+                                else -> "Related to ${candidate.title}"
+                            },
+                            query = query,
+                            scope = YoutubeSearchScope.MUSIC_SONGS
+                        )
+                    }.distinctBy { it.id }.take(6)
+                    if (externalShelves.isNotEmpty()) {
+                        homeShelfSpecs = (homeShelfSpecs + externalShelves).distinctBy { it.id }
+                        pageToFetch = (page + externalShelves).distinctBy { it.id }
+                    }
+                }
                 val cachedById = withContext(Dispatchers.IO) {
-                    page.mapNotNull { spec ->
+                    pageToFetch.mapNotNull { spec ->
                         val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
                         val fallback = recommendationCache.get(spec.id)
                         val pool = snapshot?.pool?.takeIf { it.isNotEmpty() } ?: fallback
@@ -1485,7 +1637,7 @@ class MainActivity : Activity() {
                     }.toMap()
                 }
                 cachedById.forEach { (id, tracks) ->
-                    val spec = page.firstOrNull { it.id == id } ?: return@forEach
+                    val spec = pageToFetch.firstOrNull { it.id == id } ?: return@forEach
                     val previous = runCatching { homeCache.read(id) }.getOrNull()
                     if (previous != null) homeSnapshots[id] = previous
                     else homeSnapshots[id] = HomeShelfSnapshot(
@@ -1525,7 +1677,7 @@ class MainActivity : Activity() {
 
                 fun renderLoadedFeed() {
                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
-                    val loadedSpecs = homeShelfSpecs.take(nextHomeShelfIndex)
+                    val loadedSpecs = pageToFetch
                     val discoveryMemory = homeDiscoveryMemory.snapshot()
                     val bucketResults = loadedSpecs.associate { spec ->
                         val snapshot = homeSnapshots[spec.id]
@@ -1564,14 +1716,14 @@ class MainActivity : Activity() {
                         // only their new shelves and never rebuild existing rows.
                         renderedShelfIds += renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
                     } else {
-                        appendHomeShelves(page)
+                        appendHomeShelves(pageToFetch)
                     }
                     hasRenderedFeed = forYou.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
                 }
 
                 if (cachedById.isNotEmpty()) renderLoadedFeed()
                 val now = System.currentTimeMillis()
-                val stale = page.filter { spec ->
+                val stale = pageToFetch.filter { spec ->
                     val cached = homeSnapshots[spec.id]
                     cached == null || cached.pool.isEmpty() ||
                         now - cached.fetchedAtEpochMs >= HOME_CACHE_TTL_MS
@@ -1645,7 +1797,7 @@ class MainActivity : Activity() {
                         visibility = View.VISIBLE
                     }
                 }
-                appendDynamicArtistShelves(page, recentTracks, savedTracks)
+                appendDynamicArtistShelves(pageToFetch, recentTracks, savedTracks)
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d(
                         "NexusPerformance",
@@ -2133,6 +2285,7 @@ class MainActivity : Activity() {
                 when (item.title.toString()) {
                     "Save" -> {
                         libraryStore.save(track)
+                        homeDiscoveryMemory.recordSaved(track)
                         NexusHaptics.confirm(anchor, experienceSettings)
                         if (activeContentKey == "search") renderSearchResults()
                     }
@@ -2280,7 +2433,6 @@ class MainActivity : Activity() {
             viewCount = null
         )
         libraryStore.recordPlayed(playedTrack)
-        homeDiscoveryMemory.recordPlayed(playedTrack)
         Toast.makeText(this, "Starting playback", Toast.LENGTH_SHORT).show()
     }
 
@@ -2356,6 +2508,10 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        playbackListeningTracker.flush(System.currentTimeMillis())?.let { signal ->
+            listeningSignalStore.record(signal)
+            homeDiscoveryMemory.recordListeningSignal(signal)
+        }
         roomScreen?.onHostStop()
         isActivityStarted = false
         NexusPerformance.setForeground(false)

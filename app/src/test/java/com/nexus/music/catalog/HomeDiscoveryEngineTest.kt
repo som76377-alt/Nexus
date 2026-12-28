@@ -138,6 +138,23 @@ class HomeDiscoveryEngineTest {
     }
 
     @Test
+    fun rankingUsesLearnedOpenVocabularyTermsWithoutFixedGenreBuckets() {
+        val matching = track("matching", "Unfamiliar Artist").copy(title = "Moonlit Glass Harbor")
+        val unrelated = track("unrelated", "Another Unknown").copy(title = "Bright City Morning")
+        val memory = emptyMemory().copy(likedTerms = mapOf("moonlit" to 40, "harbor" to 30))
+
+        val ranked = HomeDiscoveryEngine.rankTracks(
+            tracks = listOf(unrelated, matching),
+            memory = memory,
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 99L
+        )
+
+        assertEquals(matching, ranked.first())
+    }
+
+    @Test
     fun rankingDiversifiesArtistsBeforeRepeatingTheSameOne() {
         val first = track("first", "Favourite Artist")
         val second = track("second", "Favourite Artist")
@@ -157,7 +174,9 @@ class HomeDiscoveryEngineTest {
         playedArtistWeights = emptyMap(),
         dismissedTrackUrls = emptySet(),
         dislikedArtists = emptySet(),
-        recommendedTrackUrls = emptySet()
+        recommendedTrackUrls = emptySet(),
+        likedTerms = emptyMap(),
+        dislikedTerms = emptyMap()
     )
 
     private fun track(url: String, artist: String) = CatalogTrack(
