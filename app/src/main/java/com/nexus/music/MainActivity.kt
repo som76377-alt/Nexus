@@ -2,6 +2,8 @@ package com.nexus.music
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -1770,43 +1772,61 @@ class MainActivity : Activity() {
                 val recent = libraryStore.recentTracks()
                 val saved = libraryStore.savedTracks()
                 val memory = homeDiscoveryMemory.snapshot()
-                val baseline = HomeDiscoveryEngine.rankTracks(
-                    candidates, memory, recent, saved, seed = 0x4E45585553L
-                ).take(10)
+                val baseline = HomeDiscoveryEngine.rankTracks(candidates, memory, recent, saved, seed = 0x4E45585553L).take(10)
                 val listening = listeningBehavior.snapshot()
                 val advanced = RecommendationIntelligence.rank(
-                    candidates = candidates,
-                    listening = listening,
-                    recentTracks = recent,
-                    savedTracks = saved,
-                    dismissedUrls = memory.dismissedTrackUrls,
-                    provider = playbackAudioFeatureProvider,
-                    limit = 10
+                    candidates = candidates, listening = listening, recentTracks = recent,
+                    savedTracks = saved, dismissedUrls = memory.dismissedTrackUrls,
+                    provider = playbackAudioFeatureProvider, limit = 10
                 )
                 buildString {
                     appendLine("Candidate pool: ${candidates.size}")
                     appendLine("Listening records: ${listening.size}")
-                    appendLine("Feature provider: locally analysed playback PCM when available; title descriptors otherwise")
+                    appendLine("Feature provider: previously measured local profiles when available; title descriptors otherwise")
                     appendLine()
                     appendLine("CURRENT BASELINE")
-                    baseline.forEachIndexed { index, track ->
-                        appendLine("${index + 1}. ${track.title} — ${track.artist ?: "Unknown"}")
-                    }
+                    baseline.forEachIndexed { index, track -> appendLine("${index + 1}. ${track.title} — ${track.artist ?: "Unknown"}") }
                     appendLine()
                     appendLine("NEW RANKER")
                     advanced.forEachIndexed { index, item ->
                         appendLine("${index + 1}. ${item.track.title} — ${item.track.artist ?: "Unknown"}")
-                        appendLine("   ${item.reason} · score ${"%.3f".format(java.util.Locale.ROOT, item.score)} · sound ${"%.2f".format(java.util.Locale.ROOT, item.soundSimilarity)}")
+                        appendLine("   ${item.reason} · score ${"%.3f".format(java.util.Locale.ROOT, item.score)} · sound ${"%.2f".format(java.util.Locale.ROOT, item.soundSimilarity)} · ${item.featureOrigin}")
                     }
                 }
             }
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("Recommendation Lab")
-                .setMessage(report)
-                .setPositiveButton("Close", null)
-                .show()
+            val monitor = RecommendationLabDeviceMonitor(this@MainActivity)
+            val reportView = TextView(this@MainActivity).apply {
+                setTextColor(primaryText); textSize = 12f; setPadding(dp(16), dp(12), dp(16), dp(12))
+                typeface = android.graphics.Typeface.MONOSPACE
+                text = report + "\n\n" + monitor.snapshotText()
+            }
+            val scroll = ScrollView(this@MainActivity).apply {
+                addView(reportView, ViewGroup.LayoutParams(-1, -2)); isFillViewport = true
+            }
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Recommendation Lab · Live device").setView(scroll)
+                .setPositiveButton("Copy report", null).setNegativeButton("Close", null).create()
+            val refresh = object : Runnable {
+                override fun run() {
+                    if (!dialog.isShowing) return
+                    reportView.text = report + "\n\n" + monitor.snapshotText()
+                    labRefreshHandler.postDelayed(this, 5_000L)
+                }
+            }
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Nexus Recommendation Lab", reportView.text))
+                    Toast.makeText(this@MainActivity, "Lab report copied", Toast.LENGTH_SHORT).show()
+                }
+                labRefreshHandler.post(refresh)
+            }
+            dialog.setOnDismissListener { labRefreshHandler.removeCallbacks(refresh) }
+            dialog.show()
         }
     }
+
+    private val labRefreshHandler = Handler(Looper.getMainLooper())
 
     private fun addRecommendationHeader() {
         val header = LinearLayout(this).apply {
@@ -1840,7 +1860,7 @@ class MainActivity : Activity() {
         homeShelvesContainer.addView(header, verticalParams(12))
         homeShelvesContainer.addView(
             text(
-                "Sound features are analysed on this device during playback; audio itself is never saved.",
+                "Previously measured sound features stay on this device; raw audio is never saved.",
                 11f,
                 secondaryText
             ),
