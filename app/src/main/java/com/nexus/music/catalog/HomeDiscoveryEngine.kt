@@ -1,6 +1,7 @@
 package com.nexus.music.catalog
 
 import com.nexus.music.ui.HomeDiscoveryGroup
+import com.nexus.music.ui.HomeDiscoveryCategory
 import kotlin.math.ln
 import kotlin.random.Random
 
@@ -14,20 +15,69 @@ internal object HomeDiscoveryEngine {
     private const val MAX_DYNAMIC_SHELVES = 40
     private const val ARTISTS_PER_EXPANSION = 4
 
+    fun discoveredGroups(
+        tracks: List<CatalogTrack>,
+        provider: AudioFeatureProvider = MetadataSoundFeatureProvider
+    ): List<HomeDiscoveryGroup> {
+        val clusters = SoundClusterDiscovery.discover(tracks, provider = provider)
+        val categories = clusters.mapNotNull { cluster ->
+            val queryTerms = cluster.descriptorTerms.take(4)
+            val query = if (queryTerms.isNotEmpty()) {
+                queryTerms.joinToString(" ") + " music"
+            } else {
+                val representative = cluster.tracks.firstOrNull() ?: return@mapNotNull null
+                "\"${representative.title}\" similar songs different artists"
+            }
+            HomeDiscoveryCategory(
+                id = "sound-${cluster.id}",
+                label = cluster.label,
+                query = query,
+                scope = YoutubeSearchScope.MUSIC_SONGS
+            )
+        }
+        return if (categories.isEmpty()) emptyList() else listOf(
+            HomeDiscoveryGroup(
+                title = "Patterns emerging from your library",
+                categories = categories,
+                id = "discovered-sounds"
+            )
+        )
+    }
+
     fun createInitialPlan(
-        groups: List<HomeDiscoveryGroup>,
         recentTracks: List<CatalogTrack>,
         savedTracks: List<CatalogTrack>,
         memory: HomeDiscoveryMemory,
-        seed: Long
+        seed: Long,
+        provider: AudioFeatureProvider = MetadataSoundFeatureProvider
     ): List<HomeShelfSpec> {
         val random = Random(seed)
-        val artistSeeds = (savedTracks + recentTracks)
+        val libraryTracks = (savedTracks + recentTracks).distinctBy { it.url }
+        val artistSeeds = libraryTracks
             .mapNotNull { track ->
-                track.artist?.trim()?.takeIf { normalizeArtistName(it)?.let { key -> key !in memory.dislikedArtists } == true }
+                track.artist?.trim()?.takeIf {
+                    normalizeArtistName(it)?.let { key -> key !in memory.dislikedArtists } == true
+                }
             }
             .distinctBy { normalizeArtistName(it) }
             .take(4)
+
+        val soundClusters = SoundClusterDiscovery.discover(libraryTracks, provider = provider)
+        val soundQueries = soundClusters.mapNotNull { cluster ->
+            val terms = cluster.descriptorTerms.take(4)
+            val query = if (terms.isNotEmpty()) {
+                terms.joinToString(" ") + " music similar sound"
+            } else {
+                val representative = cluster.tracks.firstOrNull() ?: return@mapNotNull null
+                "\"${representative.title}\" similar songs different artists"
+            }
+            HomeShelfSpec(
+                id = "sound-${cluster.id}",
+                title = cluster.label,
+                query = query,
+                scope = YoutubeSearchScope.MUSIC_SONGS
+            )
+        }
 
         val tasteQueries = artistSeeds.flatMap { artist ->
             listOf(
@@ -46,33 +96,18 @@ internal object HomeDiscoveryEngine {
             )
         }.shuffled(random)
 
-        val categories = groups.flatMap { it.categories }
-            .filterNot { category -> memory.dislikedArtists.any { it in category.query.lowercase() } }
-            .shuffled(random)
-        val exploration = categories.map { category ->
-            HomeShelfSpec(
-                id = "explore-${category.id}",
-                title = "Explore ${category.label}",
-                query = "${category.query} emerging artists",
-                scope = category.scope
+        val combined = mutableListOf<HomeShelfSpec>()
+        val dynamic = (soundQueries + tasteQueries).distinctBy { it.id }.shuffled(random)
+        combined += dynamic.take(INITIAL_PLAN_SIZE)
+        if (combined.isEmpty()) {
+            combined += HomeShelfSpec(
+                id = "fresh-discovery",
+                title = "Fresh discoveries",
+                query = "new music discovery",
+                scope = YoutubeSearchScope.MUSIC_SONGS
             )
         }
-
-        val combined = mutableListOf<HomeShelfSpec>()
-        var tasteIndex = 0
-        var explorationIndex = 0
-        while (combined.size < INITIAL_PLAN_SIZE &&
-            (tasteIndex < tasteQueries.size || explorationIndex < exploration.size)
-        ) {
-            if (tasteIndex < tasteQueries.size && (combined.size % 5 < 3 || explorationIndex >= exploration.size)) {
-                combined += tasteQueries[tasteIndex++]
-            } else if (explorationIndex < exploration.size) {
-                combined += exploration[explorationIndex++]
-            } else {
-                combined += tasteQueries[tasteIndex++]
-            }
-        }
-        return combined.distinctBy { it.id }.take(INITIAL_PLAN_SIZE)
+        return combined.take(INITIAL_PLAN_SIZE)
     }
 
     /** Turns search results into the next generation of artist shelves. */

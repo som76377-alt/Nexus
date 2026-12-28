@@ -49,8 +49,6 @@ import com.nexus.music.ui.NexusHaptics
 import com.nexus.music.ui.MaterialSurface
 import com.nexus.music.ui.DebugJankMonitor
 import com.nexus.music.ui.HomeDiscoveryCategory
-import com.nexus.music.ui.HomeDiscoveryGroup
-import com.nexus.music.recommendations.GenreBucket
 import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
@@ -64,6 +62,11 @@ import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
 import com.nexus.music.catalog.HomeDiscoveryEngine
 import com.nexus.music.catalog.HomeDiscoveryMemoryStore
+import com.nexus.music.catalog.ListeningBehaviorStore
+import com.nexus.music.catalog.RecommendationIntelligence
+import com.nexus.music.catalog.MetadataSoundFeatureProvider
+import com.nexus.music.catalog.PlaybackSoundProfileStore
+import com.nexus.music.catalog.PlaybackAwareAudioFeatureProvider
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
@@ -178,7 +181,6 @@ class MainActivity : Activity() {
     private val experienceSettings by lazy { NexusExperienceSettings(this) }
     private val recommendationHistory by lazy { RecommendationHistoryStore(this) }
     private val recommendationCache by lazy { RecommendationCacheStore(this) }
-    private val discoveryShelves by lazy { readDiscoveryShelves() }
     private var recommendationStatusText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
     private val displayedRecommendationIds = LinkedHashSet<String>()
@@ -189,6 +191,9 @@ class MainActivity : Activity() {
     private var recommendationsJob: Job? = null
     private val homeCache by lazy { HomeDiscoveryCacheStore(this) }
     private val homeDiscoveryMemory by lazy { HomeDiscoveryMemoryStore(this) }
+    private val listeningBehavior by lazy { ListeningBehaviorStore(this) }
+    private val playbackSoundProfiles by lazy { PlaybackSoundProfileStore(this) }
+    private val playbackAudioFeatureProvider by lazy { PlaybackAwareAudioFeatureProvider(playbackSoundProfiles) }
     private var homeShelfSpecs: List<HomeShelfSpec> = emptyList()
     private var nextHomeShelfIndex = 0
     private var homePageLoading = false
@@ -313,14 +318,10 @@ class MainActivity : Activity() {
             onPlaylists = ::showPlaylists,
             onBlend = ::showBlend,
             partnerConnected = false,
-            categories = discoveryShelves.map { shelf ->
-                HomeDiscoveryGroup(
-                    title = shelf.title,
-                    categories = shelf.buckets.map { bucket ->
-                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
-                    }
-                )
-            },
+            categories = HomeDiscoveryEngine.discoveredGroups(
+                libraryStore.recentTracks() + libraryStore.savedTracks(),
+                provider = playbackAudioFeatureProvider
+            ),
             onCategorySelected = ::openDiscoveryCategory
         ), verticalParams(8))
 
@@ -1159,6 +1160,7 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
+        listeningBehavior.observe(snapshot)
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
         }
@@ -1383,21 +1385,12 @@ class MainActivity : Activity() {
 
         val generation = ++recommendationsGeneration
         if (reroll || homeShelfSpecs.isEmpty()) {
-            val groups = discoveryShelves.map { shelf ->
-                HomeDiscoveryGroup(
-                    title = shelf.title,
-                    categories = shelf.buckets.map { bucket ->
-                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
-                    },
-                    id = shelf.id
-                )
-            }
             homeShelfSpecs = HomeDiscoveryEngine.createInitialPlan(
-                groups = groups,
                 recentTracks = libraryStore.recentTracks(),
                 savedTracks = libraryStore.savedTracks(),
                 memory = homeDiscoveryMemory.snapshot(),
-                seed = Random.nextLong()
+                seed = Random.nextLong(),
+                provider = playbackAudioFeatureProvider
             )
             homeDiscoveryExcludedIds = recommendationHistory.shownIds() + displayedRecommendationIds
         }
@@ -1468,6 +1461,7 @@ class MainActivity : Activity() {
                         libraryStore.savedTracks()
                     )
                 }
+                val listeningEvents = withContext(Dispatchers.IO) { listeningBehavior.snapshot() }
                 val cachedById = withContext(Dispatchers.IO) {
                     page.mapNotNull { spec ->
                         val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
@@ -1495,13 +1489,22 @@ class MainActivity : Activity() {
                     val bucketResults = loadedSpecs.associate { spec ->
                         val snapshot = homeSnapshots[spec.id]
                         val pool = snapshot?.pool ?: cachedById[spec.id] ?: emptyList()
-                        spec.id to HomeDiscoveryEngine.rankTracks(
+                        val tasteRanked = HomeDiscoveryEngine.rankTracks(
                             tracks = pool,
                             memory = discoveryMemory,
                             recentTracks = recentTracks,
                             savedTracks = savedTracks,
                             seed = generation xor spec.id.hashCode().toLong()
-                        ).take(HOME_POOL_LIMIT)
+                        )
+                        spec.id to RecommendationIntelligence.rank(
+                            candidates = tasteRanked,
+                            listening = listeningEvents,
+                            recentTracks = recentTracks,
+                            savedTracks = savedTracks,
+                            dismissedUrls = discoveryMemory.dismissedTrackUrls,
+                            provider = playbackAudioFeatureProvider,
+                            limit = HOME_POOL_LIMIT
+                        ).map { it.track }
                     }
                     val shelves = loadedSpecs.map { spec ->
                         DiscoveryShelf(
@@ -1510,12 +1513,15 @@ class MainActivity : Activity() {
                             listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
                         )
                     }
-                    val forYou = RecommendationMixer.mix(
-                        tasteTracks = tasteTracks,
-                        genreTracks = bucketResults,
-                        seed = Random.nextLong(),
-                        excludedIds = excludedIds,
-                        limit = 20
+                    val forYou = RecommendationIntelligence.sequence(
+                        RecommendationMixer.mix(
+                            tasteTracks = tasteTracks,
+                            candidatePools = bucketResults,
+                            seed = Random.nextLong(),
+                            excludedIds = excludedIds,
+                            limit = 20
+                        ),
+                        provider = playbackAudioFeatureProvider
                     )
                     val scrollY = mainScroll.scrollY
                     renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
@@ -1750,41 +1756,57 @@ class MainActivity : Activity() {
         audioPrefetch.enqueue(candidate.url)
     }
 
-    private fun readDiscoveryShelves(): List<DiscoveryShelf> = runCatching {
-        val raw = assets.open("genre-buckets.json").bufferedReader().use { it.readText() }
-        val source = org.json.JSONObject(raw).getJSONArray("shelves")
-        buildList {
-            for (index in 0 until source.length()) {
-                val item = source.optJSONObject(index) ?: continue
-                val id = item.optString("id").trim()
-                val title = item.optString("title").trim()
-                val entries = item.optJSONArray("buckets") ?: continue
-                val buckets = buildList {
-                    for (bucketIndex in 0 until entries.length()) {
-                        // Accept both the compact legacy tuple format and named objects.
-                        // The shipped genre-buckets.json uses [id, label, query, scope].
-                        val tuple = entries.optJSONArray(bucketIndex)
-                        val bucket = entries.optJSONObject(bucketIndex)
-                        val bucketId = (bucket?.optString("id") ?: tuple?.optString(0)).orEmpty().trim()
-                        val label = (bucket?.optString("label") ?: tuple?.optString(1)).orEmpty().trim()
-                        val query = (bucket?.optString("query") ?: tuple?.optString(2)).orEmpty().trim()
-                        val scopeName = bucket?.optString("scope")
-                            ?: tuple?.optString(3)
-                            ?: "MUSIC_SONGS"
-                        val scope = runCatching {
-                            YoutubeSearchScope.valueOf(scopeName)
-                        }.getOrDefault(YoutubeSearchScope.MUSIC_SONGS)
-                        if (bucketId.isNotEmpty() && label.isNotEmpty() && query.isNotEmpty()) {
-                            add(DiscoveryBucket(bucketId, label, query, scope))
-                        }
+
+    private fun showRecommendationLab() {
+        if (!BuildConfig.DEBUG) return
+        val candidateSnapshot = homeSnapshots.values.flatMap { it.pool }.distinctBy { it.url }
+        recommendationStatusText?.apply {
+            text = "Comparing recommendation engines…"
+            visibility = View.VISIBLE
+        }
+        activityScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val candidates = candidateSnapshot
+                val recent = libraryStore.recentTracks()
+                val saved = libraryStore.savedTracks()
+                val memory = homeDiscoveryMemory.snapshot()
+                val baseline = HomeDiscoveryEngine.rankTracks(
+                    candidates, memory, recent, saved, seed = 0x4E45585553L
+                ).take(10)
+                val listening = listeningBehavior.snapshot()
+                val advanced = RecommendationIntelligence.rank(
+                    candidates = candidates,
+                    listening = listening,
+                    recentTracks = recent,
+                    savedTracks = saved,
+                    dismissedUrls = memory.dismissedTrackUrls,
+                    provider = playbackAudioFeatureProvider,
+                    limit = 10
+                )
+                buildString {
+                    appendLine("Candidate pool: ${candidates.size}")
+                    appendLine("Listening records: ${listening.size}")
+                    appendLine("Feature provider: locally analysed playback PCM when available; title descriptors otherwise")
+                    appendLine()
+                    appendLine("CURRENT BASELINE")
+                    baseline.forEachIndexed { index, track ->
+                        appendLine("${index + 1}. ${track.title} — ${track.artist ?: "Unknown"}")
+                    }
+                    appendLine()
+                    appendLine("NEW RANKER")
+                    advanced.forEachIndexed { index, item ->
+                        appendLine("${index + 1}. ${item.track.title} — ${item.track.artist ?: "Unknown"}")
+                        appendLine("   ${item.reason} · score ${"%.3f".format(java.util.Locale.ROOT, item.score)} · sound ${"%.2f".format(java.util.Locale.ROOT, item.soundSimilarity)}")
                     }
                 }
-                if (id.isNotEmpty() && title.isNotEmpty() && buckets.isNotEmpty()) {
-                    add(DiscoveryShelf(id, title, buckets))
-                }
             }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Recommendation Lab")
+                .setMessage(report)
+                .setPositiveButton("Close", null)
+                .show()
         }
-    }.getOrDefault(emptyList())
+    }
 
     private fun addRecommendationHeader() {
         val header = LinearLayout(this).apply {
@@ -1801,6 +1823,14 @@ class MainActivity : Activity() {
         }
         recommendationStatusText = status
         header.addView(status, LinearLayout.LayoutParams(-2, -2))
+        if (BuildConfig.DEBUG) {
+            header.addView(
+                NexusUi.actionButton(this, "Lab", primary = false).apply {
+                    setOnClickListener { showRecommendationLab() }
+                },
+                LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(6) }
+            )
+        }
         header.addView(
             NexusUi.actionButton(this, "Reroll", primary = false).apply {
                 setOnClickListener { loadHomeShelves(reroll = true) }
@@ -1808,6 +1838,14 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-2, dp(48))
         )
         homeShelvesContainer.addView(header, verticalParams(12))
+        homeShelvesContainer.addView(
+            text(
+                "Sound features are analysed on this device during playback; audio itself is never saved.",
+                11f,
+                secondaryText
+            ),
+            verticalParams(2)
+        )
     }
 
     private fun renderRecommendationTiles(
@@ -2046,6 +2084,8 @@ class MainActivity : Activity() {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
+            menu.add("Explore this sound")
+            menu.add("Not interested")
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Save" -> {
@@ -2063,6 +2103,23 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
+                    "Explore this sound" -> {
+                        val profile = MetadataSoundFeatureProvider.profile(track)
+                        val terms = profile.descriptors.keys.toList()
+                        val query = (terms + "music").joinToString(" ")
+                            .ifBlank { "${track.title} similar style music" }
+                        ensureSearchContent()
+                        selectedScope = YoutubeSearchScope.MUSIC_SONGS
+                        searchPanel.setSelectedScope(selectedScope)
+                        searchPanel.queryInput.setText(query)
+                        showSearch()
+                        performSearch()
+                    }
+                    "Not interested" -> {
+                        homeDiscoveryMemory.recordNotInterested(track)
+                        Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
                 }
                 true
             }

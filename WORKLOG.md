@@ -312,3 +312,69 @@ Consolidated implementation preserves debug-only NexusPerformance traces through
 - Added migration `20261227061000_nexus_rooms_use_postgres_changes_without_database_broadcast.sql` to remove partition-dependent database Broadcast triggers for messages, receipts and playback, and to make the legacy send RPC persist-only. Postgres Changes remains the durable invalidation path; client Broadcast remains best-effort for chat.
 - The migration has **NOT BEEN APPLIED** to the live Supabase project. Live database inspection confirmed the three database Broadcast triggers still exist and the `realtime.messages` daily partitions are stale. Do not claim this is fixed on the live backend until the migration is applied and verified.
 - Exact-head Android CI, Web Room Test, and two-device delivery latency must be checked on this repair PR. Physical-device latency remains **UNVERIFIED**.
+
+## 2026-12-28 — Recommendation intelligence foundation (PR #180)
+
+- Started a separate Home/recommendation implementation from `main` at `38cd8a758801feda3009ab0ddb2cddaf5b0564a6`; PR #179 remains unmerged and is not used as the base.
+- Added `ListeningBehaviorStore`, a bounded device-local ledger keyed by canonical catalogue URL. It samples Media3 playback snapshots and aggregates play starts, forward listening time, completions and early skips. Temporary resolved audio URLs are not persisted.
+- Added `SoundProfile` and `AudioFeatureProvider` contracts plus a metadata-only fallback. The fallback is explicitly labelled `METADATA_INFERENCE`; it is not acoustic/waveform analysis.
+- Added multi-signal ranking, artist/sound diversity reranking, playlist sequencing and offline evaluation metrics (precision@K, NDCG@K, artist diversity, pairwise win rate).
+- Connected listening events and the ranker to Home discovery; refreshed the Home discovery hero/category controls; added explicit “Not interested” and metadata-driven “Explore this sound” actions; added a debug-only Recommendation Lab comparing the current baseline and new ranker on the same local candidate pool.
+- Added unit tests for feature labelling, ranking, duplicate/dismissal handling, playlist ordering and evaluation metrics.
+- Added `docs/RECOMMENDATION_SYSTEM_DESIGN.md` with architecture, local-data rules, audio-model selection gates, benchmark design and staged completion sequence.
+- First exact-head CI run #1446 failed during Kotlin compilation in `RecommendationEvaluator.kt`; the ambiguous/unresolved power expression was corrected in commit `8d31e59b6e5cf042a90f1b823aee7459fefe0381`.
+- Exact-head Android CI run #1447 for `8d31e59b6e5cf042a90f1b823aee7459fefe0381` is currently running. Lint is in progress; unit tests and debug APK assembly/upload have not yet run. No APK is available from this PR yet.
+- No playback resolver/provider order, room protocol, Supabase backend, updater, signing/release workflow, or `SPEC.md` changes. Physical-device behavior remains **UNVERIFIED**.
+- This is the first implementation slice, not the completed acoustic recommendation system. No MERIT/CLAP/OpenL3/Essentia model has been integrated; real audio-model selection requires permitted-audio benchmarks and a separate license/runtime review.
+
+
+## 2026-12-28 — Recommendation correctness and audio-model feasibility follow-up
+
+- Exact-head Android CI for the original recommendation foundation commit `31e938f2bae28d61d58c7d30955f8bb213339318` passed in run #1448 (Android lint, unit tests, debug APK assembly and artifact upload).
+- Fixed a ranking-order defect: `RecommendationMixer` previously shuffled already-ranked taste candidates and shuffled the final mixed list, discarding the personalized ranker's ordering. It now keeps taste order stable and interleaves the ranked taste list with discovery candidates. Added `RecommendationMixerTest` to guard relative order.
+- Fixed listening-ledger start accounting so a media item selected while Media3 is still `STATE_IDLE` does not increment playStarts before buffering/ready.
+- Added `docs/AUDIO_MODEL_SELECTION.md` with the model/license/runtime assessment and benchmark protocol. MERIT is not selected for direct Android deployment because its MERT-v1-330M backbone is large and its published training dataset is CC BY-NC-SA 4.0; CLAP requires an MS-PL license review; OpenL3 requires mobile runtime/footprint testing; Essentia has AGPL/model-license constraints. YAMNet/TFLite is the first mobile feasibility baseline, not a final music similarity model.
+- No audio model is integrated yet. Nexus currently plays remote catalogue streams; do not capture, retain, or index arbitrary YouTube playback audio for model purposes without a permitted source and rights review. Acoustic-model quality and Android resource use remain unbenchmarked.
+- No playback path, provider order, rooms, Supabase backend, updater, signing workflow, or SPEC.md changes. Device-level recommendation quality, latency, RAM and battery remain UNVERIFIED.
+- Follow-up fixes and the new regression test are committed on the PR branch; exact-head CI is pending for the updated branch head.
+
+
+## 2026-12-28 — Open-vocabulary sound discovery and acoustic baseline
+
+- Removed the fixed `genre-buckets.json` catalogue and its Home loader. Home's discovery chips are now derived from emergent clusters in recent/saved library metadata; initial search seeds are generated from discovered cluster descriptors and listener artist history.
+- Replaced the fixed mood/instrument/texture word maps with open-vocabulary title descriptors. Metadata-derived terms are explicitly labelled metadata inference and are not represented as acoustic facts.
+- Added `SoundClusterDiscovery`: cluster count and membership emerge from similarity between observed profiles; labels are generated from member descriptors, not a predefined genre taxonomy.
+- Removed the mixer's hard requirement for at least five genre buckets. It now accepts any number of runtime candidate pools, including zero, while preserving ranked taste order.
+- Added `AudioEmbeddingProvider` and `PcmSoundFeatureExtractor`, a dependency-free 38-dimensional spectral/temporal DSP baseline for PCM. Added `PcmAudioFeatureProvider`, which requires an explicit `PermittedPcmSource`; no remote YouTube stream source, capture, or persistence was added.
+- Added regression tests for open-vocabulary clusters, arbitrary pool counts, PCM feature extraction, and metadata-only labelling.
+- Important boundary: the DSP implementation is not connected to Nexus's remote playback pipeline and is not yet used to rank YouTube catalogue tracks. It is ready for a permitted local/licensed PCM source. MERIT, CLAP, OpenL3, Essentia, and YAMNet neural models are still not integrated; no measured model has been selected.
+- No changes to playback resolver/provider order, rooms, Supabase, updater, signing/release workflow, or SPEC.md. Device-level sound quality, runtime, RAM, battery and low-network behavior remain UNVERIFIED. Exact-head CI is pending.
+
+
+- Follow-up cleanup: removed the remaining fixed genre asset and loader, renamed mixer input to dynamic candidate pools, and changed Home copy to avoid implying fixed mood categories.
+- Added a PCM-backed provider test proving DSP profiles are produced only when the caller supplies a permitted buffer; missing PCM returns no profile rather than a guessed acoustic result.
+- Final branch head for this slice is being validated by exact-head Android CI; no APK is claimed until that run completes.
+
+
+## 2026-12-28 — Recommendation quality follow-up
+
+- Normalized sound evidence across the listener profile so a longer history cannot inflate the sound score simply by containing more events; recent artist signals are deduplicated before weighting.
+- Listener evidence now discounts repeated early skips and decays with a 30-day half-life, allowing the taste profile to adapt instead of treating old listening as permanently dominant.
+- Cached feature profiles within each ranking/sequence pass so an acoustic provider is not repeatedly invoked from the O(n²) reranker.
+- Embedding comparisons now require a matching feature/model version; equal vector length alone is not treated as proof that two coordinate spaces are comparable.
+- Replaced transitive connected-component sound clustering with deterministic complete-link assignment to reduce unrelated tracks being chained into one cluster through a single bridge track. Added a regression test for the chaining case.
+- Bounded PCM resampling and analysis to the first ~15.5 seconds, reject non-finite input samples in the analysed window, and removed per-frame list allocations from spectral-flatness and flux calculations. DSP feature version incremented to `2`.
+- Added regression coverage for model-version mismatch, one-profile-per-track reuse, invalid PCM, bounded long-input processing, and cluster chaining.
+- These changes improve correctness and bounded resource use, but do not change the audio-source limitation: no permitted PCM source is wired to remote YouTube playback, no neural audio model is integrated, and actual music-similarity quality remains unmeasured. Exact-head CI and APK are still pending.
+
+
+## 2026-12-28 — Live playback acoustic feature path
+
+- Added a Media3 decoded-PCM identity processor that observes only active playback, downmixes/resamples transient samples to 16 kHz, and emits bounded eight-second windows.
+- FFT extraction runs on a single background executor with one pending window maximum; overloaded devices skip an analysis window instead of blocking playback or building an unbounded queue.
+- The processor passes original decoded PCM through unchanged. PCM samples are not persisted; only versioned feature vectors are stored locally, bounded to 300 canonical catalogue URLs.
+- Connected the stored acoustic profiles to Home ranking, sequencing, and emergent sound clustering. Unmeasured tracks retain the explicit metadata fallback; the UI discloses local-only analysis.
+- Expanded DSP representation from 38 to 92 continuous values: normalized spectral bands, temporal variation, frame statistics, and energy-envelope autocorrelation. No fixed genre/mood/instrument taxonomy was introduced.
+- Added pass-through and paused-playback gating tests, plus updated DSP dimension tests.
+- CI run #1498 passed the opt-in guard but failed compilation because the custom sink override used the wrong Media3 signature and a removed builder method. Corrected the override to the Media3 1.11.1 three-argument API, removed the unsupported builder call, and disabled audio offload through TrackSelectionParameters so decoded PCM remains available. CI run #1501 is now validating the corrected code; no APK or green CI is claimed yet.
+- Scope remains limited to audio already decoded for user playback. Unplayed YouTube candidates are not fetched/decode-sampled in the background; this needs a separate source-rights/platform-terms review. Thus acoustic cold-start coverage is still incomplete and recommendation quality is UNVERIFIED.

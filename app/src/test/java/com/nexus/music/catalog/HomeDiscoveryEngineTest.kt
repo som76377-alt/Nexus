@@ -1,25 +1,12 @@
 package com.nexus.music.catalog
 
-import com.nexus.music.ui.HomeDiscoveryCategory
-import com.nexus.music.ui.HomeDiscoveryGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeDiscoveryEngineTest {
-    private val groups = listOf(
-        HomeDiscoveryGroup(
-            id = "genres",
-            title = "Genres",
-            categories = listOf(
-                HomeDiscoveryCategory("jazz", "Jazz", "jazz music", YoutubeSearchScope.MUSIC_SONGS),
-                HomeDiscoveryCategory("indie", "Indie", "independent music", YoutubeSearchScope.MUSIC_SONGS),
-                HomeDiscoveryCategory("classical", "Classical", "classical music", YoutubeSearchScope.MUSIC_SONGS),
-                HomeDiscoveryCategory("ambient", "Ambient", "ambient music", YoutubeSearchScope.EVERYTHING)
-            )
-        )
-    )
+
 
     @Test
     fun initialPlanCombinesListenerSignalsWithExplorationAndIsSeeded() {
@@ -27,12 +14,12 @@ class HomeDiscoveryEngineTest {
         val saved = listOf(track("saved", "Saved Artist"))
         val memory = emptyMemory()
 
-        val first = HomeDiscoveryEngine.createInitialPlan(groups, recent, saved, memory, seed = 42L)
-        val repeated = HomeDiscoveryEngine.createInitialPlan(groups, recent, saved, memory, seed = 42L)
+        val first = HomeDiscoveryEngine.createInitialPlan(recent, saved, memory, seed = 42L)
+        val repeated = HomeDiscoveryEngine.createInitialPlan(recent, saved, memory, seed = 42L)
 
         assertEquals(first, repeated)
         assertTrue(first.any { it.query.contains("similar to", ignoreCase = true) })
-        assertTrue(first.any { it.query.contains("emerging artists", ignoreCase = true) })
+        assertTrue(first.any { it.query.contains("by different artists", ignoreCase = true) })
         assertTrue(first.size <= 9)
     }
 
