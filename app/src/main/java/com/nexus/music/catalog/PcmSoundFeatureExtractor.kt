@@ -1,14 +1,10 @@
 package com.nexus.music.catalog
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.ln
-import kotlin.math.log
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -18,7 +14,8 @@ import kotlin.math.sqrt
  *
  * It extracts a continuous spectral/temporal vector; it does not classify into genres,
  * moods, instruments, vocal types, or any other fixed label inventory. PCM is consumed
- * transiently and is never stored by this class.
+ * transiently and is never stored by this class. At most the first ~15.5 seconds are
+ * analysed, bounding temporary memory even when a caller supplies a long recording.
  */
 internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
     private const val TARGET_RATE = 16_000
@@ -26,6 +23,7 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
     private const val HOP_SIZE = 2_048
     private const val BAND_COUNT = 32
     private const val MAX_FRAMES = 120
+    private const val MAX_ANALYSIS_SAMPLES = FFT_SIZE + (MAX_FRAMES - 1) * HOP_SIZE
 
     override fun embed(
         samples: FloatArray,
@@ -33,10 +31,10 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
         channelCount: Int
     ): AudioEmbedding? {
         if (sampleRateHz !in 8_000..48_000 || channelCount !in 1..2) return null
-        if (samples.size < FFT_SIZE * channelCount) return null
+        if (samples.size < FFT_SIZE * channelCount || samples.any { !it.isFinite() }) return null
         val frameCount = samples.size / channelCount
         val ratio = sampleRateHz.toDouble() / TARGET_RATE
-        val targetCount = (frameCount / ratio).toInt()
+        val targetCount = minOf((frameCount / ratio).toInt(), MAX_ANALYSIS_SAMPLES)
         if (targetCount < FFT_SIZE) return null
         val mono = FloatArray(targetCount) { index ->
             val source = index * ratio
@@ -53,7 +51,7 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
                 val r2 = samples[rightIndex * channelCount + 1].toDouble()
                 (right + r2) * 0.5
             } else right
-            (leftChannel + (rightChannel - leftChannel) * fraction).toFloat()
+            (leftChannel + (rightChannel - leftChannel) * fraction).toFloat().coerceIn(-1f, 1f)
         }
 
         val frameVectors = mutableListOf<DoubleArray>()
@@ -86,7 +84,7 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
         return AudioEmbedding(
             values = mean.toList(),
             modelId = "nexus-dsp-spectrum",
-            modelVersion = "1"
+            modelVersion = "2"
         ).takeIf(AudioEmbedding::isUsable)
     }
 
@@ -186,13 +184,19 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
         val rms = sqrt(squareSum / FFT_SIZE)
         var weighted = 0.0
         var total = 0.0
-        spectrum.indices.forEach { bin ->
+        var logMagnitudeSum = 0.0
+        var magnitudeCount = 0
+        for (bin in spectrum.indices) {
             val magnitude = spectrum[bin]
             weighted += magnitude * bin
             total += magnitude
+            if (bin > 0) {
+                logMagnitudeSum += kotlin.math.ln(max(magnitude, 1e-12))
+                magnitudeCount++
+            }
         }
         val centroid = if (total > 0.0) weighted / total / (spectrum.size - 1) else 0.0
-        val target = spectrum.sum() * 0.85
+        val target = total * 0.85
         var accumulated = 0.0
         var rolloff = 0.0
         for (bin in spectrum.indices) {
@@ -202,14 +206,17 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
                 break
             }
         }
-        val arithmetic = spectrum.drop(1).average().coerceAtLeast(1e-12)
-        val geometric = exp(spectrum.drop(1).map { ln(max(it, 1e-12)) }.average())
-        val flatness = (geometric / arithmetic).coerceIn(0.0, 1.0)
+        val count = magnitudeCount.coerceAtLeast(1)
+        val arithmetic = (total - spectrum[0]) / count
+        val geometric = exp(logMagnitudeSum / count)
+        val flatness = (geometric / arithmetic.coerceAtLeast(1e-12)).coerceIn(0.0, 1.0)
         val flux = previousBands?.let { previous ->
-            sqrt(bands.indices.sumOf { index ->
+            var squaredDelta = 0.0
+            for (index in bands.indices) {
                 val delta = bands[index] - previous[index]
-                delta * delta
-            }) / sqrt(bands.sumOf { it * it }.coerceAtLeast(1e-12))
+                squaredDelta += delta * delta
+            }
+            sqrt(squaredDelta) / sqrt(bands.sumOf { it * it }.coerceAtLeast(1e-12))
         } ?: 0.0
         return doubleArrayOf(
             rms.coerceIn(0.0, 1.0),
