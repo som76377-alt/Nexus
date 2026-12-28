@@ -9,6 +9,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 internal data class ExternalMusicSourceSettings(
@@ -74,27 +77,33 @@ internal class ExternalMusicDiscoveryClient(
             .take(5)
         if (seedTracks.isEmpty()) return@withContext emptyList()
 
-        val candidates = mutableListOf<ExternalTrackCandidate>()
-        if (settings.lastFmEnabled && settings.lastFmApiKey.isNotBlank()) {
-            seedTracks.take(3).forEach { seed ->
-                runCatching { lastFmSimilarTracks(seed, settings.lastFmApiKey, 8) }
-                    .getOrDefault(emptyList()).forEach(candidates::add)
-            }
-            seedTracks.mapNotNull { it.artist }.distinct().take(2).forEach { artist ->
-                runCatching { lastFmSimilarArtists(artist, settings.lastFmApiKey, 6) }
-                    .getOrDefault(emptyList()).forEach { similarArtist ->
-                        candidates += ExternalTrackCandidate("", similarArtist, "Last.fm similar artists", 0.45)
+        val candidates = coroutineScope {
+            val jobs = mutableListOf<kotlinx.coroutines.Deferred<List<ExternalTrackCandidate>>>()
+            if (settings.lastFmEnabled && settings.lastFmApiKey.isNotBlank()) {
+                seedTracks.take(2).forEach { seed ->
+                    jobs += async(Dispatchers.IO) {
+                        runCatching { lastFmSimilarTracks(seed, settings.lastFmApiKey, 8) }
+                            .getOrDefault(emptyList())
                     }
+                }
+                seedTracks.mapNotNull { it.artist }.distinct().take(1).forEach { artist ->
+                    jobs += async(Dispatchers.IO) {
+                        runCatching { lastFmSimilarArtists(artist, settings.lastFmApiKey, 6) }
+                            .getOrDefault(emptyList())
+                            .map { ExternalTrackCandidate("", it, "Last.fm similar artists", 0.45) }
+                    }
+                }
             }
-        }
-
-        if (settings.listenBrainzEnabled && settings.listenBrainzUsername.isNotBlank()) {
-            val mbids = runCatching { listenBrainzRecommendations(settings.listenBrainzUsername, 25) }
-                .getOrDefault(emptyList())
-            if (mbids.isNotEmpty()) {
-                runCatching { listenBrainzMetadata(mbids.take(25)) }
-                    .getOrDefault(emptyList()).forEach(candidates::add)
+            if (settings.listenBrainzEnabled && settings.listenBrainzUsername.isNotBlank()) {
+                jobs += async(Dispatchers.IO) {
+                    val mbids = runCatching {
+                        listenBrainzRecommendations(settings.listenBrainzUsername, 20)
+                    }.getOrDefault(emptyList())
+                    if (mbids.isEmpty()) emptyList()
+                    else runCatching { listenBrainzMetadata(mbids) }.getOrDefault(emptyList())
+                }
             }
+            jobs.awaitAll().flatten()
         }
 
         val deduped = candidates.asSequence()
