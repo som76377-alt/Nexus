@@ -21,6 +21,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal enum class ExtractorWorkPriority { FOREGROUND, DIAGNOSTIC, BACKGROUND }
 
+/** Cancellation used only when higher-priority extractor work preempts background work. */
+internal class ExtractorWorkPreemptedException(message: String) : CancellationException(message)
+
 internal class ExtractorPriorityContext(
     val priority: ExtractorWorkPriority,
     val ownerJob: Job?,
@@ -138,7 +141,7 @@ internal class PriorityAdmissionQueue {
             activeJob.takeIf { waiter.priority.ordinal < activePriority.ordinal }
         }
         preemptedJob?.cancel(
-            CancellationException("NewPipe work preempted by ${priority.name.lowercase()} request")
+            ExtractorWorkPreemptedException("NewPipe work preempted by ${priority.name.lowercase()} request")
         )
 
         try {
