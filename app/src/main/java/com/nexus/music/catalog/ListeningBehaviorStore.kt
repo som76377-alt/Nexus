@@ -43,8 +43,9 @@ internal class ListeningBehaviorStore(context: Context) {
         val url = snapshot.sourceId.takeIf(CatalogUrlValidator::isValidHttpsUrl)
         if (url != activeUrl) {
             finishActive(completed = false, nowMs = nowMs)
-            activeUrl = url
-            activeTrack = if (url != null) CatalogTrack(
+            val canStartSession = snapshot.playbackState != androidx.media3.common.Player.STATE_ENDED
+            activeUrl = url.takeIf { canStartSession }
+            activeTrack = if (url != null && canStartSession) CatalogTrack(
                 url = url,
                 title = snapshot.title,
                 artist = snapshot.artist.takeIf(String::isNotBlank),
@@ -56,7 +57,7 @@ internal class ListeningBehaviorStore(context: Context) {
             sessionListenedMs = 0L
             sessionPersistedMs = 0L
             lastPersistAtMs = nowMs
-            if (url != null) mutate(url) { old ->
+            if (activeUrl != null) mutate(activeUrl!!) { old ->
                 old.copy(track = activeTrack ?: old.track, playStarts = old.playStarts + 1, lastPlayedAtMs = nowMs)
             }
         }
