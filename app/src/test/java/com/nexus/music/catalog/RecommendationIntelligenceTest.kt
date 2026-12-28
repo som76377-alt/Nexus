@@ -27,14 +27,15 @@ class RecommendationIntelligenceTest {
             playStarts = 2,
             completions = 1,
             skips = 0,
-            lastPlayedAtMs = 10L
+            lastPlayedAtMs = 1_000_000L
         )
         val ranked = RecommendationIntelligence.rank(
             candidates = listOf(unrelated, preferred),
             listening = listOf(listened),
             recentTracks = emptyList(),
             savedTracks = emptyList(),
-            limit = 2
+            limit = 2,
+            nowMs = 1_000_000L
         )
         assertEquals(preferred, ranked.first().track)
         assertTrue(ranked.first().soundSimilarity > ranked.last().soundSimilarity)
@@ -107,11 +108,55 @@ class RecommendationIntelligenceTest {
             recentTracks = emptyList(),
             savedTracks = emptyList(),
             provider = provider,
-            limit = 3
+            limit = 3,
+            nowMs = 100L
         )
 
         assertEquals(1, calls[historyTrack.url])
         candidates.forEach { assertEquals(1, calls[it.url]) }
+    }
+
+    @Test
+    fun completedListeningOutweighsRepeatedEarlySkips() {
+        val completed = ListeningBehavior(
+            track("completed", "A"), 180_000L, 180_000L, 1, 1, 0, 1_000L
+        )
+        val skipped = ListeningBehavior(
+            track("skipped", "B"), 30_000L, 180_000L, 1, 0, 1, 1_000L
+        )
+
+        assertTrue(
+            RecommendationIntelligence.listeningWeight(completed, 1_000L) >
+                RecommendationIntelligence.listeningWeight(skipped, 1_000L)
+        )
+    }
+
+    @Test
+    fun deliberateReplaysAddOnlyABoundedPositiveSignal() {
+        val once = ListeningBehavior(
+            track("once", "A"), 90_000L, 180_000L, 1, 0, 0, 1_000L
+        )
+        val replayed = ListeningBehavior(
+            track("replayed", "A"), 450_000L, 900_000L, 5, 0, 0, 1_000L
+        )
+
+        val onceWeight = RecommendationIntelligence.listeningWeight(once, 1_000L)
+        val replayWeight = RecommendationIntelligence.listeningWeight(replayed, 1_000L)
+        assertTrue(replayWeight > onceWeight)
+        assertTrue(replayWeight <= onceWeight * 1.16)
+    }
+
+    @Test
+    fun listeningPreferenceHasThirtyDayRecencyHalfLife() {
+        val event = ListeningBehavior(
+            track("recent", "A"), 90_000L, 180_000L, 1, 0, 0, 0L
+        )
+        val current = RecommendationIntelligence.listeningWeight(event, 0L)
+        val afterThirtyDays = RecommendationIntelligence.listeningWeight(
+            event, 30L * 24L * 60L * 60L * 1_000L
+        )
+
+        assertEquals(current * 0.5, afterThirtyDays, 1e-9)
     }
 
     private fun track(title: String, artist: String) = CatalogTrack(
