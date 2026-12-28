@@ -30,7 +30,7 @@ object RecommendationMixer {
             .distinctBy { it.url }
             .toList()
             // tasteTracks arrive already ranked; randomizing them discards the ranker's work.
-            .take((limit * 0.60f).toInt())
+            .take(if (tasteTracks.isEmpty()) 0 else maxOf(1, (limit * 0.60f).toInt()))
             .onEach { seen += it.url }
 
         val explorationLimit = (limit - taste.size).coerceAtLeast((limit * 0.40f).toInt())
