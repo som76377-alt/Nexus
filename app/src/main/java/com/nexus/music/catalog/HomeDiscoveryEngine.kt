@@ -147,7 +147,11 @@ internal object HomeDiscoveryEngine {
             val recent = artist?.let { recentArtistWeights[it] ?: 0 } ?: 0
             val savedArtist = if (artist != null && artist in savedArtists) 18 else 0
             val exactSaved = if (track.url in savedUrls) 28 else 0
-            val affinity = played * 1.8 + recent * 1.4 + savedArtist
+            val terms = tasteTerms(track)
+            val positiveTermAffinity = terms.sumOf { memory.likedTerms[it] ?: 0 } * 0.45
+            val negativeTermAffinity = terms.sumOf { memory.dislikedTerms[it] ?: 0 } * 0.65
+            val affinity = played * 1.8 + recent * 1.4 + savedArtist +
+                positiveTermAffinity - negativeTermAffinity
             val novelty = if (track.url in memory.recommendedTrackUrls) -22 else 16
             val exploration = if (affinity < 3.0) 7 else 0
             val popularity = ln((track.viewCount ?: 0L).coerceAtLeast(0L).toDouble() + 1.0)
