@@ -52,22 +52,23 @@ internal abstract class ListeningEventDao {
     abstract suspend fun playbackCount(trackUrl: String): Int
 
     @Query(
-        "SELECT COUNT(*) FROM listening_events " +
-            "WHERE trackUrl = :trackUrl AND eventType = 'PLAYBACK' AND isNegative = 1"
+        "SELECT isNegative FROM listening_events " +
+            "WHERE trackUrl = :trackUrl AND eventType = 'PLAYBACK' " +
+            "ORDER BY occurredAtMs DESC, id DESC LIMIT 1"
     )
-    abstract suspend fun skippedPlaybackCount(trackUrl: String): Int
+    abstract suspend fun immediatelyPreviousPlaybackWasSkip(trackUrl: String): Boolean?
 
     /** Replay classification and insertion are atomic, including across process restarts. */
     @Transaction
     open suspend fun insertPlaybackSession(event: ListeningEventEntity): Long {
         val previousPlaybackCount = playbackCount(event.trackUrl)
-        val previousSkipCount = skippedPlaybackCount(event.trackUrl)
+        val previousPlayWasSkip = immediatelyPreviousPlaybackWasSkip(event.trackUrl) == true
         val replayIndex = previousPlaybackCount + 1
         val meaningfullyHeard = event.listenedMs >= 30_000L ||
             (event.durationMs > 0L &&
                 event.listenedMs.toDouble() / event.durationMs >= 0.80)
         val qualifyingReplay = replayIndex > 1 &&
-            previousSkipCount == 0 &&
+            !previousPlayWasSkip &&
             !event.isNegative &&
             meaningfullyHeard
         return insert(

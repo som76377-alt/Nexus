@@ -45,12 +45,13 @@ internal class PlaybackListeningTracker {
         var listenedMs: Long,
         var lastPositionMs: Long,
         var lastElapsedRealtimeMs: Long,
-        var wasPlaying: Boolean
+        var wasPlaying: Boolean,
+        var playbackBroken: Boolean = false
     )
 
     private var active: ActiveSession? = null
     private val replayCounts = mutableMapOf<String, Int>()
-    private val replaySkipCounts = mutableMapOf<String, Int>()
+    private val lastPlayWasSkip = mutableMapOf<String, Boolean>()
 
     fun startTrack(
         track: CatalogTrack,
@@ -111,6 +112,9 @@ internal class PlaybackListeningTracker {
         session.lastElapsedRealtimeMs = elapsedRealtimeMs
     }
 
+    /** A terminal player error means this play was interrupted, not intentionally skipped. */
+    fun markCurrentPlaybackBroken() { active?.playbackBroken = true }
+
     /** A replacement stream for the same media item is not a new listening session. */
     fun onStreamRecovery(positionMs: Long, elapsedRealtimeMs: Long) {
         val session = active ?: return
@@ -133,7 +137,7 @@ internal class PlaybackListeningTracker {
         active = null
         val replayIndex = (replayCounts[session.track.url] ?: 0) + 1
         replayCounts[session.track.url] = replayIndex
-        val priorPlaysWereSkips = (replaySkipCounts[session.track.url] ?: 0) > 0
+        val priorPlaysWereSkips = lastPlayWasSkip[session.track.url] == true
         val ratio = if (session.durationMs > 0L) {
             session.listenedMs.toDouble() / session.durationMs
         } else {
@@ -141,13 +145,10 @@ internal class PlaybackListeningTracker {
         }
         val completedShortTrack = session.durationMs > 0L &&
             ratio >= ListeningSessionSummary.FULL_LISTEN_RATIO
-        val skipped = isTrackTransition &&
+        val skipped = isTrackTransition && !session.playbackBroken &&
             session.listenedMs < ListeningSessionSummary.SKIP_WINDOW_MS &&
             !completedShortTrack
-        if (skipped) {
-            replaySkipCounts[session.track.url] =
-                (replaySkipCounts[session.track.url] ?: 0) + 1
-        }
+        lastPlayWasSkip[session.track.url] = skipped
         return ListeningSessionSummary(
             track = session.track,
             startedAtMs = session.startedAtMs.takeIf { it > 0L } ?: wallClockMs,

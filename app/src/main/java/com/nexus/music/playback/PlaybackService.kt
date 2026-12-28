@@ -396,7 +396,11 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
+                // ExoPlayer emits IDLE as part of an error before recovery can replace the
+                // failed stream. Keep the active listening session while playerError is set.
+                if (playbackState == Player.STATE_ENDED ||
+                    (playbackState == Player.STATE_IDLE && exoPlayer.playerError == null)
+                ) {
                     persistListeningSession(
                         playbackListeningTracker.finishCurrent(System.currentTimeMillis())
                     )
@@ -404,6 +408,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // A failed stream is interrupted playback, not an intentional skip.
+                playbackListeningTracker.markCurrentPlaybackBroken()
                 val sourceAtFailure = exoPlayer.currentMediaItem?.mediaId.orEmpty()
                 val recoveryReason = StreamRecoveryPolicy.classify(
                     errorCode = error.errorCode,

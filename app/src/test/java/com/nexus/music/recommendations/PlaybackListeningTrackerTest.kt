@@ -157,6 +157,47 @@ class PlaybackListeningTrackerTest {
         assertTrue(second.isPositive)
     }
 
+
+    @Test fun errorIdleReplacementResumeKeepsOneSessionAndDoesNotSkip() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, durationMs = 120_000L)
+        playFor(tracker, 0L, 12_000L)
+
+        // Real callback order: error -> IDLE -> replacement transition -> resume.
+        tracker.markCurrentPlaybackBroken()
+        val shouldFinishIdle = false // STATE_IDLE while playerError != null
+        if (shouldFinishIdle) tracker.finishCurrent(13_000L)
+        tracker.onStreamRecovery(12_000L, 12_000L)
+        tracker.sample(true, 12_000L, 13_000L)
+        tracker.sample(true, 17_000L, 18_000L)
+        tracker.sample(true, 22_000L, 23_000L)
+        val completed = tracker.startTrack(track("next"), 100_000L, "queue", 0L, 23_000L, 24_000L)
+
+        assertNotNull(completed)
+        assertEquals(22_000L, completed!!.listenedMs)
+        assertFalse(completed.skipped)
+        assertFalse(completed.isPositive)
+    }
+
+    @Test fun replayBonusOnlyChecksImmediatelyPreviousPlay() {
+        val tracker = PlaybackListeningTracker()
+        start(tracker, "same")
+        playFor(tracker, 0L, 10_000L)
+        val skipped = tracker.startTrack(track("other"), 100_000L, "queue", 0L, 10_000L, 11_000L)
+        assertTrue(skipped!!.skipped)
+
+        tracker.startTrack(track("same"), 100_000L, "queue", 0L, 20_000L, 21_000L)
+        playFor(tracker, 0L, 35_000L)
+        val nonSkip = tracker.startTrack(track("other2"), 100_000L, "queue", 0L, 55_000L, 56_000L)
+        assertFalse(nonSkip!!.skipped)
+
+        tracker.startTrack(track("same"), 100_000L, "queue", 0L, 60_000L, 61_000L)
+        playFor(tracker, 0L, 35_000L)
+        val replay = tracker.finishCurrent(96_000L)
+        assertEquals(2, replay!!.replayIndex)
+        assertTrue(replay.isPositive)
+    }
+
     @Test fun pausedTimeDoesNotAccumulate() {
         val tracker = PlaybackListeningTracker()
         start(tracker)
