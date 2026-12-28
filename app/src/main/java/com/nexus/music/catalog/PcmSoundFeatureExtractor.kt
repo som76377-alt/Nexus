@@ -23,6 +23,7 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
     private const val HOP_SIZE = 2_048
     private const val BAND_COUNT = 32
     private const val MAX_FRAMES = 120
+    private const val RHYTHM_LAGS = 16
     private const val MAX_ANALYSIS_SAMPLES = FFT_SIZE + (MAX_FRAMES - 1) * HOP_SIZE
 
     override fun embed(
@@ -82,11 +83,38 @@ internal object PcmSoundFeatureExtractor : AudioEmbeddingProvider {
             for (index in vector.indices) mean[index] += vector[index]
         }
         for (index in mean.indices) mean[index] /= frameVectors.size
-        if (mean.any { !it.isFinite() }) return null
+
+        // Preserve how the spectrum changes, not just its average. Per-band deviation
+        // captures timbral variation, while the continuous energy-envelope autocorrelation
+        // carries a lightweight rhythm/pulse signal without classifying into fixed BPM bins.
+        val variance = DoubleArray(dimensions)
+        frameVectors.forEach { vector ->
+            for (index in vector.indices) {
+                val delta = vector[index] - mean[index]
+                variance[index] += delta * delta
+            }
+        }
+        for (index in variance.indices) variance[index] = sqrt(variance[index] / frameVectors.size)
+        val energy = frameVectors.map { it[BAND_COUNT] }
+        val energyMean = energy.average()
+        val centeredEnergy = energy.map { it - energyMean }
+        val energyPower = centeredEnergy.sumOf { it * it }.coerceAtLeast(1e-12)
+        val rhythm = DoubleArray(RHYTHM_LAGS) { lagIndex ->
+            val lag = lagIndex + 1
+            if (centeredEnergy.size <= lag) 0.0 else {
+                var correlation = 0.0
+                for (index in 0 until centeredEnergy.size - lag) {
+                    correlation += centeredEnergy[index] * centeredEnergy[index + lag]
+                }
+                (correlation / energyPower).coerceIn(-1.0, 1.0)
+            }
+        }
+        val values = mean.toList() + variance.toList() + rhythm.toList()
+        if (values.any { !it.isFinite() }) return null
         return AudioEmbedding(
-            values = mean.toList(),
+            values = values,
             modelId = "nexus-dsp-spectrum",
-            modelVersion = "2"
+            modelVersion = "3"
         ).takeIf(AudioEmbedding::isUsable)
     }
 
