@@ -845,13 +845,13 @@ class MainActivity : Activity() {
             isChecked = current.musicBrainzEnabled
         }
         content.addView(text(
-            "External sources add candidate music and recording metadata. Nexus still searches and plays through its existing catalogue. Listening history is not uploaded by these integrations.",
+            "When enabled, Nexus sends selected track and artist names to request related music. ListenBrainz uses the public username you enter. Your raw listening history is not uploaded.",
             13f, secondaryText
         ))
         content.addView(lastFmEnabled, verticalParams(8))
         content.addView(lastFmKey, verticalParams(4))
         content.addView(text(
-            "Last.fm requires an API key from your own developer account.",
+            "Last.fm requires an API key from your own developer account. The key is kept in this app’s private preferences.",
             11f, secondaryText
         ), verticalParams(2))
         content.addView(listenBrainzEnabled, verticalParams(12))
