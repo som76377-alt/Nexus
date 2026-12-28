@@ -3,6 +3,7 @@ package com.nexus.music.catalog
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import com.nexus.music.recommendations.ListeningSignal
 
 internal data class HomeDiscoveryMemory(
     val playedArtistWeights: Map<String, Int>,
@@ -27,6 +28,37 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         normalizeArtistName(track.artist)?.let { artist ->
             weights[artist] = ((weights[artist] ?: 0) + 2).coerceAtMost(40)
         }
+        writeMemory(current.copy(playedArtistWeights = weights.entries
+            .sortedByDescending { it.value }.take(MAX_ARTISTS).associate { it.toPair() }))
+    }
+
+    /** Learns only after actual playback progress has been observed, not on a track tap. */
+    fun recordListeningSignal(signal: ListeningSignal) = synchronized(lock) {
+        val artist = normalizeArtistName(signal.track.artist) ?: return@synchronized
+        val current = readMemory()
+        val ratio = signal.listenRatio
+        val positive = when {
+            signal.completed -> 6
+            ratio >= 0.75 -> 5
+            ratio >= 0.35 -> 2
+            else -> 0
+        }
+        val replayBonus = if (signal.replayIndex > 1) minOf(3, signal.replayIndex - 1) else 0
+        val negative = if (signal.skipped && ratio < 0.10) 2 else 0
+        val weights = current.playedArtistWeights.toMutableMap()
+        weights[artist] = ((weights[artist] ?: 0) + positive + replayBonus - negative)
+            .coerceIn(0, 100)
+        writeMemory(current.copy(playedArtistWeights = weights.entries
+            .filter { it.value > 0 }
+            .sortedByDescending { it.value }.take(MAX_ARTISTS).associate { it.toPair() }))
+    }
+
+    /** An explicit save is a stronger positive signal than merely starting a track. */
+    fun recordSaved(track: CatalogTrack) = synchronized(lock) {
+        val artist = normalizeArtistName(track.artist) ?: return@synchronized
+        val current = readMemory()
+        val weights = current.playedArtistWeights.toMutableMap()
+        weights[artist] = ((weights[artist] ?: 0) + 8).coerceAtMost(100)
         writeMemory(current.copy(playedArtistWeights = weights.entries
             .sortedByDescending { it.value }.take(MAX_ARTISTS).associate { it.toPair() }))
     }
