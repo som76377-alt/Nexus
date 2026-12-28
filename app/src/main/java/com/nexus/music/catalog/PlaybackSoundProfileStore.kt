@@ -5,8 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Stores only compact acoustic feature vectors produced from the user's active playback.
- * No decoded audio samples or resolved stream URLs are persisted.
+ * Stores compact acoustic feature vectors produced from the user's active playback.
+ * No decoded audio samples or resolved stream URLs are persisted. Repeated observations
+ * are folded into a bounded running profile instead of replacing earlier evidence.
  */
 internal class PlaybackSoundProfileStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
@@ -16,19 +17,41 @@ internal class PlaybackSoundProfileStore(context: Context) {
     private val lock = Any()
 
     fun put(sourceUrl: String, profile: SoundProfile) = synchronized(lock) {
-        if (sourceUrl.isBlank() || profile.origin == FeatureOrigin.METADATA_INFERENCE ||
-            profile.embedding.size < 8 || profile.embedding.any { !it.isFinite() }
+        if (!CatalogUrlValidator.isValidHttpsUrl(sourceUrl) ||
+            profile.origin == FeatureOrigin.METADATA_INFERENCE ||
+            profile.embedding.size < 8 ||
+            profile.embedding.size > MAX_VECTOR_DIMENSIONS ||
+            profile.embedding.any { !it.isFinite() }
         ) return@synchronized
 
         val root = runCatching {
             JSONObject(preferences.getString(KEY_PROFILES, "{}") ?: "{}")
         }.getOrElse { JSONObject() }
+
+        val existing = root.optJSONObject(sourceUrl)
+        val sameModel = existing?.optString("model_version") == profile.modelVersion
+        val previousValues = if (sameModel) existing?.optJSONArray("values") else null
+        val previous = previousValues?.let { array ->
+            if (array.length() != profile.embedding.size) null
+            else List(array.length()) { index -> array.optDouble(index, Double.NaN) }
+                .takeIf { values -> values.all { it.isFinite() } }
+        }
+        val previousCount = if (previous != null) {
+            existing?.optInt("sample_count", 1)?.coerceIn(1, MAX_OBSERVATIONS) ?: 1
+        } else 0
+        val accumulated = SoundProfileAccumulator.merge(
+            previous = previous,
+            previousCount = previousCount,
+            incoming = profile.embedding
+        ) ?: return@synchronized
+
         val values = JSONArray()
-        profile.embedding.forEach(values::put)
+        accumulated.values.forEach(values::put)
         root.put(sourceUrl, JSONObject()
             .put("model_version", profile.modelVersion)
             .put("origin", profile.origin.name)
             .put("updated_at", System.currentTimeMillis())
+            .put("sample_count", accumulated.sampleCount)
             .put("values", values))
 
         // Bound storage and parsing work. Keep the most recently analysed 300 tracks.
@@ -43,7 +66,7 @@ internal class PlaybackSoundProfileStore(context: Context) {
     }
 
     fun profile(sourceUrl: String): SoundProfile? = synchronized(lock) {
-        if (sourceUrl.isBlank()) return@synchronized null
+        if (!CatalogUrlValidator.isValidHttpsUrl(sourceUrl)) return@synchronized null
         val record = runCatching {
             JSONObject(preferences.getString(KEY_PROFILES, "{}") ?: "{}")
                 .optJSONObject(sourceUrl)
@@ -65,6 +88,7 @@ internal class PlaybackSoundProfileStore(context: Context) {
         private const val KEY_PROFILES = "profiles"
         private const val MAX_TRACKS = 300
         private const val MAX_VECTOR_DIMENSIONS = 512
+        private const val MAX_OBSERVATIONS = 20
     }
 }
 
