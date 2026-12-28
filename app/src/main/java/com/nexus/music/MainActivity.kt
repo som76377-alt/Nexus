@@ -2126,9 +2126,7 @@ class MainActivity : Activity() {
                     "Add to playlist" -> showPlaylistChooser(track)
                     "Explore this sound" -> {
                         val profile = MetadataSoundFeatureProvider.profile(track)
-                        val terms = (profile.moods + profile.instruments + profile.textures)
-                            .filter { it != "instrumental" && it != "lofi-production" }
-                            .distinct()
+                        val terms = profile.descriptors.keys.toList()
                         val query = buildList {
                             if (profile.vocalMode == "instrumental") add("instrumental")
                             addAll(terms)
