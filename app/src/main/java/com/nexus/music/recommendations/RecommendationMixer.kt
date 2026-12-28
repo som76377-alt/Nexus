@@ -13,8 +13,8 @@ data class GenreBucket(
 )
 
 /**
- * Deterministic 60/40 taste/exploration mixer. The five-bucket floor is enforced
- * before the remaining exploration picks are filled.
+ * Taste/exploration mixer. Candidate pools are discovered at runtime; no minimum
+ * number of genre buckets or predefined category inventory is required.
  */
 object RecommendationMixer {
     fun mix(
@@ -28,8 +28,6 @@ object RecommendationMixer {
         val buckets = genreTracks.entries
             .filter { it.key.isNotBlank() && it.value.isNotEmpty() }
             .shuffled(Random(seed))
-        if (buckets.size < 5) return emptyList()
-
         val random = Random(seed xor 0x4E45585553L)
         val seen = excludedIds.toMutableSet()
         val taste = tasteTracks
@@ -44,31 +42,29 @@ object RecommendationMixer {
         val explorationLimit = (limit - taste.size).coerceAtLeast((limit * 0.40f).toInt())
         val exploration = mutableListOf<CatalogTrack>()
 
-        // First take one candidate from each genre so the batch cannot collapse to one theme.
-        buckets.forEach { bucket ->
-            if (exploration.size >= minOf(5, explorationLimit)) return@forEach
-            val candidate = bucket.value
-                .asSequence()
-                .filter { it.url.isNotBlank() && it.url !in seen }
-                .distinctBy { it.url }
-                .shuffled(random)
-                .firstOrNull()
-            if (candidate != null) {
-                exploration += candidate
-                seen += candidate.url
+        // Rotate through however many independent candidate pools are available. A single
+        // pool is valid; an empty pool simply leaves the ranked taste list intact.
+        val shuffledPools = buckets.map { it.value.shuffled(random) }
+        var poolIndex = 0
+        val poolOffsets = IntArray(shuffledPools.size)
+        while (exploration.size < explorationLimit && shuffledPools.isNotEmpty()) {
+            var found = false
+            repeat(shuffledPools.size) {
+                val index = poolIndex % shuffledPools.size
+                poolIndex = (poolIndex + 1) % shuffledPools.size
+                val pool = shuffledPools[index]
+                while (poolOffsets[index] < pool.size && pool[poolOffsets[index]].url in seen) {
+                    poolOffsets[index]++
+                }
+                if (!found && poolOffsets[index] < pool.size) {
+                    val candidate = pool[poolOffsets[index]++]
+                    if (candidate.url.isNotBlank() && seen.add(candidate.url)) {
+                        exploration += candidate
+                        found = true
+                    }
+                }
             }
-        }
-
-        // Fill the remainder from randomly ordered genre pools.
-        while (exploration.size < explorationLimit) {
-            val candidates = buckets
-                .flatMap { it.value }
-                .filter { it.url.isNotBlank() && it.url !in seen }
-                .distinctBy { it.url }
-            if (candidates.isEmpty()) break
-            val candidate = candidates[random.nextInt(candidates.size)]
-            exploration += candidate
-            seen += candidate.url
+            if (!found) break
         }
 
         // Interleave ranked taste with exploration without changing taste's relative order.
