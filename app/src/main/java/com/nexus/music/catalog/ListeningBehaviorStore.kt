@@ -97,6 +97,8 @@ internal class ListeningBehaviorStore(context: Context) {
     private fun finishActive(completed: Boolean, nowMs: Long) {
         val track = activeTrack ?: return
         if (sessionListenedMs > 0L) {
+            val knownDuration = (track.durationSeconds ?: 0L) * 1_000L
+            persistProgress(track, sessionListenedMs, knownDuration, nowMs)
             mutate(track.url) { old ->
                 old.copy(
                     completions = old.completions + if (completed) 1 else 0,
