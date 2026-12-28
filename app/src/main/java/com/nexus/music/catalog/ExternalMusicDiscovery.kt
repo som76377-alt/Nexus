@@ -182,7 +182,8 @@ internal class ExternalMusicDiscoveryClient(
         return buildList {
             for (i in 0 until rows.length()) {
                 val mbid = rows.optJSONObject(i)?.optString("recording_mbid").orEmpty()
-                if (MBID_PATTERN.matches(mbid)) add(mbid to rows.optJSONObject(i)?.optDouble("score", 0.0)?.coerceAtLeast(0.0) ?: 0.0)
+                val score = rows.optJSONObject(i)?.optDouble("score", 0.0)?.coerceAtLeast(0.0) ?: 0.0
+                if (MBID_PATTERN.matches(mbid)) add(mbid to score)
             }
         }
     }
