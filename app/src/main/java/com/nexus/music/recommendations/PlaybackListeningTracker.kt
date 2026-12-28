@@ -13,13 +13,18 @@ internal data class ListeningSessionSummary(
     val durationMs: Long,
     val source: String,
     val replayIndex: Int,
-    val skipped: Boolean
+    val skipped: Boolean,
+    val priorPlaysWereSkips: Boolean = false
 ) {
     val listenRatio: Double
         get() = if (durationMs > 0L) (listenedMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else 0.0
 
     val isFullListen: Boolean get() = durationMs > 0L && listenRatio >= FULL_LISTEN_RATIO
-    val isPositive: Boolean get() = isFullListen || replayIndex > 1
+    val isMeaningfullyHeard: Boolean
+        get() = listenedMs >= SKIP_WINDOW_MS || isFullListen
+    val isPositive: Boolean
+        get() = isFullListen ||
+            (replayIndex > 1 && !priorPlaysWereSkips && !skipped && isMeaningfullyHeard)
 
     companion object {
         const val FULL_LISTEN_RATIO = 0.80
@@ -45,6 +50,7 @@ internal class PlaybackListeningTracker {
 
     private var active: ActiveSession? = null
     private val replayCounts = mutableMapOf<String, Int>()
+    private val replaySkipCounts = mutableMapOf<String, Int>()
 
     fun startTrack(
         track: CatalogTrack,
@@ -105,6 +111,14 @@ internal class PlaybackListeningTracker {
         session.lastElapsedRealtimeMs = elapsedRealtimeMs
     }
 
+    /** A replacement stream for the same media item is not a new listening session. */
+    fun onStreamRecovery(positionMs: Long, elapsedRealtimeMs: Long) {
+        val session = active ?: return
+        session.lastPositionMs = positionMs.coerceAtLeast(0L)
+        session.lastElapsedRealtimeMs = elapsedRealtimeMs
+        session.wasPlaying = false
+    }
+
     fun onSeek(positionMs: Long, elapsedRealtimeMs: Long) {
         val session = active ?: return
         session.lastPositionMs = positionMs.coerceAtLeast(0L)
@@ -119,6 +133,7 @@ internal class PlaybackListeningTracker {
         active = null
         val replayIndex = (replayCounts[session.track.url] ?: 0) + 1
         replayCounts[session.track.url] = replayIndex
+        val priorPlaysWereSkips = (replaySkipCounts[session.track.url] ?: 0) > 0
         val ratio = if (session.durationMs > 0L) {
             session.listenedMs.toDouble() / session.durationMs
         } else {
@@ -129,6 +144,10 @@ internal class PlaybackListeningTracker {
         val skipped = isTrackTransition &&
             session.listenedMs < ListeningSessionSummary.SKIP_WINDOW_MS &&
             !completedShortTrack
+        if (skipped) {
+            replaySkipCounts[session.track.url] =
+                (replaySkipCounts[session.track.url] ?: 0) + 1
+        }
         return ListeningSessionSummary(
             track = session.track,
             startedAtMs = session.startedAtMs.takeIf { it > 0L } ?: wallClockMs,
@@ -136,7 +155,8 @@ internal class PlaybackListeningTracker {
             durationMs = session.durationMs,
             source = session.source,
             replayIndex = replayIndex,
-            skipped = skipped
+            skipped = skipped,
+            priorPlaysWereSkips = priorPlaysWereSkips
         )
     }
 
