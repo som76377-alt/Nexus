@@ -1,26 +1,39 @@
-# Private Profile Reader Stack
+# Private Profile PDF Reader
 
-This document applies only to `personal/profile-sync-reader`. The branch is intentionally independent of the public Profile implementation on `main`.
+This implementation is intentionally isolated on \`personal/profile-sync-reader\`. Do not merge it into public \`main\`.
 
-## Selected components
+## Runtime stack
 
-- **PDF page rendering:** Android framework `android.graphics.pdf.PdfRenderer`. Nexus has minSdk 24 and PdfRenderer is available from API 21, so no extra PDF engine or native binary dependency is needed.
-- **Document picker:** Android Storage Access Framework via `ACTION_OPEN_DOCUMENT`, restricted to `application/pdf`. Persist the read grant so the selected document can be reopened.
-- **Page transition:** implement a small native Android View/Canvas transition after validating the reader layout. Do not add a Compose-only page-curl library to this Views-based app or migrate the Profile to Compose solely for animation.
-- **Page memory:** render pages on demand on a worker dispatcher. Keep only a small bounded window of nearby bitmaps; evict and recycle pages when they leave the window.
-- **Room sync:** reuse the existing room identity and Supabase Realtime client. Broadcast document identity and ordered navigation events only; do not broadcast page bitmaps.
-- **Shared document storage:** evaluate the existing Supabase Storage project and current access rules before implementing uploads. Do not change production schema, storage policies, migrations, or backend configuration without explicit approval.
+- Android Storage Access Framework selects PDFs without broad storage permission.
+- Android framework \`PdfRenderer\` renders one page at a time. The reader holds only the visible page bitmap and renders off the UI thread.
+- A small native Android View supplies previous/next arrows, numeric page jump, swipe navigation and a lightweight 3D rotation page-turn transition. No Compose migration or extra PDF engine is required.
+- Shared PDFs are stored in the private Supabase Storage bucket \`nexus-room-pdfs\` with a 100 MiB object limit.
+- \`public.room_shared_documents\` stores the active document pointer, SHA-256, current page and monotonic revision for each room.
+- The existing authenticated room Realtime WebSocket subscribes to room-scoped Postgres Changes for \`room_shared_documents\`. Receivers fetch the current durable row after an invalidation; reconnect also triggers a catch-up fetch.
+- Page changes use \`publish_room_document_page\`, which increments the revision atomically and updates the current page. Only small page-state changes travel through Realtime; PDF bytes are downloaded directly from Storage.
 
-## Deliberately not selected yet
+## Security
 
-- `androidx.pdf:pdf-viewer-fragment`: currently a beta release and adds a ready-made viewer UI that would conflict with the custom book/page-turn presentation. Re-evaluate only if its compatibility with minSdk 24 and the current Android toolchain is verified.
-- Compose Page Curl: not selected because the existing Nexus Profile is a native Android Views `LinearLayout`, not Compose. Adding Compose only for one animation would increase app complexity and dependency footprint.
-- Legacy AndroidPdfViewer/Pdfium forks: not selected for the first implementation because platform PdfRenderer covers the required render path without another native PDF engine. Revisit only if device testing finds a concrete rendering limitation.
+- Storage is private; no public object URLs are used.
+- Storage object paths begin with the room UUID. RLS checks active room membership for uploads and downloads.
+- Document metadata is protected by room-membership RLS and active-room expiry.
+- No service-role key is embedded in the APK.
+- The existing playback/chat tables and policies are not modified by the reader migration.
 
-## Current first slice
+## Limits and behaviour
 
-- Replace the private branch's old Profile settings with a centered PDF upload entry point.
-- Wire Android's document picker and retain the selected content URI.
-- Add a small PdfRenderer adapter that renders one page at a time and falls back to a local cache copy when a provider does not supply a seekable descriptor.
+- PDFs larger than 100 MiB are rejected.
+- A selected document is copied into app cache and SHA-256 checked before sharing; remote downloads are also hash-verified.
+- Page changes are debounced briefly to coalesce fast repeated turns.
+- A new upload replaces the active room document pointer. The previous Storage object is not automatically deleted yet.
+- Room page state is durable, so a reconnecting reader can fetch the latest page. If a client is offline, it cannot receive page turns until it reconnects.
+- The current UI is a single-page book presentation with a perspective page-turn transition, not a full two-page spread.
 
-This is a foundation, not a completed reader. The page UI, page-number navigation, page animation, shared upload, room protocol, reconnect state, and two-device tests remain to be implemented.
+## Verification still required
+
+CI can validate compilation, lint and unit tests. Physical two-phone validation is still required for:
+- Uploading a PDF from one phone and automatically opening it on the other.
+- Page turns and page-number jumps in both directions.
+- Reconnect after a temporary network loss and catch-up to the latest page.
+- Large PDFs, cloud document providers and weak mobile data.
+- Room membership isolation: a non-member must not download the object or read the document row.
