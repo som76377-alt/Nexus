@@ -32,6 +32,31 @@ class PlaybackRecoveryRetryPolicyTest {
     }
 
     @Test
+    fun failedFreshUrlNeverExcludesTheOnlyConfiguredProvider() {
+        val newPipe = com.nexus.music.catalog.StreamProvider.NEWPIPE
+        val piped = com.nexus.music.catalog.StreamProvider.PIPED
+
+        assertTrue(
+            ProviderRetryExclusionPolicy.afterFreshUrlFailure(newPipe, setOf(newPipe)).isEmpty()
+        )
+        assertTrue(
+            ProviderRetryExclusionPolicy.afterFreshUrlFailure(piped, setOf(newPipe, piped)).isEmpty()
+        )
+    }
+
+    @Test
+    fun failedFreshUrlExcludesProvidersOnlyWhenAnotherConfiguredProviderRemains() {
+        val newPipe = com.nexus.music.catalog.StreamProvider.NEWPIPE
+        val piped = com.nexus.music.catalog.StreamProvider.PIPED
+        val invidious = com.nexus.music.catalog.StreamProvider.INVIDIOUS
+
+        assertEquals(
+            setOf(newPipe, piped),
+            ProviderRetryExclusionPolicy.afterFreshUrlFailure(piped, setOf(newPipe, piped, invidious))
+        )
+    }
+
+    @Test
     fun bufferingRefreshRequiresTwentySecondsOfOnlineActiveBuffering() {
         val threshold = BufferingRecoveryPolicy.ONLINE_BUFFERING_TIMEOUT_MS
         assertFalse(BufferingRecoveryPolicy.shouldRefresh(true, true, true, threshold - 1L))
