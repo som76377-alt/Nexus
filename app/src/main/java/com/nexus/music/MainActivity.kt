@@ -888,6 +888,7 @@ class MainActivity : Activity() {
                 sharedPdfPendingUpload = false
                 reader.setSyncStatus("Shared with your room")
                 reader.showPageFromRemote(document.currentPage)
+                refreshSharedPdfState(roomId, api)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1000,11 +1001,24 @@ class MainActivity : Activity() {
         sharedPdfPageJob?.cancel()
         sharedPdfPageJob = activityScope.launch {
             kotlinx.coroutines.delay(120L)
-            runCatching {
-                PlaybackService.awaitRoomsApi().publishSharedDocumentPage(roomId, documentId, page)
-            }.onFailure { error ->
-                pdfReaderView?.setSyncStatus("Sync retry needed · " + (error.message ?: "network unavailable"))
+            val api = PlaybackService.awaitRoomsApi()
+            var lastError: Throwable? = null
+            for (attempt in 0 until 3) {
+                if (sharedPdfRoomId != roomId || sharedPdfDocumentId != documentId ||
+                    pdfReaderView?.currentPageNumber() != page
+                ) return@launch
+                try {
+                    api.publishSharedDocumentPage(roomId, documentId, page)
+                    pdfReaderView?.setSyncStatus("Synced with your room")
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    lastError = error
+                    if (attempt < 2) kotlinx.coroutines.delay(350L * (attempt + 1))
+                }
             }
+            pdfReaderView?.setSyncStatus("Sync retry needed · " + (lastError?.message ?: "network unavailable"))
         }
     }
 
