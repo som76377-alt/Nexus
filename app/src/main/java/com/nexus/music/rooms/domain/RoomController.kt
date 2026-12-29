@@ -17,6 +17,8 @@ interface RoomController {
     val diagnostics: StateFlow<RoomDiagnosticsSnapshot>
     val chatBroadcastEvents: Flow<RoomChatBroadcastEvent> get() = emptyFlow()
     val chatReceiptEvents: Flow<RoomReceiptBroadcastEvent> get() = emptyFlow()
+    /** Shared PDF metadata/page-state invalidations from the active room. */
+    val sharedDocumentEvents: Flow<Unit> get() = emptyFlow()
     suspend fun attach(roomId: String)
     suspend fun detach()
     /** Catch up after the host returns to the foreground without disrupting a healthy socket. */
