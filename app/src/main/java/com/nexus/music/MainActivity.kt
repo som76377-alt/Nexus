@@ -1012,6 +1012,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun onActiveRoomChanged(roomId: String?) {
+        if (roomId == null) {
+            sharedPdfSyncJob?.cancel()
+            sharedPdfSyncJob = null
+            sharedPdfRoomId = null
+            sharedPdfDocumentId = null
+            return
+        }
+        activityScope.launch {
+            runCatching { PlaybackService.awaitRoomsApi() }.getOrNull()?.let { api ->
+                startSharedPdfSync(roomId, api)
+            }
+        }
+    }
+
     private fun startSharedPdfSyncForActiveRoom() {
         val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
         if (roomId == null) {
@@ -1038,7 +1053,7 @@ class MainActivity : Activity() {
 
     private fun openRoomPage() {
         youRenderGeneration++
-        val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
+        val screen = roomScreen ?: ListeningRoomScreen(this, ::onActiveRoomChanged).also { roomScreen = it }
         if (isActivityStarted) screen.onHostStart()
         displayContent(screen, "rooms")
         renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
