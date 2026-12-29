@@ -11,7 +11,7 @@ import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Persistent stream metadata; request headers and cookies are deliberately never stored. */
+/** Persistent stream metadata; only sanitized, allow-listed request headers are stored (never cookies). */
 @OptIn(UnstableApi::class)
 internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
     private val app = context.applicationContext
