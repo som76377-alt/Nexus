@@ -770,11 +770,15 @@ class ProviderResolverChainTest {
         )
 
         assertEquals(listOf("newpipe instances=newpipe"), chain.availableResolutionProviders())
+        val throughChain = chain.resolveAudio("https://youtube.com/watch?v=abcdefghijk")
+        assertEquals(StreamProvider.NEWPIPE, throughChain.provider)
+        assertEquals(listOf(StreamProvider.NEWPIPE), calls)
+
+        calls.clear()
         val fresh = chain.resolveAudioFromProvider(
             "https://youtube.com/watch?v=abcdefghijk",
             StreamProvider.NEWPIPE
         )
-
         assertEquals(StreamProvider.NEWPIPE, fresh.provider)
         assertEquals(listOf(StreamProvider.NEWPIPE), calls)
     }
