@@ -48,7 +48,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -441,7 +440,13 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
-                val excluded = setOf(failedProvider, StreamProvider.NEWPIPE)
+                val availableProviderKeys = catalog.availableResolutionProviders().mapNotNull { summary ->
+                    StreamProvider.values().firstOrNull { summary.startsWith("${it.key} ") }
+                }.toSet()
+                val excluded = ProviderRetryExclusionPolicy.afterFreshUrlFailure(
+                    failedProvider,
+                    availableProviderKeys
+                )
                 failedProvidersBySource.getOrPut(sourceUrl) { mutableSetOf() }.addAll(excluded)
                 attemptRecovery(
                     sourceUrl = sourceUrl,
@@ -473,6 +478,7 @@ class PlaybackService : MediaSessionService() {
                 delay(350L)
                 if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
                 try {
+                    audioCacheLookup.evictFailed(sourceUrl, failedStreamUrl)
                     val fresh = catalog.resolveAudioFromProvider(sourceUrl, provider)
                     if (localStreamRecovery.replaceResolved(sourceUrl, fresh, resumePositionMs, resumeWhenReady)) {
                         PlaybackRecoveryTrace.record(
