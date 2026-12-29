@@ -48,6 +48,7 @@ class PdfBookReaderView(
     private var touchStartX = 0f
     private var currentBitmap: Bitmap? = null
     private var title = "PDF book"
+    private var syncStatus: String? = null
 
     init {
         orientation = VERTICAL
@@ -198,7 +199,13 @@ class PdfBookReaderView(
     }
 
     fun setSyncStatus(message: String) {
-        if (pageCount > 0) statusView.text = message
+        syncStatus = message
+        if (pageCount > 0) updateStatus()
+    }
+
+    private fun updateStatus() {
+        val pageText = "Page $currentPage of $pageCount"
+        statusView.text = syncStatus?.let { "$pageText · $it" } ?: pageText
     }
 
     fun showPageFromRemote(page: Int) {
@@ -220,7 +227,7 @@ class PdfBookReaderView(
         val previous = currentPage
         currentPage = page
         pageNumber.setText(page.toString())
-        statusView.text = "Page $page of $pageCount"
+        updateStatus()
         val generation = ++renderGeneration
         val targetWidth = pageImage.width.coerceAtLeast(dp(360))
         scope.launch {
