@@ -422,7 +422,7 @@ class JsonApiStreamProviderAdapterTest {
         val invidious = InvidiousStreamProviderAdapter(emptyList())
 
         assertTrue(piped.isConfiguredForResolve())
-        assertEquals("piped.example/api/", piped.configuredInstanceSummary())
+        assertEquals("piped.example/api", piped.configuredInstanceSummary())
         assertFalse(invidious.isConfiguredForResolve())
         assertEquals("none", invidious.configuredInstanceSummary())
     }
