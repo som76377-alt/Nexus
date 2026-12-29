@@ -24,6 +24,12 @@ interface StreamProviderAdapter {
     ): List<CatalogTrack>
 
     suspend fun resolveAudio(videoUrl: String): ResolvedAudio
+
+    /** Whether this adapter has a usable resolution endpoint in the current configuration. */
+    fun isConfiguredForResolve(): Boolean = true
+
+    /** Safe diagnostic summary; implementations must not include credentials or query strings. */
+    fun configuredInstanceSummary(): String = provider.key
 }
 
 /**
