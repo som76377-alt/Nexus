@@ -1,16 +1,16 @@
 # Private Profile PDF Reader
 
-This implementation is intentionally isolated on \`personal/profile-sync-reader\`. Do not merge it into public \`main\`.
+This implementation is intentionally isolated on `personal/profile-sync-reader`. Do not merge it into public `main`.
 
 ## Runtime stack
 
 - Android Storage Access Framework selects PDFs without broad storage permission.
-- Android framework \`PdfRenderer\` renders one page at a time. The reader holds only the visible page bitmap and renders off the UI thread.
+- Android framework `PdfRenderer` renders one page at a time. The reader holds only the visible page bitmap and renders off the UI thread.
 - A small native Android View supplies previous/next arrows, numeric page jump, swipe navigation and a lightweight 3D rotation page-turn transition. No Compose migration or extra PDF engine is required.
-- Shared PDFs are stored in the private Supabase Storage bucket \`nexus-room-pdfs\` with a 100 MiB object limit.
-- \`public.room_shared_documents\` stores the active document pointer, SHA-256, current page and monotonic revision for each room.
-- The existing authenticated room Realtime WebSocket subscribes to room-scoped Postgres Changes for \`room_shared_documents\`. Receivers fetch the current durable row after an invalidation; reconnect also triggers a catch-up fetch.
-- Page changes use \`publish_room_document_page\`, which increments the revision atomically and updates the current page. Only small page-state changes travel through Realtime; PDF bytes are downloaded directly from Storage.
+- Shared PDFs are stored in the private Supabase Storage bucket `nexus-room-pdfs` with a 100 MiB object limit.
+- `public.room_shared_documents` stores the active document pointer, SHA-256, current page and monotonic revision for each room.
+- The existing authenticated room Realtime WebSocket subscribes to room-scoped Postgres Changes for `room_shared_documents`. Receivers fetch the current durable row after an invalidation; reconnect also triggers a catch-up fetch.
+- Page changes use `publish_room_document_page`, which increments the revision atomically and updates the current page. Only small page-state changes travel through Realtime; PDF bytes are downloaded directly from Storage.
 
 ## Security
 
