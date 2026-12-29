@@ -18,6 +18,8 @@ internal class ResolverChainStreamProviderAdapter(
     override suspend fun resolveAudio(videoUrl: String): ResolvedAudio =
         resolver.resolveAudio(videoUrl)
 
+    fun availableResolutionProviders(): List<String> = resolver.availableResolutionProviders()
+
     suspend fun resolveAudioFromProvider(
         videoUrl: String,
         provider: StreamProvider
