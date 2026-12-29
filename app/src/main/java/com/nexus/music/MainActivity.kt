@@ -880,7 +880,6 @@ class MainActivity : Activity() {
                 }
                 sharedPdfPendingUpload = true
                 sharedPdfDocumentId = null
-                sharedPdfRoomId = roomId
                 val api = PlaybackService.awaitRoomsApi()
                 startSharedPdfSync(roomId, api)
                 val document = api.uploadSharedDocument(roomId, file, displayName, sha256)
@@ -931,6 +930,7 @@ class MainActivity : Activity() {
         val controller = PlaybackService.currentRoomController() ?: return
         if (sharedPdfRoomId == roomId && sharedPdfSyncJob?.isActive == true) return
         sharedPdfSyncJob?.cancel()
+        if (sharedPdfRoomId != roomId) sharedPdfDocumentId = null
         sharedPdfRoomId = roomId
         sharedPdfSyncJob = activityScope.launch {
             val eventJob = launch {
