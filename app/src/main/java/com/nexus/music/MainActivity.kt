@@ -921,6 +921,96 @@ class MainActivity : Activity() {
         renderBottomNavigation(NexusUi.NavigationTab.YOU)
     }
 
+
+    private fun startSharedPdfSync(roomId: String, api: com.nexus.music.rooms.RoomsApi) {
+        val controller = PlaybackService.currentRoomController() ?: return
+        if (sharedPdfRoomId == roomId && sharedPdfSyncJob?.isActive == true) return
+        sharedPdfSyncJob?.cancel()
+        sharedPdfRoomId = roomId
+        sharedPdfSyncJob = activityScope.launch {
+            val eventJob = launch {
+                controller.sharedDocumentEvents.collect {
+                    if (!sharedPdfPendingUpload && sharedPdfRoomId == roomId) {
+                        runCatching { api.loadSharedDocument(roomId) }.getOrNull()?.let { document ->
+                            applySharedPdfDocument(roomId, api, document)
+                        }
+                    }
+                }
+            }
+            if (!sharedPdfPendingUpload) {
+                runCatching { api.loadSharedDocument(roomId) }.getOrNull()?.let { document ->
+                    applySharedPdfDocument(roomId, api, document)
+                }
+            }
+            eventJob.join()
+        }
+    }
+
+    private suspend fun applySharedPdfDocument(
+        roomId: String,
+        api: com.nexus.music.rooms.RoomsApi,
+        document: RoomSharedDocument
+    ) {
+        if (sharedPdfPendingUpload || sharedPdfRoomId != roomId) return
+        if (document.documentId != sharedPdfDocumentId) {
+            val generation = ++sharedPdfDownloadGeneration
+            val file = File(cacheDir, "nexus-shared-" + document.documentId + ".pdf")
+            try {
+                api.downloadSharedDocument(document.objectPath, file)
+                val valid = withContext(Dispatchers.IO) {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(32768)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it) }.equals(document.sha256, true)
+                }
+                if (!valid) throw java.io.IOException("The shared PDF failed its integrity check.")
+                if (generation != sharedPdfDownloadGeneration || sharedPdfRoomId != roomId) {
+                    file.delete()
+                    return
+                }
+                sharedPdfDocumentId = document.documentId
+                val reader = createPdfReader()
+                reader.open(Uri.fromFile(file), document.displayName, document.currentPage)
+                displayContent(reader, "pdf-reader")
+                renderBottomNavigation(NexusUi.NavigationTab.YOU)
+            } catch (error: Exception) {
+                file.delete()
+                Toast.makeText(this, "Shared PDF couldn't be opened: " + (error.message ?: "download failed"), Toast.LENGTH_LONG).show()
+            }
+        } else {
+            pdfReaderView?.showPageFromRemote(document.currentPage)
+        }
+    }
+
+    private fun publishSharedPdfPage(page: Int) {
+        val roomId = sharedPdfRoomId ?: return
+        val documentId = sharedPdfDocumentId ?: return
+        sharedPdfPageJob?.cancel()
+        sharedPdfPageJob = activityScope.launch {
+            kotlinx.coroutines.delay(120L)
+            runCatching {
+                PlaybackService.awaitRoomsApi().publishSharedDocumentPage(roomId, documentId, page)
+            }.onFailure { error ->
+                pdfReaderView?.setSyncStatus("Sync retry needed · " + (error.message ?: "network unavailable"))
+            }
+        }
+    }
+
+    private fun startSharedPdfSyncForActiveRoom() {
+        val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId ?: return
+        activityScope.launch {
+            runCatching { PlaybackService.awaitRoomsApi() }.getOrNull()?.let { api ->
+                startSharedPdfSync(roomId, api)
+            }
+        }
+    }
+
     private fun showAboutNexus() {
         AlertDialog.Builder(this)
             .setTitle("Nexus")
