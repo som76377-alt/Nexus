@@ -389,6 +389,8 @@ class PlaybackService : MediaSessionService() {
                 delay(350L)
                 if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
                 try {
+                    // A 403 invalidates both the failed byte-cache entry and its persisted URL metadata.
+                    audioCacheLookup.evictFailed(sourceUrl, failedStreamUrl)
                     val fresh = catalog.resolveAudioFromProvider(sourceUrl, StreamProvider.NEWPIPE)
                     if (localStreamRecovery.replaceResolved(sourceUrl, fresh, resumePositionMs, resumeWhenReady)) {
                         PlaybackRecoveryTrace.record(
@@ -669,7 +671,7 @@ class PlaybackService : MediaSessionService() {
                 // A failed stream is interrupted playback, not an intentional skip.
                 playbackListeningTracker.markCurrentPlaybackBroken()
                 PlaybackRecoveryTrace.record(
-                    "player_error code=${error.errorCode} name=${error.errorCodeName} httpStatus=${responseCode(error) ?: "unknown"} provider=${exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()?.let(StreamRequestHeaders::providerForUrl)?.key ?: "unknown"}",
+                    "player_error code=${error.errorCode} name=${error.errorCodeName} httpStatus=${responseCode(error) ?: "unknown"} provider=${exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()?.let(StreamRequestHeaders::providerForUrl)?.key ?: "unknown"} requestHeaderCount=${exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()?.let(StreamRequestHeaders::headersForUrl)?.size ?: 0}",
                     exoPlayer.playbackState,
                     exoPlayer.playWhenReady
                 )
