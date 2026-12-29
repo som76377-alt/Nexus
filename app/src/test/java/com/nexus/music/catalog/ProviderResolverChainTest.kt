@@ -707,8 +707,8 @@ class ProviderResolverChainTest {
         override val provider: StreamProvider,
         private val calls: MutableList<StreamProvider>,
         private val search: suspend () -> List<CatalogTrack> = { throw IOException("not used") },
-        private val resolve: suspend () -> ResolvedAudio,
-        private val configuredForResolve: Boolean = true
+        private val configuredForResolve: Boolean = true,
+        private val resolve: suspend () -> ResolvedAudio
     ) : StreamProviderAdapter {
         override suspend fun search(query: String, scope: YoutubeSearchScope): List<CatalogTrack> {
             calls += provider
