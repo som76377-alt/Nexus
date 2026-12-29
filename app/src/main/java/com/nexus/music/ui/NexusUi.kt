@@ -530,13 +530,34 @@ object NexusUi {
             onForwardTen()
         }
 
+        val retry = Button(context).apply {
+            text = "Retry"
+            textSize = 11f
+            isAllCaps = false
+            minHeight = dp(context, 40)
+            minimumHeight = dp(context, 40)
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, 0, 0)
+            visibility = View.GONE
+        }
+        val playbackControlSlot = FrameLayout(context).apply {
+            addView(
+                playPause,
+                FrameLayout.LayoutParams(dp(context, 48), dp(context, 48), Gravity.CENTER)
+            )
+            addView(
+                retry,
+                FrameLayout.LayoutParams(dp(context, 48), dp(context, 48), Gravity.CENTER)
+            )
+        }
         val playbackActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(rewind, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
                 marginEnd = dp(context, 3)
             })
-            addView(playPause, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
+            addView(playbackControlSlot, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
                 marginEnd = dp(context, 4)
             })
             addView(forward, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)))
@@ -571,26 +592,7 @@ object NexusUi {
             topMargin = dp(context, 2)
         })
 
-        val retry = Button(context).apply {
-            text = "Retry"
-            textSize = 11f
-            isAllCaps = false
-            minHeight = dp(context, 40)
-            minimumHeight = dp(context, 40)
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(0, 0, 0, 0)
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
-        }
-        playbackActions.removeView(playPause)
-        playbackActions.addView(
-            retry,
-            1,
-            LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
-                marginEnd = dp(context, 4)
-            }
-        )
+
 
         // The playlist view remains available to existing Activity state, but intentionally
         // stays out of this three-control sketch-matched capsule.
