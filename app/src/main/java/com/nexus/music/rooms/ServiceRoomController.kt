@@ -284,6 +284,7 @@ internal class ServiceRoomController(
                         )
                     }
                     is RoomRealtimeSignal.ConnectionChanged -> {
+                        if (signal.connected) mutableSharedDocumentEvents.tryEmit(Unit)
                         mutableState.value = mutableState.value.copy(
                             realtimeConnected = signal.connected,
                             lastHeartbeatReplyElapsedMs = 0L,
