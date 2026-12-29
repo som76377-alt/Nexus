@@ -919,6 +919,7 @@ class MainActivity : Activity() {
         })
         displayContent(youContent, "you")
         renderBottomNavigation(NexusUi.NavigationTab.YOU)
+        startSharedPdfSyncForActiveRoom()
     }
 
 
@@ -1025,6 +1026,7 @@ class MainActivity : Activity() {
         if (isActivityStarted) screen.onHostStart()
         displayContent(screen, "rooms")
         renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
+        startSharedPdfSyncForActiveRoom()
     }
 
     /**
