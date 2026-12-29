@@ -72,6 +72,23 @@ class ProviderResolverChain(
         isEmptySearchResult = { it.isEmpty() }
     )
 
+    fun availableResolutionProviders(): List<String> =
+        providerOrder.mapNotNull { provider ->
+            val adapter = adaptersByProvider[provider] ?: return@mapNotNull null
+            if (!adapter.isConfiguredForResolve()) return@mapNotNull null
+            "${provider.key} instances=${adapter.configuredInstanceSummary()}"
+        }
+
+    /** Resolve through one adapter directly, bypassing provider order and URL caches. */
+    suspend fun resolveAudioFromProvider(videoUrl: String, provider: StreamProvider): ResolvedAudio {
+        val adapter = adaptersByProvider[provider]
+            ?: throw IOException("Provider ${provider.key} is not available.")
+        if (!adapter.isConfiguredForResolve()) {
+            throw IOException("Provider ${provider.key} has no configured instances.")
+        }
+        return validateResolvedAudio(adapter.resolveAudio(videoUrl)).copy(provider = provider)
+    }
+
     suspend fun resolveAudio(
         videoUrl: String,
         excludingProviders: Set<StreamProvider> = emptySet()
@@ -94,9 +111,14 @@ class ProviderResolverChain(
         mapResult: (StreamProvider, T) -> T = { _, result -> result }
     ): T {
         val configured = providerOrder.filterNot(excludingProviders::contains).mapNotNull { provider ->
-            adaptersByProvider[provider]?.let { provider to it }
+            adaptersByProvider[provider]
+                ?.takeIf { it.isConfiguredForResolve() }
+                ?.let { provider to it }
         }
-        require(configured.isNotEmpty()) { "No configured stream providers are available. Available: ${availableResolutionProviders().ifEmpty { listOf(\"none\") }.joinToString(\"; \" )}" }
+        if (configured.isEmpty()) {
+            val available = availableResolutionProviders().ifEmpty { listOf("none") }.joinToString("; ")
+            throw IOException("No configured stream providers are available. Available: $available")
+        }
 
         val now = nowEpochMs()
         val ordered = configured.sortedBy { (provider, _) ->
