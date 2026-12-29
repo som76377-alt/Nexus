@@ -195,7 +195,14 @@ class PlaybackListeningTrackerTest {
         tracker.sample(true, 17_000L, 19_000L)
         tracker.sample(true, 22_000L, 24_000L)
 
-        val event = tracker.finishCurrent(25_000L)
+        val event = tracker.startTrack(
+            track("next"),
+            100_000L,
+            "queue",
+            0L,
+            24_000L,
+            26_000L
+        )
         assertNotNull(event)
         assertEquals(1, event!!.replayIndex)
         assertEquals(1_000L, event.startedAtMs)
