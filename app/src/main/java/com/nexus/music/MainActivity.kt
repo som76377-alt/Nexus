@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -70,6 +71,8 @@ import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
+import com.nexus.music.reader.PdfBookReaderView
+import com.nexus.music.rooms.RoomSharedDocument
 import com.nexus.music.playback.PlaybackConnection
 import com.nexus.music.playback.PlaybackSnapshot
 import com.nexus.music.playback.PlaybackService
@@ -100,6 +103,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.File
+import java.security.MessageDigest
 import kotlin.random.Random
 
 /**
@@ -777,6 +782,13 @@ class MainActivity : Activity() {
 
     private val pdfPickerRequestCode = 7314
     private var selectedPdfUri: Uri? = null
+    private var pdfReaderView: PdfBookReaderView? = null
+    private var sharedPdfSyncJob: Job? = null
+    private var sharedPdfPageJob: Job? = null
+    private var sharedPdfRoomId: String? = null
+    private var sharedPdfDocumentId: String? = null
+    private var sharedPdfPendingUpload = false
+    private var sharedPdfDownloadGeneration = 0L
 
     private fun pickPdfFromDevice() {
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
