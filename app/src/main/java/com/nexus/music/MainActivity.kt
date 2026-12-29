@@ -817,6 +817,88 @@ class MainActivity : Activity() {
         openPickedPdf(uri)
     }
 
+
+    private fun createPdfReader(): PdfBookReaderView {
+        pdfReaderView?.let { return it }
+        return PdfBookReaderView(
+            context = this,
+            onClose = {
+                pdfReaderView = null
+                showYou()
+            },
+            onUserPageChanged = ::publishSharedPdfPage
+        ).also { pdfReaderView = it }
+    }
+
+    private fun openPickedPdf(uri: Uri) {
+        val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
+        activityScope.launch {
+            try {
+                val displayName = queryPdfDisplayName(uri)
+                val file = withContext(Dispatchers.IO) {
+                    val target = File(cacheDir, "nexus-local-" + java.util.UUID.randomUUID() + ".pdf")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(32768)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 104857600L) { "PDF exceeds the 100 MB room-reader limit." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: throw java.io.IOException("Couldn't read the selected PDF.")
+                    target
+                }
+                val sha256 = withContext(Dispatchers.IO) {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(32768)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it) }
+                }
+                val reader = createPdfReader()
+                reader.open(Uri.fromFile(file), displayName)
+                displayContent(reader, "pdf-reader")
+                renderBottomNavigation(NexusUi.NavigationTab.YOU)
+                if (roomId == null) {
+                    reader.setSyncStatus("Private on this device")
+                    return@launch
+                }
+                sharedPdfPendingUpload = true
+                sharedPdfRoomId = roomId
+                val api = PlaybackService.awaitRoomsApi()
+                startSharedPdfSync(roomId, api)
+                val document = api.uploadSharedDocument(roomId, file, displayName, sha256)
+                sharedPdfDocumentId = document.documentId
+                sharedPdfPendingUpload = false
+                reader.setSyncStatus("Shared with your room")
+                reader.showPageFromRemote(document.currentPage)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                sharedPdfPendingUpload = false
+                Toast.makeText(this@MainActivity, "Couldn't open/share PDF: " + (error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun queryPdfDisplayName(uri: Uri): String {
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+        return name?.takeIf { it.isNotBlank() } ?: "PDF book"
+    }
+
     private fun showYou() {
         if (!::mainScroll.isInitialized) return
         youRenderGeneration++
