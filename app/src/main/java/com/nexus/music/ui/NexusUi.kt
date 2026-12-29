@@ -586,10 +586,10 @@ object NexusUi {
         playbackActions.removeView(playPause)
         playbackActions.addView(
             retry,
+            1,
             LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
                 marginEnd = dp(context, 4)
-            },
-            1
+            }
         )
 
         // The playlist view remains available to existing Activity state, but intentionally
