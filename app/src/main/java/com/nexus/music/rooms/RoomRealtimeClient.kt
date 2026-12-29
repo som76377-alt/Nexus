@@ -47,6 +47,7 @@ internal class RoomRealtimeClient(
     private val onChatSignal: (String, RoomMessage?, Long) -> Unit,
     private val onReceiptSignal: (RoomReceiptInvalidation?) -> Unit,
     private val onTypingSignal: (String, Boolean) -> Unit,
+    private val onSharedDocumentSignal: () -> Unit,
     private val onStartScheduled: (Long, String, String) -> Unit,
     private val onConnectionChanged: (Boolean) -> Unit,
     private val onHeartbeatReply: (Long) -> Unit,
@@ -128,6 +129,11 @@ internal class RoomRealtimeClient(
                     .put("event", "*")
                     .put("schema", "public")
                     .put("table", "room_playback")
+                    .put("filter", "room_id=eq.$roomId")
+                val documentFilter = JSONObject()
+                    .put("event", "*")
+                    .put("schema", "public")
+                    .put("table", "room_shared_documents")
                     .put("filter", "room_id=eq.$roomId")
                 val config = JSONObject()
                     .put("broadcast", JSONObject().put("ack", true).put("self", false))
@@ -227,6 +233,7 @@ internal class RoomRealtimeClient(
                                 )
                                 "room_message_receipts" -> onReceiptSignal(null)
                                 "room_playback" -> onPlaybackSignal(null)
+                                "room_shared_documents" -> onSharedDocumentSignal()
                             }
                         }
                         "broadcast" -> {
