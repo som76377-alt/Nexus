@@ -468,8 +468,11 @@ class PlaybackService : MediaSessionService() {
                 }
                 val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: StreamProvider.NEWPIPE
                 if (
-                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
-                    responseCode(error) != null &&
+                    shouldAttemptFreshNewPipeRetry(
+                        errorCode = error.errorCode,
+                        httpStatusCode = responseCode(error),
+                        alreadyAttempted = sourceUrl in freshNewPipeRetryUsedBySource
+                    ) &&
                     freshNewPipeRetryUsedBySource.add(sourceUrl)
                 ) {
                     PlaybackRecoveryTrace.record(
