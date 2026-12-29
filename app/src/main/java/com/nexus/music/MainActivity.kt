@@ -909,7 +909,6 @@ class MainActivity : Activity() {
     private fun showYou() {
         if (!::mainScroll.isInitialized) return
         youRenderGeneration++
-        (updatePanel.parent as? ViewGroup)?.removeView(updatePanel)
         val youContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenBackground)
@@ -921,9 +920,6 @@ class MainActivity : Activity() {
             ),
             LinearLayout.LayoutParams(-1, -2)
         )
-        youContent.addView(updatePanel, LinearLayout.LayoutParams(-1, -2).apply {
-            setMargins(dp(22), dp(10), dp(22), dp(24))
-        })
         displayContent(youContent, "you")
         renderBottomNavigation(NexusUi.NavigationTab.YOU)
         startSharedPdfSyncForActiveRoom()
