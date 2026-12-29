@@ -96,7 +96,7 @@ class ProviderResolverChain(
         val configured = providerOrder.filterNot(excludingProviders::contains).mapNotNull { provider ->
             adaptersByProvider[provider]?.let { provider to it }
         }
-        require(configured.isNotEmpty()) { "No adapters match the configured provider order." }
+        require(configured.isNotEmpty()) { "No configured stream providers are available. Available: ${availableResolutionProviders().ifEmpty { listOf(\"none\") }.joinToString(\"; \" )}" }
 
         val now = nowEpochMs()
         val ordered = configured.sortedBy { (provider, _) ->
