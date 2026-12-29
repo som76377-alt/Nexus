@@ -143,7 +143,7 @@ internal class RoomRealtimeClient(
                     // Broadcast payloads are still consumed directly when available.
                     .put(
                         "postgres_changes",
-                        JSONArray().put(chatFilter).put(receiptFilter).put(playbackFilter)
+                        JSONArray().put(chatFilter).put(receiptFilter).put(playbackFilter).put(documentFilter)
                     )
                     .put("private", true)
                 val payload = JSONObject()
