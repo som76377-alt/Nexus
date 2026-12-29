@@ -73,6 +73,8 @@ internal class ServiceRoomController(
     override val chatBroadcastEvents: SharedFlow<RoomChatBroadcastEvent> = mutableChatBroadcastEvents.asSharedFlow()
     private val mutableChatReceiptEvents = MutableSharedFlow<RoomReceiptBroadcastEvent>(extraBufferCapacity = 64)
     override val chatReceiptEvents: SharedFlow<RoomReceiptBroadcastEvent> = mutableChatReceiptEvents.asSharedFlow()
+    private val mutableSharedDocumentEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 32)
+    override val sharedDocumentEvents: SharedFlow<Unit> = mutableSharedDocumentEvents.asSharedFlow()
 
     private val publishMutex = Mutex()
     private val pendingActionChanged = Channel<Unit>(Channel.CONFLATED)
@@ -272,6 +274,9 @@ internal class ServiceRoomController(
                             sourceId = signal.sourceId,
                             startAt = signal.startAt
                         )
+                    }
+                    RoomRealtimeSignal.SharedDocumentInvalidated -> {
+                        mutableSharedDocumentEvents.tryEmit(Unit)
                     }
                     is RoomRealtimeSignal.HeartbeatReply -> {
                         mutableState.value = mutableState.value.copy(
