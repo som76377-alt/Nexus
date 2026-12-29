@@ -103,6 +103,11 @@ class RoomsApi(
         .readTimeout(6, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
         .build()
+    private val storageClient = client.newBuilder()
+        .writeTimeout(3, TimeUnit.MINUTES)
+        .readTimeout(3, TimeUnit.MINUTES)
+        .callTimeout(5, TimeUnit.MINUTES)
+        .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private companion object { const val ROOM_PDF_BUCKET = "nexus-room-pdfs"; const val MAX_SHARED_PDF_BYTES = 100L * 1024L * 1024L }
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -232,14 +237,14 @@ class RoomsApi(
 
     private fun executeStorageRequest(build: (String) -> Request): okhttp3.Response {
         val session = ensureSession()
-        val first = client.newCall(build(session.accessToken)).execute()
+        val first = storageClient.newCall(build(session.accessToken)).execute()
         if (first.code != 401) {
             if (!first.isSuccessful) { val body = first.body?.string().orEmpty(); val code = first.code; first.close(); throw apiError(body, code) }
             return first
         }
         first.close()
         val refreshed = synchronized(sessionLock) { refreshSession(sessionStore.read() ?: session) }
-        val retry = client.newCall(build(refreshed.accessToken)).execute()
+        val retry = storageClient.newCall(build(refreshed.accessToken)).execute()
         if (!retry.isSuccessful) { val body = retry.body?.string().orEmpty(); val code = retry.code; retry.close(); throw apiError(body, code) }
         return retry
     }
