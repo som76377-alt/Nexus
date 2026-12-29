@@ -193,7 +193,7 @@ class RoomsApi(
         response.use { if (!it.isSuccessful) throw apiError(it.body?.string().orEmpty(), it.code) }
         val row = JSONObject().put("room_id", roomId).put("document_id", documentId)
             .put("object_path", objectPath).put("display_name", displayName.take(180))
-            .put("size_bytes", file.length()).put("sha256", sha256.lowercase())
+            .put("size_bytes", file.length()).put("sha256", sha256.lowercase()).put("updated_by", ensureSession().userId)
             .put("current_page", 1).put("revision", 1)
         parseSharedDocumentResponse(apiRequest("POST", "/rest/v1/room_shared_documents?on_conflict=room_id", row.toString(), prefer = "resolution=merge-duplicates,return=representation"))
             ?: throw IOException("The server did not return the shared PDF record.")
