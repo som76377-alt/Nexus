@@ -1,6 +1,7 @@
 package com.nexus.music.rooms
 
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -15,9 +16,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.File
 import java.net.URLEncoder
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
@@ -28,6 +31,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 data class RoomIdentity(val userId: String)
+data class RoomSharedDocument(val roomId: String, val documentId: String, val objectPath: String, val displayName: String, val sizeBytes: Long, val sha256: String, val currentPage: Int, val revision: Long, val updatedBy: String, val updatedAt: String)
 data class CreatedRoom(val roomId: String, val inviteCode: String)
 data class RoomMessage(
     val id: String,
@@ -100,6 +104,7 @@ class RoomsApi(
         .callTimeout(8, TimeUnit.SECONDS)
         .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private companion object { const val ROOM_PDF_BUCKET = "nexus-room-pdfs"; const val MAX_SHARED_PDF_BYTES = 100L * 1024L * 1024L }
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val apiKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
     @Volatile private var serverClockOffsetFromElapsedMs: Long? = null
@@ -171,6 +176,72 @@ class RoomsApi(
 
     suspend fun identity(): RoomIdentity = withContext(Dispatchers.IO) {
         RoomIdentity(ensureSession().userId)
+    }
+
+
+    suspend fun uploadSharedDocument(roomId: String, file: File, displayName: String, sha256: String): RoomSharedDocument = withContext(Dispatchers.IO) {
+        require(file.isFile && file.length() in 1L..MAX_SHARED_PDF_BYTES)
+        require(sha256.matches(Regex("^[a-fA-F0-9]{64}$")))
+        val documentId = UUID.randomUUID().toString()
+        val objectPath = "$roomId/$documentId.pdf"
+        val encodedPath = Uri.encode(objectPath, "/")
+        val response = executeStorageRequest { token ->
+            Request.Builder().url("$baseUrl/storage/v1/object/$ROOM_PDF_BUCKET/$encodedPath")
+                .header("apikey", apiKey).header("Authorization", "Bearer $token")
+                .header("Content-Type", "application/pdf").post(file.asRequestBody("application/pdf".toMediaType())).build()
+        }
+        response.use { if (!it.isSuccessful) throw apiError(it.body?.string().orEmpty(), it.code) }
+        val row = JSONObject().put("room_id", roomId).put("document_id", documentId)
+            .put("object_path", objectPath).put("display_name", displayName.take(180))
+            .put("size_bytes", file.length()).put("sha256", sha256.lowercase())
+            .put("current_page", 1).put("revision", 1)
+        parseSharedDocumentResponse(apiRequest("POST", "/rest/v1/room_shared_documents?on_conflict=room_id", row.toString(), prefer = "resolution=merge-duplicates,return=representation"))
+            ?: throw IOException("The server did not return the shared PDF record.")
+    }
+
+    suspend fun loadSharedDocument(roomId: String): RoomSharedDocument? = withContext(Dispatchers.IO) {
+        parseSharedDocumentResponse(apiRequest("GET", "/rest/v1/room_shared_documents?room_id=eq." + Uri.encode(roomId) + "&select=room_id,document_id,object_path,display_name,size_bytes,sha256,current_page,revision,updated_by,updated_at", null))
+    }
+
+    suspend fun publishSharedDocumentPage(roomId: String, documentId: String, page: Int): RoomSharedDocument = withContext(Dispatchers.IO) {
+        require(page >= 1)
+        val body = JSONObject().put("p_room_id", roomId).put("p_document_id", documentId).put("p_page", page).toString()
+        parseSharedDocumentResponse(apiRequest("POST", "/rest/v1/rpc/publish_room_document_page", body))
+            ?: throw IOException("The server did not confirm the page change.")
+    }
+
+    suspend fun downloadSharedDocument(objectPath: String, target: File): File = withContext(Dispatchers.IO) {
+        val encodedPath = Uri.encode(objectPath, "/")
+        val response = executeStorageRequest { token ->
+            Request.Builder().url("$baseUrl/storage/v1/object/authenticated/$ROOM_PDF_BUCKET/$encodedPath")
+                .header("apikey", apiKey).header("Authorization", "Bearer $token").get().build()
+        }
+        response.use {
+            val body = it.body ?: throw IOException("The shared PDF download was empty.")
+            target.parentFile?.mkdirs()
+            body.byteStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        }
+        target
+    }
+
+    private fun parseSharedDocumentResponse(raw: String): RoomSharedDocument? {
+        if (raw.isBlank() || raw == "null" || raw == "[]") return null
+        val row = if (raw.trimStart().startsWith("[")) JSONArray(raw).let { if (it.length() == 0) return null else it.getJSONObject(0) } else JSONObject(raw)
+        return RoomSharedDocument(row.getString("room_id"), row.getString("document_id"), row.getString("object_path"), row.optString("display_name", "Shared PDF"), row.optLong("size_bytes"), row.optString("sha256"), row.optInt("current_page", 1).coerceAtLeast(1), row.optLong("revision").coerceAtLeast(1L), row.optString("updated_by"), row.optString("updated_at"))
+    }
+
+    private fun executeStorageRequest(build: (String) -> Request): okhttp3.Response {
+        val session = ensureSession()
+        val first = client.newCall(build(session.accessToken)).execute()
+        if (first.code != 401) {
+            if (!first.isSuccessful) { val body = first.body?.string().orEmpty(); val code = first.code; first.close(); throw apiError(body, code) }
+            return first
+        }
+        first.close()
+        val refreshed = synchronized(sessionLock) { refreshSession(sessionStore.read() ?: session) }
+        val retry = client.newCall(build(refreshed.accessToken)).execute()
+        if (!retry.isSuccessful) { val body = retry.body?.string().orEmpty(); val code = retry.code; retry.close(); throw apiError(body, code) }
+        return retry
     }
 
     suspend fun createRoom(): CreatedRoom = withContext(Dispatchers.IO) {
