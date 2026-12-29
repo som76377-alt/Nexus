@@ -938,20 +938,21 @@ class MainActivity : Activity() {
         sharedPdfSyncJob = activityScope.launch {
             val eventJob = launch {
                 controller.sharedDocumentEvents.collect {
-                    if (!sharedPdfPendingUpload && sharedPdfRoomId == roomId) {
-                        runCatching { api.loadSharedDocument(roomId) }.getOrNull()?.let { document ->
-                            applySharedPdfDocument(roomId, api, document)
-                        }
-                    }
+                    refreshSharedPdfState(roomId, api)
                 }
             }
-            if (!sharedPdfPendingUpload) {
-                runCatching { api.loadSharedDocument(roomId) }.getOrNull()?.let { document ->
-                    applySharedPdfDocument(roomId, api, document)
-                }
-            }
+            refreshSharedPdfState(roomId, api)
             eventJob.join()
         }
+    }
+
+    private suspend fun refreshSharedPdfState(
+        roomId: String,
+        api: com.nexus.music.rooms.RoomsApi
+    ) {
+        if (sharedPdfPendingUpload || sharedPdfRoomId != roomId) return
+        val document = runCatching { api.loadSharedDocument(roomId) }.getOrNull() ?: return
+        applySharedPdfDocument(roomId, api, document)
     }
 
     private suspend fun applySharedPdfDocument(
