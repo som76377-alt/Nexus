@@ -467,6 +467,15 @@ class PlaybackService : MediaSessionService() {
                     playbackState,
                     exoPlayer.playWhenReady
                 )
+                // ExoPlayer emits IDLE as part of an error before recovery can replace the
+                // failed stream. Keep the active listening session while playerError is set.
+                if (playbackState == Player.STATE_ENDED ||
+                    (playbackState == Player.STATE_IDLE && exoPlayer.playerError == null)
+                ) {
+                    persistListeningSession(
+                        playbackListeningTracker.finishCurrent(System.currentTimeMillis())
+                    )
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -523,17 +532,6 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                // ExoPlayer emits IDLE as part of an error before recovery can replace the
-                // failed stream. Keep the active listening session while playerError is set.
-                if (playbackState == Player.STATE_ENDED ||
-                    (playbackState == Player.STATE_IDLE && exoPlayer.playerError == null)
-                ) {
-                    persistListeningSession(
-                        playbackListeningTracker.finishCurrent(System.currentTimeMillis())
-                    )
-                }
-            }
 
             override fun onPlayerError(error: PlaybackException) {
                 // A failed stream is interrupted playback, not an intentional skip.
