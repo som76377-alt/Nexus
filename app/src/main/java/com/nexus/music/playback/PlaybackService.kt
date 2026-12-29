@@ -328,6 +328,7 @@ class PlaybackService : MediaSessionService() {
             )
             serviceScope.launch {
                 delay(350L)
+                if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
                 try {
                     val fresh = catalog.resolveAudioFromProvider(sourceUrl, StreamProvider.NEWPIPE)
                     if (localStreamRecovery.replaceResolved(sourceUrl, fresh, resumePositionMs, resumeWhenReady)) {
