@@ -1189,8 +1189,10 @@ class MainActivity : Activity() {
         lastPlaybackSnapshot = snapshot
         val recovery = PlaybackService.recoveryStatus().value
         if (::playerRetryButton.isInitialized) {
-            playerRetryButton.visibility = if (recovery?.canRetry == true) View.VISIBLE else View.GONE
-            playerRetryButton.isEnabled = recovery?.canRetry == true
+            val retryAvailable = recovery?.canRetry == true
+            playerRetryButton.visibility = if (retryAvailable) View.VISIBLE else View.GONE
+            playerRetryButton.isEnabled = retryAvailable
+            playPauseButton.visibility = if (retryAvailable) View.GONE else View.VISIBLE
         }
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility =
