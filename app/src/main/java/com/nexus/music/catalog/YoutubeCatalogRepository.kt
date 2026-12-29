@@ -61,6 +61,18 @@ class YoutubeCatalogRepository(
         }
     }
 
+    internal suspend fun resolveAudioFromProvider(
+        videoUrl: String,
+        provider: StreamProvider
+    ): ResolvedAudio {
+        val ownerJob: Job? = currentCoroutineContext()[Job]
+        return withContext(ExtractorPriorityContext(ExtractorWorkPriority.FOREGROUND, ownerJob)) {
+            val chainAdapter = adapter as? ResolverChainStreamProviderAdapter
+                ?: throw IllegalStateException("Provider failover is unavailable for this catalogue adapter.")
+            chainAdapter.resolveAudioFromProvider(videoUrl, provider)
+        }
+    }
+
     suspend fun resolveAudioExcluding(
         videoUrl: String,
         providers: Set<StreamProvider>
