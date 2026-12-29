@@ -67,7 +67,8 @@ object NexusUi {
         val forward: ImageButton,
         val playlist: ImageButton,
         val elapsed: TextView,
-        val duration: TextView
+        val duration: TextView,
+        val retry: Button
     )
 
     fun dp(context: Context, value: Int): Int =
@@ -570,11 +571,26 @@ object NexusUi {
             topMargin = dp(context, 2)
         })
 
+        val retry = Button(context).apply {
+            text = "Retry"
+            textSize = 11f
+            isAllCaps = false
+            minHeight = dp(context, 32)
+            minimumHeight = dp(context, 32)
+            setPadding(dp(context, 14), 0, dp(context, 14), 0)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(-2, dp(context, 32)).apply {
+                gravity = Gravity.END
+                topMargin = dp(context, 2)
+            }
+        }
+        panel.addView(retry)
+
         // The playlist view remains available to existing Activity state, but intentionally
         // stays out of this three-control sketch-matched capsule.
         return MiniPlayerViews(
             panel, progress, artwork, title, subtitle, playPause,
-            rewind, forward, playlist, elapsed, duration
+            rewind, forward, playlist, elapsed, duration, retry
         )
     }
 
