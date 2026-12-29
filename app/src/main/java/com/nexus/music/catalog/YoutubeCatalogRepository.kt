@@ -61,6 +61,9 @@ class YoutubeCatalogRepository(
         }
     }
 
+    internal fun availableResolutionProviders(): List<String> =
+        (adapter as? ResolverChainStreamProviderAdapter)?.availableResolutionProviders().orEmpty()
+
     internal suspend fun resolveAudioFromProvider(
         videoUrl: String,
         provider: StreamProvider
