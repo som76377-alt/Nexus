@@ -2,9 +2,9 @@ package com.nexus.music.playback
 
 import com.nexus.music.BuildConfig
 import androidx.media3.common.Player
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 internal data class PlaybackRecoveryTraceEvent(
     val timestampMs: Long,
@@ -31,10 +31,9 @@ internal class PlaybackRecoveryTraceBuffer(private val capacity: Int = 250) {
     fun snapshot(): List<PlaybackRecoveryTraceEvent> = events.toList()
 
     fun formattedSnapshot(): String {
-        val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
-            .withZone(ZoneId.systemDefault())
+        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
         return snapshot().joinToString("\n") { event ->
-            "${formatter.format(Instant.ofEpochMilli(event.timestampMs))} | ${event.reason} | " +
+            "${formatter.format(Date(event.timestampMs))} | ${event.reason} | " +
                 "state=${stateName(event.playerState)} | playWhenReady=${event.playWhenReady}"
         }
     }
