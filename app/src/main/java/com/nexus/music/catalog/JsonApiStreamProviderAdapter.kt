@@ -249,6 +249,11 @@ abstract class JsonApiStreamProviderAdapter(
 
     internal fun hasConfiguredEndpoints(): Boolean = endpoints.isNotEmpty()
 
+    override fun isConfiguredForResolve(): Boolean = endpoints.isNotEmpty()
+
+    override fun configuredInstanceSummary(): String =
+        endpoints.joinToString(",") { it.host }.ifBlank { "none" }
+
     private fun parseEndpoints(values: List<String>): List<HttpUrl> =
         values.map { raw ->
             raw.trim().trimEnd('/').toHttpUrl().also {
