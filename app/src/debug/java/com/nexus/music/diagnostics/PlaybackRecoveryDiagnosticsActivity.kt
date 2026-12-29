@@ -49,7 +49,7 @@ class PlaybackRecoveryDiagnosticsActivity : Activity() {
             typeface = android.graphics.Typeface.MONOSPACE
             setTextColor(Color.rgb(220, 224, 232))
             setPadding(0, 18, 0, 0)
-            textIsSelectable = true
+            setTextIsSelectable(true)
         }
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
