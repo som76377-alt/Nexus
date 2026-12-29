@@ -414,4 +414,16 @@ class JsonApiStreamProviderAdapterTest {
             PipedStreamProviderAdapter(listOf("http://piped.example"))
         }
     }
+    @Test
+    fun reportsOnlyConfiguredProviderInstances() {
+        val piped = PipedStreamProviderAdapter(listOf("https://piped.example/api/"))
+        val invidious = InvidiousStreamProviderAdapter(emptyList())
+
+        assertTrue(piped.isConfiguredForResolve())
+        assertEquals("piped.example/api/", piped.configuredInstanceSummary())
+        assertFalse(invidious.isConfiguredForResolve())
+        assertEquals("none", invidious.configuredInstanceSummary())
+    }
+
+
 }
