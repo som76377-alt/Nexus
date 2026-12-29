@@ -1,6 +1,7 @@
 package com.nexus.music.playback
 
 import android.os.Build
+import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
@@ -206,7 +207,7 @@ class PlaybackService : MediaSessionService() {
             }
         )
         val failedProvidersBySource = mutableMapOf<String, MutableSet<StreamProvider>>()
-        val freshNewPipeRetryUsedBySource = mutableSetOf<String>()
+        val freshNewPipeRetryGate = FreshNewPipeRetryGate()
         var activeRecoverySource: String? = null
         fun hasValidatedNetwork(): Boolean {
             val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -343,6 +344,31 @@ class PlaybackService : MediaSessionService() {
                         activeRecoverySource = null
                         activeRecoveryRetry = null
                         failedProvidersBySource.remove(sourceUrl)
+                        serviceScope.launch {
+                            var playedMs = 0L
+                            var previousTickMs = SystemClock.elapsedRealtime()
+                            while (
+                                exoPlayer.currentMediaItem?.mediaId == sourceUrl &&
+                                exoPlayer.playbackState != Player.STATE_IDLE &&
+                                exoPlayer.playbackState != Player.STATE_ENDED
+                            ) {
+                                delay(250L)
+                                val nowMs = SystemClock.elapsedRealtime()
+                                if (exoPlayer.isPlaying) {
+                                    playedMs += (nowMs - previousTickMs).coerceAtLeast(0L)
+                                }
+                                previousTickMs = nowMs
+                                if (playedMs >= 10_000L) {
+                                    freshNewPipeRetryGate.markReplacementPlayed(sourceUrl, playedMs)
+                                    PlaybackRecoveryTrace.record(
+                                        "fresh_newpipe_retry_gate_reset afterSuccessfulPlaybackMs=$playedMs provider=newpipe",
+                                        exoPlayer.playbackState,
+                                        exoPlayer.playWhenReady
+                                    )
+                                    break
+                                }
+                            }
+                        }
                         return@launch
                     }
                     return@launch
@@ -403,7 +429,7 @@ class PlaybackService : MediaSessionService() {
                 PlaybackRecoveryTrace.record("media_item_transition reason=$reason", exoPlayer.playbackState, exoPlayer.playWhenReady)
                 val currentSource = mediaItem?.mediaId.orEmpty()
                 failedProvidersBySource.keys.removeAll { it != currentSource }
-                freshNewPipeRetryUsedBySource.removeAll { it != currentSource }
+                freshNewPipeRetryGate.retainOnly(currentSource)
                 if (activeRecoverySource != null && currentSource != activeRecoverySource) {
                     mutableRecoveryStatus.value = null
                     activeRecoverySource = null
@@ -470,13 +496,11 @@ class PlaybackService : MediaSessionService() {
                     return
                 }
                 val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: StreamProvider.NEWPIPE
-                if (
-                    shouldAttemptFreshNewPipeRetry(
+                if (freshNewPipeRetryGate.tryMarkAttempt(
+                        sourceUrl = sourceUrl,
                         errorCode = error.errorCode,
-                        httpStatusCode = responseCode(error),
-                        alreadyAttempted = sourceUrl in freshNewPipeRetryUsedBySource
-                    ) &&
-                    freshNewPipeRetryUsedBySource.add(sourceUrl)
+                        httpStatusCode = responseCode(error)
+                    )
                 ) {
                     PlaybackRecoveryTrace.record(
                         "bad_http_status_first_retry status=${responseCode(error)} failedProvider=${failedProvider.key} freshProvider=newpipe",
