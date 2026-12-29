@@ -320,6 +320,8 @@ class PlaybackService : MediaSessionService() {
             resumePositionMs: Long,
             resumeWhenReady: Boolean
         ) {
+            activeRecoverySource = sourceUrl
+            waitingForNetworkSource = null
             mutableRecoveryStatus.value = PlaybackRecoveryStatus("Refreshing audio URL…", canRetry = false)
             PlaybackRecoveryTrace.record(
                 "fresh_newpipe_retry_scheduled afterHttpStatus provider=${failedProvider.key} delayMs=350",
