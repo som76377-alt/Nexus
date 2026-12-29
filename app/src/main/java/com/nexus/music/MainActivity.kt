@@ -164,6 +164,7 @@ class MainActivity : Activity() {
     private lateinit var playerTitle: TextView
     private lateinit var playerSubtitle: TextView
     private lateinit var playPauseButton: ImageButton
+    private lateinit var playerRetryButton: Button
     private lateinit var playbackProgress: SeekBar
     private lateinit var miniPlayerContainer: LinearLayout
     private lateinit var nowPlayingView: NowPlayingView
@@ -1132,6 +1133,8 @@ class MainActivity : Activity() {
         playerTitle = player.title
         playerSubtitle = player.subtitle
         playPauseButton = player.playPause
+        playerRetryButton = player.retry
+        playerRetryButton.setOnClickListener { PlaybackService.retryPlaybackRecovery() }
         playlistButton = player.playlist
         elapsedLabel = player.elapsed
         durationLabel = player.duration
@@ -1185,6 +1188,10 @@ class MainActivity : Activity() {
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
         val recovery = PlaybackService.recoveryStatus().value
+        if (::playerRetryButton.isInitialized) {
+            playerRetryButton.visibility = if (recovery?.canRetry == true) View.VISIBLE else View.GONE
+            playerRetryButton.isEnabled = recovery?.canRetry == true
+        }
         if (::miniPlayerContainer.isInitialized) {
             miniPlayerContainer.visibility =
                 if (shouldShowMiniPlayer(snapshot, recoveryPending = recovery != null)) View.VISIBLE else View.GONE
