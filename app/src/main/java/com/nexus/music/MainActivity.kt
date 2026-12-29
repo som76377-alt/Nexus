@@ -814,7 +814,7 @@ class MainActivity : Activity() {
             )
         }
         selectedPdfUri = uri
-        Toast.makeText(this, "PDF selected. Reader setup is underway.", Toast.LENGTH_SHORT).show()
+        openPickedPdf(uri)
     }
 
     private fun showYou() {
