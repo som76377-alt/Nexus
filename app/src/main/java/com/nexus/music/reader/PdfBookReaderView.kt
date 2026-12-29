@@ -222,10 +222,11 @@ class PdfBookReaderView(
         pageNumber.setText(page.toString())
         statusView.text = "Page $page of $pageCount"
         val generation = ++renderGeneration
+        val targetWidth = pageImage.width.coerceAtLeast(dp(360))
         scope.launch {
             try {
                 val bitmap = withContext(Dispatchers.IO) {
-                    renderer.renderPage(page - 1, pageImage.width.coerceAtLeast(dp(360)))
+                    renderer.renderPage(page - 1, targetWidth)
                 }
                 if (generation != renderGeneration) {
                     bitmap.recycle()
