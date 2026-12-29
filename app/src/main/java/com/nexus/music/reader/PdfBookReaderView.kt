@@ -168,7 +168,7 @@ class PdfBookReaderView(
         addView(controls, LayoutParams(-1, -2))
     }
 
-    fun open(uri: Uri, displayName: String) {
+    fun open(uri: Uri, displayName: String, initialPage: Int = 1) {
         title = displayName.ifBlank { "PDF book" }
         titleView.text = title
         statusView.text = "Preparing pages…"
@@ -184,7 +184,7 @@ class PdfBookReaderView(
                 pageCount = count
                 currentPage = 1
                 pageCountView.text = "/ $pageCount"
-                showPage(1, animate = false, notify = false)
+                showPage(initialPage.coerceIn(1, pageCount), animate = false, notify = false)
             } catch (error: Exception) {
                 if (generation == renderGeneration) {
                     statusView.text = error.message ?: "Unable to open this PDF."
@@ -192,6 +192,10 @@ class PdfBookReaderView(
                 }
             }
         }
+    }
+
+    fun setSyncStatus(message: String) {
+        if (pageCount > 0) statusView.text = message
     }
 
     fun showPageFromRemote(page: Int) {
