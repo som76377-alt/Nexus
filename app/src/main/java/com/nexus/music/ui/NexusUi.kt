@@ -575,16 +575,22 @@ object NexusUi {
             text = "Retry"
             textSize = 11f
             isAllCaps = false
-            minHeight = dp(context, 32)
-            minimumHeight = dp(context, 32)
-            setPadding(dp(context, 14), 0, dp(context, 14), 0)
+            minHeight = dp(context, 40)
+            minimumHeight = dp(context, 40)
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, 0, 0)
             visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(-2, dp(context, 32)).apply {
-                gravity = Gravity.END
-                topMargin = dp(context, 2)
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
         }
-        panel.addView(retry)
+        playbackActions.removeView(playPause)
+        playbackActions.addView(
+            retry,
+            LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
+                marginEnd = dp(context, 4)
+            },
+            1
+        )
 
         // The playlist view remains available to existing Activity state, but intentionally
         // stays out of this three-control sketch-matched capsule.
