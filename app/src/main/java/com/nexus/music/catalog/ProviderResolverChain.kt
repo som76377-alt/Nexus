@@ -110,11 +110,13 @@ class ProviderResolverChain(
         excludingProviders: Set<StreamProvider> = emptySet(),
         mapResult: (StreamProvider, T) -> T = { _, result -> result }
     ): T {
-        val configured = providerOrder.filterNot(excludingProviders::contains).mapNotNull { provider ->
-            adaptersByProvider[provider]
-                ?.takeIf { it.isConfiguredForResolve() }
-                ?.let { provider to it }
+        val matchingAdapters = providerOrder.filterNot(excludingProviders::contains).mapNotNull { provider ->
+            adaptersByProvider[provider]?.let { provider to it }
         }
+        if (matchingAdapters.isEmpty()) {
+            throw IllegalArgumentException("No adapters match the configured provider order.")
+        }
+        val configured = matchingAdapters.filter { (_, adapter) -> adapter.isConfiguredForResolve() }
         if (configured.isEmpty()) {
             val available = availableResolutionProviders().ifEmpty { listOf("none") }.joinToString("; ")
             throw IOException("No configured stream providers are available. Available: $available")
