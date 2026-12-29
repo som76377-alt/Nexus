@@ -400,6 +400,7 @@ class PlaybackService : MediaSessionService() {
                 PlaybackRecoveryTrace.record("media_item_transition reason=$reason", exoPlayer.playbackState, exoPlayer.playWhenReady)
                 val currentSource = mediaItem?.mediaId.orEmpty()
                 failedProvidersBySource.keys.removeAll { it != currentSource }
+                freshNewPipeRetryUsedBySource.removeAll { it != currentSource }
                 if (activeRecoverySource != null && currentSource != activeRecoverySource) {
                     mutableRecoveryStatus.value = null
                     activeRecoverySource = null
