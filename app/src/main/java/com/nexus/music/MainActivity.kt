@@ -483,7 +483,9 @@ class MainActivity : Activity() {
     private fun registerBackNavigation() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val callback = android.window.OnBackInvokedCallback {
-                if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
+                if (activeContentKey == "pdf-reader") {
+                    pdfReaderView?.closeReader()
+                } else if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
                     nowPlayingView.visibility = View.GONE
                 } else if (activeContentKey != "home") {
                     showHome()
