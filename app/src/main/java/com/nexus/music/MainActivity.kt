@@ -871,10 +871,15 @@ class MainActivity : Activity() {
                 displayContent(reader, "pdf-reader")
                 renderBottomNavigation(NexusUi.NavigationTab.YOU)
                 if (roomId == null) {
+                    sharedPdfSyncJob?.cancel()
+                    sharedPdfSyncJob = null
+                    sharedPdfRoomId = null
+                    sharedPdfDocumentId = null
                     reader.setSyncStatus("Private on this device")
                     return@launch
                 }
                 sharedPdfPendingUpload = true
+                sharedPdfDocumentId = null
                 sharedPdfRoomId = roomId
                 val api = PlaybackService.awaitRoomsApi()
                 startSharedPdfSync(roomId, api)
@@ -955,7 +960,7 @@ class MainActivity : Activity() {
         document: RoomSharedDocument
     ) {
         if (sharedPdfPendingUpload || sharedPdfRoomId != roomId) return
-        if (document.documentId != sharedPdfDocumentId) {
+        if (document.documentId != sharedPdfDocumentId || pdfReaderView == null) {
             val generation = ++sharedPdfDownloadGeneration
             val file = File(cacheDir, "nexus-shared-" + document.documentId + ".pdf")
             try {
@@ -992,6 +997,7 @@ class MainActivity : Activity() {
     }
 
     private fun publishSharedPdfPage(page: Int) {
+        if (sharedPdfPendingUpload) return
         val roomId = sharedPdfRoomId ?: return
         val documentId = sharedPdfDocumentId ?: return
         sharedPdfPageJob?.cancel()
@@ -1006,7 +1012,14 @@ class MainActivity : Activity() {
     }
 
     private fun startSharedPdfSyncForActiveRoom() {
-        val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId ?: return
+        val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
+        if (roomId == null) {
+            sharedPdfSyncJob?.cancel()
+            sharedPdfSyncJob = null
+            sharedPdfRoomId = null
+            sharedPdfDocumentId = null
+            return
+        }
         activityScope.launch {
             runCatching { PlaybackService.awaitRoomsApi() }.getOrNull()?.let { api ->
                 startSharedPdfSync(roomId, api)
