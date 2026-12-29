@@ -9,6 +9,7 @@ metrics = "1.0.0"
 junit = "4.13.2"
 coil = "3.5.0"
 recyclerview = "1.4.0"
+room = "2.8.5"
 
 [libraries]
 androidx-recyclerview = { module = "androidx.recyclerview:recyclerview", version.ref = "recyclerview" }
