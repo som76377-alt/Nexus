@@ -437,7 +437,6 @@ class PlaybackService : MediaSessionService() {
                 activeRecoveryRetry = {
                     if (exoPlayer.currentMediaItem?.mediaId == sourceUrl) {
                         failedProvidersBySource.remove(sourceUrl)
-                        freshNewPipeRetryUsedBySource.remove(sourceUrl)
                         waitingForNetworkSource = null
                         attemptRecovery(
                             sourceUrl = sourceUrl,
