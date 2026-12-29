@@ -29,9 +29,13 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
     override suspend fun freshUrl(sourceUrl: String, nowEpochMs: Long): ResolvedAudio? =
         withContext(Dispatchers.IO) {
             read(sourceUrl)?.takeIf { entry ->
-                AudioCachePolicy.isUrlFresh(entry.expiryEpochMs, nowEpochMs) &&
-                    (entry.provider != StreamProvider.NEWPIPE ||
-                        (entry.networkHandle != null && entry.networkHandle == currentNetworkHandle()))
+                AudioCachePolicy.canReuseUrl(
+                    provider = entry.provider,
+                    expiryEpochMs = entry.expiryEpochMs,
+                    nowEpochMs = nowEpochMs,
+                    cachedNetworkHandle = entry.networkHandle,
+                    currentNetworkHandle = currentNetworkHandle()
+                )
             }?.toAudio()
         }
 
