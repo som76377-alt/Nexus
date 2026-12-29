@@ -21,6 +21,15 @@ internal class LocalStreamRecovery(
         resumeWhenReady: Boolean
     ): Boolean {
         val replacement = resolveNext(sourceUrl, excludedProviders)
+        return replaceResolved(sourceUrl, replacement, resumePositionMs, resumeWhenReady)
+    }
+
+    fun replaceResolved(
+        sourceUrl: String,
+        replacement: ResolvedAudio,
+        resumePositionMs: Long,
+        resumeWhenReady: Boolean
+    ): Boolean {
         if (!isCurrentSource(sourceUrl)) return false
         replaceLocally(replacement, resumePositionMs.coerceAtLeast(0L), resumeWhenReady)
         return true
