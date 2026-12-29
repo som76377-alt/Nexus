@@ -38,6 +38,53 @@ class AudioCachePolicyTest {
     }
 
     @Test
+    fun cachedNewPipeUrlIsReusedOnlyOnTheSameNetwork() {
+        val expiry = 2_000_000_000_000L
+        val now = expiry - 700_000L
+
+        assertTrue(
+            AudioCachePolicy.canReuseUrl(
+                com.nexus.music.catalog.StreamProvider.NEWPIPE,
+                expiry,
+                now,
+                cachedNetworkHandle = "network-1",
+                currentNetworkHandle = "network-1"
+            )
+        )
+        assertFalse(
+            AudioCachePolicy.canReuseUrl(
+                com.nexus.music.catalog.StreamProvider.NEWPIPE,
+                expiry,
+                now,
+                cachedNetworkHandle = "network-1",
+                currentNetworkHandle = "network-2"
+            )
+        )
+        assertFalse(
+            AudioCachePolicy.canReuseUrl(
+                com.nexus.music.catalog.StreamProvider.NEWPIPE,
+                expiry,
+                now,
+                cachedNetworkHandle = null,
+                currentNetworkHandle = "network-1"
+            )
+        )
+    }
+
+    @Test
+    fun otherProvidersRetainExistingExpiryBasedCachePolicy() {
+        assertTrue(
+            AudioCachePolicy.canReuseUrl(
+                com.nexus.music.catalog.StreamProvider.PIPED,
+                2_000_000_000_000L,
+                1_999_000_000_000L,
+                cachedNetworkHandle = null,
+                currentNetworkHandle = "network-2"
+            )
+        )
+    }
+
+    @Test
     fun onlyKnownCompleteContentLengthCountsAsFullyCached() {
         assertTrue(AudioCachePolicy.isFullyCached(10_000L, 10_000L))
         assertTrue(AudioCachePolicy.isFullyCached(10_000L, 12_000L))
