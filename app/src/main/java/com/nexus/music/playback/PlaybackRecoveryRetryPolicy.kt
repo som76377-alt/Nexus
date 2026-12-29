@@ -41,6 +41,17 @@ internal class BufferingFreshUrlGate {
     }
 }
 
+internal object ProviderRetryExclusionPolicy {
+    /** Never exclude every configured provider after a failed direct fresh-URL attempt. */
+    fun afterFreshUrlFailure(
+        failedProvider: com.nexus.music.catalog.StreamProvider,
+        availableProviders: Set<com.nexus.music.catalog.StreamProvider>
+    ): Set<com.nexus.music.catalog.StreamProvider> {
+        val candidate = setOf(failedProvider, com.nexus.music.catalog.StreamProvider.NEWPIPE)
+        return candidate.takeIf { excluded -> availableProviders.any { it !in excluded } } ?: emptySet()
+    }
+}
+
 internal object BufferingRecoveryPolicy {
     const val ONLINE_BUFFERING_TIMEOUT_MS = 20_000L
 
