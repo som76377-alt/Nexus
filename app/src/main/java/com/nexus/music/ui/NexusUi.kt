@@ -67,7 +67,8 @@ object NexusUi {
         val forward: ImageButton,
         val playlist: ImageButton,
         val elapsed: TextView,
-        val duration: TextView
+        val duration: TextView,
+        val retry: Button
     )
 
     fun dp(context: Context, value: Int): Int =
@@ -529,13 +530,34 @@ object NexusUi {
             onForwardTen()
         }
 
+        val retry = Button(context).apply {
+            text = "Retry"
+            textSize = 11f
+            isAllCaps = false
+            minHeight = dp(context, 40)
+            minimumHeight = dp(context, 40)
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, 0, 0)
+            visibility = View.GONE
+        }
+        val playbackControlSlot = FrameLayout(context).apply {
+            addView(
+                playPause,
+                FrameLayout.LayoutParams(dp(context, 48), dp(context, 48), Gravity.CENTER)
+            )
+            addView(
+                retry,
+                FrameLayout.LayoutParams(dp(context, 48), dp(context, 48), Gravity.CENTER)
+            )
+        }
         val playbackActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(rewind, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
                 marginEnd = dp(context, 3)
             })
-            addView(playPause, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
+            addView(playbackControlSlot, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply {
                 marginEnd = dp(context, 4)
             })
             addView(forward, LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)))
@@ -570,11 +592,13 @@ object NexusUi {
             topMargin = dp(context, 2)
         })
 
+
+
         // The playlist view remains available to existing Activity state, but intentionally
         // stays out of this three-control sketch-matched capsule.
         return MiniPlayerViews(
             panel, progress, artwork, title, subtitle, playPause,
-            rewind, forward, playlist, elapsed, duration
+            rewind, forward, playlist, elapsed, duration, retry
         )
     }
 

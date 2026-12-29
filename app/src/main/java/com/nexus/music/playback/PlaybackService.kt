@@ -1,6 +1,7 @@
 package com.nexus.music.playback
 
 import android.os.Build
+import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
@@ -41,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -205,6 +207,7 @@ class PlaybackService : MediaSessionService() {
             }
         )
         val failedProvidersBySource = mutableMapOf<String, MutableSet<StreamProvider>>()
+        val freshNewPipeRetryGate = FreshNewPipeRetryGate()
         var activeRecoverySource: String? = null
         fun hasValidatedNetwork(): Boolean {
             val connectivity = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -242,7 +245,11 @@ class PlaybackService : MediaSessionService() {
         fun publishRecoveryFailure(sourceUrl: String) {
             if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return
             activeRecoverySource = sourceUrl
-            PlaybackRecoveryTrace.record("recovery_failed_or_interrupted", exoPlayer.playbackState, exoPlayer.playWhenReady)
+            PlaybackRecoveryTrace.record(
+                "recovery_failed_or_interrupted availableProviders=${catalog.availableResolutionProviders().joinToString(";")}",
+                exoPlayer.playbackState,
+                exoPlayer.playWhenReady
+            )
             if (!hasValidatedNetwork()) {
                 waitingForNetworkSource = sourceUrl
                 mutableRecoveryStatus.value = PlaybackRecoveryStatus(
@@ -272,7 +279,7 @@ class PlaybackService : MediaSessionService() {
             waitingForNetworkSource = null
             activeRecoverySource = sourceUrl
             PlaybackRecoveryTrace.record(
-                "recovery_attempt_started requestedPositionMs=$resumePositionMs requestedPlayWhenReady=$resumeWhenReady",
+                "recovery_attempt_started requestedPositionMs=$resumePositionMs requestedPlayWhenReady=$resumeWhenReady availableProviders=${catalog.availableResolutionProviders().joinToString(";")}",
                 exoPlayer.playbackState,
                 exoPlayer.playWhenReady
             )
@@ -307,6 +314,87 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
+        fun attemptFreshNewPipeThenFallback(
+            sourceUrl: String,
+            failedStreamUrl: String,
+            failedProvider: StreamProvider,
+            resumePositionMs: Long,
+            resumeWhenReady: Boolean
+        ) {
+            activeRecoverySource = sourceUrl
+            waitingForNetworkSource = null
+            mutableRecoveryStatus.value = PlaybackRecoveryStatus("Refreshing audio URL…", canRetry = false)
+            PlaybackRecoveryTrace.record(
+                "fresh_newpipe_retry_scheduled afterHttpStatus provider=${failedProvider.key} delayMs=350",
+                exoPlayer.playbackState,
+                exoPlayer.playWhenReady
+            )
+            serviceScope.launch {
+                delay(350L)
+                if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
+                try {
+                    val fresh = catalog.resolveAudioFromProvider(sourceUrl, StreamProvider.NEWPIPE)
+                    if (localStreamRecovery.replaceResolved(sourceUrl, fresh, resumePositionMs, resumeWhenReady)) {
+                        PlaybackRecoveryTrace.record(
+                            "fresh_newpipe_retry_succeeded provider=newpipe",
+                            exoPlayer.playbackState,
+                            exoPlayer.playWhenReady
+                        )
+                        mutableRecoveryStatus.value = null
+                        activeRecoverySource = null
+                        activeRecoveryRetry = null
+                        failedProvidersBySource.remove(sourceUrl)
+                        serviceScope.launch {
+                            var playedMs = 0L
+                            var previousTickMs = SystemClock.elapsedRealtime()
+                            while (
+                                exoPlayer.currentMediaItem?.mediaId == sourceUrl &&
+                                exoPlayer.playbackState != Player.STATE_IDLE &&
+                                exoPlayer.playbackState != Player.STATE_ENDED
+                            ) {
+                                delay(250L)
+                                val nowMs = SystemClock.elapsedRealtime()
+                                if (exoPlayer.isPlaying) {
+                                    playedMs += (nowMs - previousTickMs).coerceAtLeast(0L)
+                                }
+                                previousTickMs = nowMs
+                                if (playedMs >= 10_000L) {
+                                    freshNewPipeRetryGate.markReplacementPlayed(sourceUrl, playedMs)
+                                    PlaybackRecoveryTrace.record(
+                                        "fresh_newpipe_retry_gate_reset afterSuccessfulPlaybackMs=$playedMs provider=newpipe",
+                                        exoPlayer.playbackState,
+                                        exoPlayer.playWhenReady
+                                    )
+                                    break
+                                }
+                            }
+                        }
+                        return@launch
+                    }
+                    return@launch
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    PlaybackRecoveryTrace.record(
+                        "fresh_newpipe_retry_failed provider=newpipe type=${error.javaClass.simpleName} message=${error.message.orEmpty()}",
+                        exoPlayer.playbackState,
+                        exoPlayer.playWhenReady
+                    )
+                }
+
+                if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
+                val excluded = setOf(failedProvider, StreamProvider.NEWPIPE)
+                failedProvidersBySource.getOrPut(sourceUrl) { mutableSetOf() }.addAll(excluded)
+                attemptRecovery(
+                    sourceUrl = sourceUrl,
+                    failedStreamUrl = failedStreamUrl,
+                    excludedProviders = excluded,
+                    resumePositionMs = resumePositionMs,
+                    resumeWhenReady = resumeWhenReady
+                )
+            }
+        }
+
         exoPlayer.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioPositionAdvancing(
                 eventTime: AnalyticsListener.EventTime,
@@ -341,6 +429,7 @@ class PlaybackService : MediaSessionService() {
                 PlaybackRecoveryTrace.record("media_item_transition reason=$reason", exoPlayer.playbackState, exoPlayer.playWhenReady)
                 val currentSource = mediaItem?.mediaId.orEmpty()
                 failedProvidersBySource.keys.removeAll { it != currentSource }
+                freshNewPipeRetryGate.retainOnly(currentSource)
                 if (activeRecoverySource != null && currentSource != activeRecoverySource) {
                     mutableRecoveryStatus.value = null
                     activeRecoverySource = null
@@ -351,7 +440,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 PlaybackRecoveryTrace.record(
-                    "player_error code=${error.errorCode} name=${error.errorCodeName}",
+                    "player_error code=${error.errorCode} name=${error.errorCodeName} httpStatus=${responseCode(error) ?: "unknown"} provider=${exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()?.let(StreamRequestHeaders::providerForUrl)?.key ?: "unknown"}",
                     exoPlayer.playbackState,
                     exoPlayer.playWhenReady
                 )
@@ -406,7 +495,27 @@ class PlaybackService : MediaSessionService() {
                     }
                     return
                 }
-                val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: return
+                val failedProvider = StreamRequestHeaders.providerForUrl(failedStreamUrl) ?: StreamProvider.NEWPIPE
+                if (freshNewPipeRetryGate.tryMarkAttempt(
+                        sourceUrl = sourceUrl,
+                        errorCode = error.errorCode,
+                        httpStatusCode = responseCode(error)
+                    )
+                ) {
+                    PlaybackRecoveryTrace.record(
+                        "bad_http_status_first_retry status=${responseCode(error)} failedProvider=${failedProvider.key} freshProvider=newpipe",
+                        exoPlayer.playbackState,
+                        exoPlayer.playWhenReady
+                    )
+                    attemptFreshNewPipeThenFallback(
+                        sourceUrl = sourceUrl,
+                        failedStreamUrl = failedStreamUrl,
+                        failedProvider = failedProvider,
+                        resumePositionMs = resumePositionMs,
+                        resumeWhenReady = resumeWhenReady
+                    )
+                    return
+                }
                 val attempted = failedProvidersBySource.getOrPut(sourceUrl) { mutableSetOf() }
                 if (!attempted.add(failedProvider)) {
                     publishRecoveryFailure(sourceUrl)

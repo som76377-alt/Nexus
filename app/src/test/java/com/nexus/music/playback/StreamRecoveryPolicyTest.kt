@@ -7,16 +7,21 @@ import org.junit.Test
 
 class StreamRecoveryPolicyTest {
     @Test
-    fun onlySpecifiedHttpStatusesTriggerRecovery() {
-        listOf(403, 404, 410, 416).forEach { code ->
+    fun everyHttpStatusFailureWithAResponseCodeTriggersBoundedRecovery() {
+        listOf(400, 401, 403, 404, 408, 410, 416, 429, 500, 503).forEach { code ->
             assertEquals(
+                "status=$code",
                 StreamRecoveryReason.STALE_OR_REJECTED_URL,
                 StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, code, true)
             )
         }
-        listOf(400, 401, 408, 429, 500, 503).forEach { code ->
-            assertNull(StreamRecoveryPolicy.classify(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, code, true))
-        }
+        assertNull(
+            StreamRecoveryPolicy.classify(
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                null,
+                true
+            )
+        )
     }
 
     @Test

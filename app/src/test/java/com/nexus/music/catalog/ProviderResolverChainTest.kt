@@ -707,6 +707,7 @@ class ProviderResolverChainTest {
         override val provider: StreamProvider,
         private val calls: MutableList<StreamProvider>,
         private val search: suspend () -> List<CatalogTrack> = { throw IOException("not used") },
+        private val configuredForResolve: Boolean = true,
         private val resolve: suspend () -> ResolvedAudio
     ) : StreamProviderAdapter {
         override suspend fun search(query: String, scope: YoutubeSearchScope): List<CatalogTrack> {
@@ -718,6 +719,8 @@ class ProviderResolverChainTest {
             calls += provider
             return resolve()
         }
+
+        override fun isConfiguredForResolve(): Boolean = configuredForResolve
     }
 
 
@@ -747,5 +750,38 @@ class ProviderResolverChainTest {
         assertEquals(emptyList<CatalogTrack>(), result)
         assertEquals(listOf(StreamProvider.NEWPIPE, StreamProvider.PIPED), calls)
     }
+
+    @Test
+    fun skipsProvidersWithoutConfiguredInstancesAndCanResolveDirectlyFromNewPipe() = runBlocking {
+        val calls = mutableListOf<StreamProvider>()
+        val chain = ProviderResolverChain(
+            adapters = listOf(
+                FakeAdapter(
+                    StreamProvider.PIPED,
+                    calls,
+                    resolve = { resolvedAudio() },
+                    configuredForResolve = false
+                ),
+                FakeAdapter(StreamProvider.NEWPIPE, calls) { resolvedAudio() }
+            ),
+            healthStore = InMemoryProviderHealthStore(),
+            providerOrder = listOf(StreamProvider.PIPED, StreamProvider.NEWPIPE),
+            hedgeDelayMs = 0L
+        )
+
+        assertEquals(listOf("newpipe instances=newpipe"), chain.availableResolutionProviders())
+        val throughChain = chain.resolveAudio("https://youtube.com/watch?v=abcdefghijk")
+        assertEquals(StreamProvider.NEWPIPE, throughChain.provider)
+        assertEquals(listOf(StreamProvider.NEWPIPE), calls)
+
+        calls.clear()
+        val fresh = chain.resolveAudioFromProvider(
+            "https://youtube.com/watch?v=abcdefghijk",
+            StreamProvider.NEWPIPE
+        )
+        assertEquals(StreamProvider.NEWPIPE, fresh.provider)
+        assertEquals(listOf(StreamProvider.NEWPIPE), calls)
+    }
+
 
 }
