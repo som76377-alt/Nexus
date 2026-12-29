@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -43,6 +44,17 @@ class PlaybackRecoveryDiagnosticsActivity : Activity() {
             }
         }
         root.addView(copy)
+        root.addView(Button(this).apply {
+            text = "View listening events"
+            setOnClickListener {
+                startActivity(
+                    Intent(
+                        this@PlaybackRecoveryDiagnosticsActivity,
+                        ListeningEventsDiagnosticsActivity::class.java
+                    )
+                )
+            }
+        })
         val body = TextView(this).apply {
             text = trace.ifBlank { "No recovery events recorded in this app process yet." }
             textSize = 12f
