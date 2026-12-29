@@ -775,6 +775,36 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Blend appears when a partner is connected.", Toast.LENGTH_SHORT).show()
     }
 
+    private val pdfPickerRequestCode = 7314
+    private var selectedPdfUri: Uri? = null
+
+    private fun pickPdfFromDevice() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(picker, pdfPickerRequestCode)
+    }
+
+    @Deprecated("Deprecated in Android; retained for the platform document picker result.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pdfPickerRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        selectedPdfUri = uri
+        Toast.makeText(this, "PDF selected. Reader setup is underway.", Toast.LENGTH_SHORT).show()
+    }
+
     private fun showYou() {
         if (!::mainScroll.isInitialized) return
         youRenderGeneration++
@@ -786,13 +816,7 @@ class MainActivity : Activity() {
         youContent.addView(
             YouView(
                 context = this,
-                partnerStatus = "Not connected",
-                roomStatus = "Open Rooms to connect",
-                reduceEffects = experienceSettings.reduceEffects || experienceSettings.effectsShouldBeReduced(),
-                hapticsEnabled = experienceSettings.hapticsEnabled,
-                onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
-                onHapticsChanged = { experienceSettings.hapticsEnabled = it },
-                onAbout = ::showAboutNexus
+                onPickPdf = ::pickPdfFromDevice
             ),
             LinearLayout.LayoutParams(-1, -2)
         )
