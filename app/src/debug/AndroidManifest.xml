@@ -4,5 +4,8 @@
         <activity
             android:name=".diagnostics.PlaybackRecoveryDiagnosticsActivity"
             android:exported="false" />
+        <activity
+            android:name=".diagnostics.ListeningEventsDiagnosticsActivity"
+            android:exported="false" />
     </application>
 </manifest>
