@@ -1,6 +1,7 @@
 package com.nexus.music.playback
 
 import android.content.Context
+import android.net.ConnectivityManager
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.ContentMetadata
@@ -27,7 +28,11 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
 
     override suspend fun freshUrl(sourceUrl: String, nowEpochMs: Long): ResolvedAudio? =
         withContext(Dispatchers.IO) {
-            read(sourceUrl)?.takeIf { AudioCachePolicy.isUrlFresh(it.expiryEpochMs, nowEpochMs) }?.toAudio()
+            read(sourceUrl)?.takeIf { entry ->
+                AudioCachePolicy.isUrlFresh(entry.expiryEpochMs, nowEpochMs) &&
+                    (entry.provider != StreamProvider.NEWPIPE ||
+                        (entry.networkHandle != null && entry.networkHandle == currentNetworkHandle()))
+            }?.toAudio()
         }
 
     override suspend fun remember(audio: ResolvedAudio, nowEpochMs: Long) =
@@ -43,6 +48,8 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
             put("averageBitrate", audio.averageBitrate); put("audioUrl", audio.audioUrl)
             put("expiryEpochMs", AudioCachePolicy.expiryEpochMs(audio.audioUrl, nowEpochMs))
             put("provider", audio.provider.name); put("cachedAtMs", nowEpochMs)
+            put("networkHandle", currentNetworkHandle() ?: JSONObject.NULL)
+            put("requestHeaders", StreamRequestHeaderCodec.encode(audio.requestHeaders))
         }
         prefs.edit().putString(videoId, json.toString()).apply()
     }
@@ -71,19 +78,28 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
                 json.optLong("durationMs").coerceAtLeast(0L),
                 json.optInt("averageBitrate").takeIf { it > 0 },
                 json.getString("audioUrl"), json.optLong("expiryEpochMs"),
-                runCatching { StreamProvider.valueOf(json.optString("provider")) }.getOrDefault(StreamProvider.NEWPIPE))
+                runCatching { StreamProvider.valueOf(json.optString("provider")) }.getOrDefault(StreamProvider.NEWPIPE),
+                json.optString("networkHandle").takeIf(String::isNotBlank),
+                StreamRequestHeaderCodec.decode(json.optString("requestHeaders")))
         }.getOrNull()
+    }
+
+    private fun currentNetworkHandle(): String? {
+        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        return connectivity.activeNetwork?.networkHandle?.toString()
     }
 
     private data class Entry(
         val videoId: String, val itag: String, val title: String, val artist: String?,
         val thumbnailUrl: String?, val mimeType: String?, val durationMs: Long,
-        val averageBitrate: Int?, val audioUrl: String, val expiryEpochMs: Long, val provider: StreamProvider
+        val averageBitrate: Int?, val audioUrl: String, val expiryEpochMs: Long, val provider: StreamProvider,
+        val networkHandle: String?, val requestHeaders: Map<String, String>
     ) {
         fun toAudio() = ResolvedAudio(
             sourceUrl = "https://www.youtube.com/watch?v=$videoId", title = title, artist = artist,
             thumbnailUrl = thumbnailUrl, durationSeconds = durationMs / 1_000L, audioUrl = audioUrl,
-            averageBitrate = averageBitrate, mimeType = mimeType, requestHeaders = emptyMap(), provider = provider
+            averageBitrate = averageBitrate, mimeType = mimeType, requestHeaders = requestHeaders, provider = provider
         )
     }
 }
