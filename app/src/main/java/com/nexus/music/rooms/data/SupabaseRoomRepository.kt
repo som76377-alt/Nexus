@@ -108,6 +108,9 @@ internal class SupabaseRoomRepository(
                 onTypingSignal = { senderId, isTyping ->
                     trySend(RoomRealtimeSignal.TypingChanged(senderId, isTyping))
                 },
+                onSharedDocumentSignal = {
+                    trySend(RoomRealtimeSignal.SharedDocumentInvalidated)
+                },
                 onStartScheduled = { revision, sourceId, startAt ->
                     trySend(
                         RoomRealtimeSignal.StartScheduled(
