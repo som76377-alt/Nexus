@@ -169,6 +169,9 @@ class PdfBookReaderView(
     }
 
     fun open(uri: Uri, displayName: String, initialPage: Int = 1) {
+        currentBitmap?.let { if (!it.isRecycled) it.recycle() }
+        currentBitmap = null
+        pageImage.setImageDrawable(null)
         title = displayName.ifBlank { "PDF book" }
         titleView.text = title
         statusView.text = "Preparing pages…"
@@ -280,7 +283,7 @@ class PdfBookReaderView(
 
     fun closeReader() {
         renderGeneration++
-        scope.launch(Dispatchers.IO) { renderer.close() }
+        renderer.close()
         currentBitmap?.let { if (!it.isRecycled) it.recycle() }
         currentBitmap = null
         scope.cancel()
