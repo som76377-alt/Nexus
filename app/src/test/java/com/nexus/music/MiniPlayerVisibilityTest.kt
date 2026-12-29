@@ -53,5 +53,11 @@ class MiniPlayerVisibilityTest {
 
         assertFalse(shouldShowMiniPlayer(loaded.copy(playbackState = Player.STATE_ENDED)))
         assertFalse(shouldShowMiniPlayer(loaded.copy(playbackState = Player.STATE_IDLE)))
+        assertTrue(
+            shouldShowMiniPlayer(
+                loaded.copy(playbackState = Player.STATE_IDLE),
+                recoveryPending = true
+            )
+        )
     }
 }

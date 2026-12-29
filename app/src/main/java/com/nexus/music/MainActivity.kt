@@ -72,6 +72,7 @@ import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
 import com.nexus.music.playback.PlaybackSnapshot
+import com.nexus.music.playback.PlaybackService
 import com.nexus.music.playback.CachedAudioResolver
 import com.nexus.music.playback.PersistentAudioCacheLookup
 import com.nexus.music.playback.AudioPrefetchCoordinator
@@ -1115,6 +1116,17 @@ class MainActivity : Activity() {
             nowPlaying.render(lastPlaybackSnapshot)
             nowPlaying.visibility = View.VISIBLE
         }
+        if (BuildConfig.DEBUG) {
+            player.container.setOnLongClickListener {
+                startActivity(
+                    Intent().setClassName(
+                        packageName,
+                        "com.nexus.music.diagnostics.PlaybackRecoveryDiagnosticsActivity"
+                    )
+                )
+                true
+            }
+        }
         playbackProgress = player.progress
         playerArtwork = player.artwork
         playerTitle = player.title
@@ -1152,6 +1164,11 @@ class MainActivity : Activity() {
     }
 
     private fun connectPlaybackService() {
+        activityScope.launch {
+            PlaybackService.recoveryStatus().collect {
+                updatePlaybackUi(lastPlaybackSnapshot)
+            }
+        }
         playbackConnection = PlaybackConnection(
             context = this,
             onReady = {
@@ -1167,8 +1184,10 @@ class MainActivity : Activity() {
 
     private fun updatePlaybackUi(snapshot: PlaybackSnapshot) {
         lastPlaybackSnapshot = snapshot
+        val recovery = PlaybackService.recoveryStatus().value
         if (::miniPlayerContainer.isInitialized) {
-            miniPlayerContainer.visibility = if (shouldShowMiniPlayer(snapshot)) View.VISIBLE else View.GONE
+            miniPlayerContainer.visibility =
+                if (shouldShowMiniPlayer(snapshot, recoveryPending = recovery != null)) View.VISIBLE else View.GONE
         }
         if (::nowPlayingView.isInitialized) {
             nowPlayingView.setArtwork(snapshot.artworkUrl)
@@ -1196,7 +1215,7 @@ class MainActivity : Activity() {
 
         if (snapshot.title.isNotBlank()) {
             playerTitle.text = snapshot.title
-            playerSubtitle.text = when (snapshot.playbackState) {
+            playerSubtitle.text = recovery?.message ?: when (snapshot.playbackState) {
                 Player.STATE_BUFFERING -> "Loading audio…"
                 Player.STATE_READY -> if (snapshot.playWhenReady) {
                     "Playing" + snapshot.artist.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
@@ -2405,7 +2424,10 @@ class MainActivity : Activity() {
 }
 
 /** The mini-player exists only while a real media item is actively loaded. Paused items remain visible. */
-internal fun shouldShowMiniPlayer(snapshot: PlaybackSnapshot): Boolean =
+internal fun shouldShowMiniPlayer(
+    snapshot: PlaybackSnapshot,
+    recoveryPending: Boolean = false
+): Boolean =
     snapshot.sourceId.isNotBlank() &&
-        snapshot.playbackState != Player.STATE_IDLE &&
+        (snapshot.playbackState != Player.STATE_IDLE || recoveryPending) &&
         snapshot.playbackState != Player.STATE_ENDED
