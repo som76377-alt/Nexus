@@ -11,6 +11,29 @@ internal data class HomeDiscoveryMemory(
     val recommendedTrackUrls: Set<String>
 )
 
+/** Pure, reversible feedback transitions shared by persistence and unit tests. */
+internal object HomeDiscoveryFeedback {
+    fun dismissTrack(memory: HomeDiscoveryMemory, track: CatalogTrack) =
+        memory.copy(dismissedTrackUrls = (memory.dismissedTrackUrls + track.url).takeLast(MAX_TRACKS))
+
+    fun restoreTrack(memory: HomeDiscoveryMemory, track: CatalogTrack) =
+        memory.copy(dismissedTrackUrls = memory.dismissedTrackUrls - track.url)
+
+    fun blockArtist(memory: HomeDiscoveryMemory, track: CatalogTrack): HomeDiscoveryMemory {
+        val artist = normalizeArtistName(track.artist) ?: return memory
+        return memory.copy(dislikedArtists = (memory.dislikedArtists + artist).takeLast(MAX_ARTISTS))
+    }
+
+    fun unblockArtist(memory: HomeDiscoveryMemory, track: CatalogTrack): HomeDiscoveryMemory {
+        val artist = normalizeArtistName(track.artist) ?: return memory
+        return memory.copy(dislikedArtists = memory.dislikedArtists - artist)
+    }
+
+    private fun Set<String>.takeLast(limit: Int): Set<String> = toList().takeLast(limit).toSet()
+    private const val MAX_ARTISTS = 80
+    private const val MAX_TRACKS = 500
+}
+
 /** Local-only recommendation memory. Temporary audio stream URLs are never stored. */
 internal class HomeDiscoveryMemoryStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
@@ -34,26 +57,22 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
     /** Hides one song only; artist feedback is a separate action. */
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        writeMemory(current.copy(
-            dismissedTrackUrls = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        ))
+        writeMemory(HomeDiscoveryFeedback.dismissTrack(current, track))
     }
 
     fun restoreTrack(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        writeMemory(current.copy(dismissedTrackUrls = current.dismissedTrackUrls - track.url))
+        writeMemory(HomeDiscoveryFeedback.restoreTrack(current, track))
     }
 
     fun recordArtistBlocked(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        val artist = normalizeArtistName(track.artist) ?: return@synchronized
-        writeMemory(current.copy(dislikedArtists = (current.dislikedArtists + artist).takeLastSet(MAX_ARTISTS)))
+        writeMemory(HomeDiscoveryFeedback.blockArtist(current, track))
     }
 
     fun unblockArtist(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        val artist = normalizeArtistName(track.artist) ?: return@synchronized
-        writeMemory(current.copy(dislikedArtists = current.dislikedArtists - artist))
+        writeMemory(HomeDiscoveryFeedback.unblockArtist(current, track))
     }
 
     fun recordRecommended(tracks: List<CatalogTrack>) = synchronized(lock) {
