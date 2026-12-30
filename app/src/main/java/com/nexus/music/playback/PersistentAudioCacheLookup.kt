@@ -3,6 +3,7 @@ package com.nexus.music.playback
 import android.content.Context
 import android.net.ConnectivityManager
 import androidx.annotation.OptIn
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.ContentMetadata
 import com.nexus.music.catalog.ResolvedAudio
@@ -18,25 +19,42 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
     private val prefs = app.getSharedPreferences("nexus_audio_cache_metadata", Context.MODE_PRIVATE)
 
     override suspend fun fullyCached(sourceUrl: String): ResolvedAudio? = withContext(Dispatchers.IO) {
-        val entry = read(sourceUrl) ?: return@withContext null
+        val entry = read(sourceUrl)
+        if (entry == null) {
+            PlaybackRecoveryTrace.record("audio_cache_full_lookup result=miss urlAgeMs=unknown", Player.STATE_IDLE, false)
+            return@withContext null
+        }
         val key = "${entry.videoId}:${entry.itag}"
         val cache = AudioCacheStore.cache(app)
         val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
         val cached = if (length > 0L) cache.getCachedLength(key, 0L, length) else -1L
-        if (AudioCachePolicy.isFullyCached(length, cached)) entry.toAudio() else null
+        val hit = AudioCachePolicy.isFullyCached(length, cached)
+        PlaybackRecoveryTrace.record(
+            "audio_cache_full_lookup result=${if (hit) "hit" else "miss"} urlAgeMs=${(System.currentTimeMillis() - entry.cachedAtMs).coerceAtLeast(0L)}",
+            Player.STATE_IDLE,
+            false
+        )
+        if (hit) entry.toAudio() else null
     }
 
     override suspend fun freshUrl(sourceUrl: String, nowEpochMs: Long): ResolvedAudio? =
         withContext(Dispatchers.IO) {
-            read(sourceUrl)?.takeIf { entry ->
+            val entry = read(sourceUrl)
+            val reusable = entry?.let {
                 AudioCachePolicy.canReuseUrl(
-                    provider = entry.provider,
-                    expiryEpochMs = entry.expiryEpochMs,
+                    provider = it.provider,
+                    expiryEpochMs = it.expiryEpochMs,
                     nowEpochMs = nowEpochMs,
-                    cachedNetworkHandle = entry.networkHandle,
+                    cachedNetworkHandle = it.networkHandle,
                     currentNetworkHandle = currentNetworkHandle()
                 )
-            }?.toAudio()
+            } == true
+            PlaybackRecoveryTrace.record(
+                "audio_cache_fresh_url_lookup result=${if (reusable) "hit" else "miss"} urlAgeMs=${entry?.let { (nowEpochMs - it.cachedAtMs).coerceAtLeast(0L) } ?: "unknown"}",
+                Player.STATE_IDLE,
+                false
+            )
+            if (reusable) entry?.toAudio() else null
         }
 
     override suspend fun remember(audio: ResolvedAudio, nowEpochMs: Long) =
@@ -81,7 +99,7 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
                 json.optString("mimeType").takeIf(String::isNotBlank),
                 json.optLong("durationMs").coerceAtLeast(0L),
                 json.optInt("averageBitrate").takeIf { it > 0 },
-                json.getString("audioUrl"), json.optLong("expiryEpochMs"),
+                json.getString("audioUrl"), json.optLong("expiryEpochMs"), json.optLong("cachedAtMs"),
                 runCatching { StreamProvider.valueOf(json.optString("provider")) }.getOrDefault(StreamProvider.NEWPIPE),
                 json.optString("networkHandle").takeIf(String::isNotBlank),
                 StreamRequestHeaderCodec.decode(json.optString("requestHeaders")))
