@@ -31,15 +31,39 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             .sortedByDescending { it.value }.take(MAX_ARTISTS).associate { it.toPair() }))
     }
 
+    /** Hides exactly this upload; it never changes the artist-level preference. */
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
         val dismissed = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        val disliked = normalizeArtistName(track.artist)?.let { current.dislikedArtists + it }
-            ?: current.dislikedArtists
-        writeMemory(current.copy(
-            dismissedTrackUrls = dismissed,
-            dislikedArtists = disliked.takeLastSet(MAX_ARTISTS)
-        ))
+        writeMemory(current.copy(dismissedTrackUrls = dismissed))
+    }
+
+    /** Artist blocking is a separate, explicit action. */
+    fun recordBlockArtist(track: CatalogTrack): Boolean = synchronized(lock) {
+        val artist = normalizeArtistName(track.artist) ?: return@synchronized false
+        val current = readMemory()
+        writeMemory(current.copy(dislikedArtists = (current.dislikedArtists + artist).takeLastSet(MAX_ARTISTS)))
+        true
+    }
+
+    fun undoNotInterested(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        writeMemory(current.copy(dismissedTrackUrls = current.dismissedTrackUrls - track.url))
+    }
+
+    fun undoBlockArtist(track: CatalogTrack): Boolean = synchronized(lock) {
+        val artist = normalizeArtistName(track.artist) ?: return@synchronized false
+        val current = readMemory()
+        writeMemory(current.copy(dislikedArtists = current.dislikedArtists - artist))
+        true
+    }
+
+    fun isNotInterested(track: CatalogTrack): Boolean = synchronized(lock) {
+        track.url in readMemory().dismissedTrackUrls
+    }
+
+    fun isArtistBlocked(track: CatalogTrack): Boolean = synchronized(lock) {
+        normalizeArtistName(track.artist)?.let { it in readMemory().dislikedArtists } == true
     }
 
     fun recordRecommended(tracks: List<CatalogTrack>) = synchronized(lock) {
