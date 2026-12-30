@@ -1738,7 +1738,6 @@ class MainActivity : Activity() {
 
     private fun renderRecommendationLoading() {
         recommendationTilePlacements.clear()
-        recommendationTilePlacements.clear()
         dismissedRecommendationPlacements.clear()
         blockedRecommendationPlacements.clear()
         homeShelvesContainer.removeAllViews()
