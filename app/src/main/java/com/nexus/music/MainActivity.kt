@@ -2026,9 +2026,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(158), -2).apply { marginEnd = dp(14) }
         }
         tile.setOnLongClickListener {
-            homeDiscoveryMemory.recordNotInterested(track)
-            Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
-            loadHomeShelves(reroll = true)
+            dismissRecommendationSong(track)
             true
         }
         val artFrame = FrameLayout(this)
@@ -2051,9 +2049,7 @@ class MainActivity : Activity() {
         }
         artFrame.addView(art, FrameLayout.LayoutParams(-1, -1))
         artFrame.setOnLongClickListener {
-            homeDiscoveryMemory.recordNotInterested(track)
-            Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
-            loadHomeShelves(reroll = true)
+            dismissRecommendationSong(track)
             true
         }
         artFrame.setOnClickListener { startResolvingTrack(track) }
@@ -2152,6 +2148,34 @@ class MainActivity : Activity() {
         return card
     }
 
+    private fun dismissRecommendationSong(track: CatalogTrack) {
+        homeDiscoveryMemory.recordNotInterested(track)
+        AlertDialog.Builder(this)
+            .setTitle("Song hidden")
+            .setMessage("Only this song and duplicate uploads will be hidden. The artist will remain in your recommendations.")
+            .setPositiveButton("Undo") { _, _ ->
+                homeDiscoveryMemory.undoNotInterested(track)
+                loadHomeShelves(reroll = true)
+            }
+            .setNegativeButton("Done") { _, _ -> loadHomeShelves(reroll = true) }
+            .setOnCancelListener { loadHomeShelves(reroll = true) }
+            .show()
+    }
+
+    private fun blockRecommendationArtist(track: CatalogTrack) {
+        if (!homeDiscoveryMemory.recordBlockArtist(track)) return
+        AlertDialog.Builder(this)
+            .setTitle("Artist blocked")
+            .setMessage("Songs attributed to ${track.artist} will be filtered from recommendations. Other artists are unaffected.")
+            .setPositiveButton("Undo") { _, _ ->
+                homeDiscoveryMemory.undoBlockArtist(track)
+                loadHomeShelves(reroll = true)
+            }
+            .setNegativeButton("Done") { _, _ -> loadHomeShelves(reroll = true) }
+            .setOnCancelListener { loadHomeShelves(reroll = true) }
+            .show()
+    }
+
     private fun showTrackMenu(anchor: View, track: CatalogTrack) {
         PopupMenu(this, anchor).apply {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
@@ -2178,22 +2202,13 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
-                    "Not interested" -> {
-                        homeDiscoveryMemory.recordNotInterested(track)
-                        Toast.makeText(this@MainActivity, "Song hidden. You can undo this from its menu.", Toast.LENGTH_SHORT).show()
-                        loadHomeShelves(reroll = true)
-                    }
+                    "Not interested" -> dismissRecommendationSong(track)
                     "Undo Not interested" -> {
                         homeDiscoveryMemory.undoNotInterested(track)
                         Toast.makeText(this@MainActivity, "Song restored.", Toast.LENGTH_SHORT).show()
                         loadHomeShelves(reroll = true)
                     }
-                    "Block artist" -> {
-                        if (homeDiscoveryMemory.recordBlockArtist(track)) {
-                            Toast.makeText(this@MainActivity, "Artist blocked. Undo from this menu.", Toast.LENGTH_SHORT).show()
-                            loadHomeShelves(reroll = true)
-                        }
-                    }
+                    "Block artist" -> blockRecommendationArtist(track)
                     "Unblock artist" -> {
                         homeDiscoveryMemory.undoBlockArtist(track)
                         Toast.makeText(this@MainActivity, "Artist unblocked.", Toast.LENGTH_SHORT).show()
