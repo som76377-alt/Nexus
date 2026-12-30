@@ -2074,9 +2074,14 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setOnClickListener { startResolvingTrack(track) }
                 addView(text(track.title.ifBlank { "Untitled" }, 13f, primaryText, bold = true, maxLines = 2))
-                addView(text(track.artist ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
+                addView(text(track.artist ?: "Artist unknown", 11f, secondaryText, maxLines = 1).apply {
                     setPadding(0, dp(3), 0, 0)
                 })
+                track.uploaderName?.takeIf(String::isNotBlank)?.let { uploader ->
+                    addView(text("Uploader · $uploader", 10f, secondaryText, maxLines = 1).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                }
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
@@ -2133,9 +2138,14 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, 0, 0)
         }
         details.addView(text(track.title.ifBlank { "Untitled" }, 14f, primaryText, bold = true, maxLines = 2))
-        details.addView(text(track.artist ?: "Unknown artist", 12f, secondaryText, maxLines = 1).apply {
+        details.addView(text(track.artist ?: "Artist unknown", 12f, secondaryText, maxLines = 1).apply {
             setPadding(0, dp(5), 0, 0)
         })
+        track.uploaderName?.takeIf(String::isNotBlank)?.let { uploader ->
+            details.addView(text("Uploader · $uploader", 10f, secondaryText, maxLines = 1).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
         val metadata = listOfNotNull(
             track.durationSeconds?.takeIf { it >= 0 }?.let(CatalogFormatting::duration),
             track.viewCount?.takeIf { it >= 0 }?.let(CatalogFormatting::views)
