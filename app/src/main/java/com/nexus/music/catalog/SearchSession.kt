@@ -261,7 +261,7 @@ class SearchSession internal constructor(
             // Merge alternate uploads while preserving richer metadata from later providers.
             val mergedItems = CatalogTrackDeduplicator.merge(current.items + newItems)
 
-            val noNewPages = if (newItems.isEmpty()) {
+            val noNewPages = if (mergedItems.size == current.items.size) {
                 previous.consecutiveNoNewPages + 1
             } else {
                 0
