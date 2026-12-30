@@ -1,5 +1,10 @@
 package com.nexus.music.playback
 
+import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeoutException
+
 /**
  * Per-track retry limits for transient network failures and prolonged online buffering.
  * Delays are deliberately short and bounded; a failed attempt never marks a provider excluded.
@@ -9,9 +14,7 @@ internal class NetworkRecoveryRetryGate(
 ) {
     private val attemptsBySource = mutableMapOf<String, Int>()
 
-    init {
-        require(backoffMs.all { it >= 0L })
-    }
+    init { require(backoffMs.all { it >= 0L }) }
 
     fun nextDelayMs(sourceUrl: String): Long? {
         val attempt = attemptsBySource[sourceUrl] ?: 0
@@ -20,29 +23,64 @@ internal class NetworkRecoveryRetryGate(
         return backoffMs[attempt]
     }
 
-    fun reset(sourceUrl: String) {
-        attemptsBySource.remove(sourceUrl)
+    fun reset(sourceUrl: String) { attemptsBySource.remove(sourceUrl) }
+    fun retainOnly(sourceUrl: String) { attemptsBySource.keys.retainAll(setOf(sourceUrl)) }
+}
+
+/** Reset a track's retry budget only after ten continuous seconds of actual playback. */
+internal class SuccessfulPlaybackRetryBudget(
+    private val requiredPlaybackMs: Long = 10_000L
+) {
+    private var source: String? = null
+    private var playingSinceMs: Long? = null
+
+    init { require(requiredPlaybackMs > 0L) }
+
+    fun update(sourceUrl: String, isPlaying: Boolean, nowMs: Long): Boolean {
+        if (source != sourceUrl) {
+            source = sourceUrl
+            playingSinceMs = null
+        }
+        if (!isPlaying) {
+            playingSinceMs = null
+            return false
+        }
+        val started = playingSinceMs ?: nowMs.also { playingSinceMs = it }
+        if (nowMs - started < requiredPlaybackMs) return false
+        playingSinceMs = nowMs
+        return true
     }
 
     fun retainOnly(sourceUrl: String) {
-        attemptsBySource.keys.retainAll(setOf(sourceUrl))
+        if (source != sourceUrl) {
+            source = sourceUrl
+            playingSinceMs = null
+        }
     }
 }
 
-/** Allows at most one automatic fresh-URL refresh after the online buffering threshold per track. */
+internal object NetworkFetchFailurePolicy {
+    fun isTransient(error: Throwable): Boolean {
+        val seen = mutableSetOf<Throwable>()
+        var current: Throwable? = error
+        while (current != null && seen.add(current)) {
+            if (current is SocketException || current is SocketTimeoutException ||
+                current is TimeoutException || current is IOException
+            ) return true
+            current = current.cause
+        }
+        return false
+    }
+}
+
 internal class BufferingFreshUrlGate {
     private val attemptedSources = mutableSetOf<String>()
-
     fun tryMarkAttempt(sourceUrl: String): Boolean =
         sourceUrl.isNotBlank() && attemptedSources.add(sourceUrl)
-
-    fun retainOnly(sourceUrl: String) {
-        attemptedSources.retainAll(setOf(sourceUrl))
-    }
+    fun retainOnly(sourceUrl: String) { attemptedSources.retainAll(setOf(sourceUrl)) }
 }
 
 internal object ProviderRetryExclusionPolicy {
-    /** Never exclude every configured provider after a failed direct fresh-URL attempt. */
     fun afterFreshUrlFailure(
         failedProvider: com.nexus.music.catalog.StreamProvider,
         availableProviders: Set<com.nexus.music.catalog.StreamProvider>
@@ -54,7 +92,6 @@ internal object ProviderRetryExclusionPolicy {
 
 internal object BufferingRecoveryPolicy {
     const val ONLINE_BUFFERING_TIMEOUT_MS = 20_000L
-
     fun shouldRefresh(
         buffering: Boolean,
         playWhenReady: Boolean,
