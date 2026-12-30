@@ -96,13 +96,17 @@ class YoutubeDataApiSearchSource(
                         thumbnails?.optJSONObject(key)?.optString("url")
                             ?.takeIf(CatalogUrlValidator::isValidHttpsUrl)
                     }
+                val metadata = ArtistIdentityResolver.resolve(
+                    snippet.optString("title"), snippet.optString("channelTitle")
+                )
                 add(CatalogTrack(
                     url = JsonApiStreamProviderAdapter.youtubeUrl(id),
-                    title = snippet.optString("title").takeIf(String::isNotBlank).orEmpty(),
-                    artist = snippet.optString("channelTitle").takeIf(String::isNotBlank),
+                    title = metadata.title,
+                    artist = metadata.artist,
                     thumbnailUrl = thumbnail,
                     durationSeconds = null,
-                    viewCount = null
+                    viewCount = null,
+                    uploaderName = metadata.uploaderName
                 ))
             }
         }
