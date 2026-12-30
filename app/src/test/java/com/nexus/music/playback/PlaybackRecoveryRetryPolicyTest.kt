@@ -82,6 +82,52 @@ class PlaybackRecoveryRetryPolicyTest {
     }
 
     @Test
+    fun attemptRecoveryFetchRetriesSocketExceptionThenSucceeds() = kotlinx.coroutines.runBlocking {
+        val gate = NetworkRecoveryRetryGate()
+        val delays = mutableListOf<Long>()
+        var attempts = 0
+        var isCurrentSong = true
+        val result = NetworkFetchFailurePolicy.fetchWithBackoff(
+            sourceUrl = "attempt-recovery-song",
+            gate = gate,
+            wait = { delayMs ->
+                delays += delayMs
+                isCurrentSong = true
+            },
+            shouldContinue = { isCurrentSong }
+        ) {
+            attempts++
+            if (attempts == 1) throw java.net.SocketException("connection reset")
+            "recovery-succeeded"
+        }
+
+        assertEquals("recovery-succeeded", result)
+        assertEquals(2, attempts)
+        assertEquals(listOf(500L), delays)
+    }
+
+    @Test
+    fun recoveryBackoffStopsWhenSongChangesDuringWait() = kotlinx.coroutines.runBlocking {
+        val gate = NetworkRecoveryRetryGate()
+        var isCurrentSong = true
+        var attempts = 0
+        try {
+            NetworkFetchFailurePolicy.fetchWithBackoff(
+                sourceUrl = "old-song",
+                gate = gate,
+                wait = { isCurrentSong = false },
+                shouldContinue = { isCurrentSong }
+            ) {
+                attempts++
+                throw java.net.SocketException("connection reset")
+            }
+            throw AssertionError("Expected cancellation when the song changes")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(1, attempts)
+        }
+    }
+
+    @Test
     fun trackTransitionDropsOldNetworkRetryState() {
         val gate = NetworkRecoveryRetryGate()
         assertEquals(500L, gate.nextDelayMs("track-a"))
