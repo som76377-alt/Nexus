@@ -64,6 +64,7 @@ internal object NetworkFetchFailurePolicy {
         sourceUrl: String,
         gate: NetworkRecoveryRetryGate,
         wait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+        shouldContinue: () -> Boolean = { true },
         fetch: suspend () -> T
     ): T {
         while (true) {
@@ -75,6 +76,9 @@ internal object NetworkFetchFailurePolicy {
                 if (!isTransient(error)) throw error
                 val delayMs = gate.nextDelayMs(sourceUrl) ?: throw error
                 wait(delayMs)
+                if (!shouldContinue()) {
+                    throw kotlinx.coroutines.CancellationException("Playback recovery source is no longer current")
+                }
             }
         }
     }
