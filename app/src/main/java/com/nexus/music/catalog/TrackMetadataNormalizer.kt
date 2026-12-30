@@ -21,7 +21,7 @@ internal object TrackMetadataNormalizer {
     }
 
     /** Stable key shared by alternate uploads of the same named recording. */
-    fun identityKey(title: String, artist: String?, uploader: String? = null): String {
+    fun identityKey(title: String, artist: String?, uploader: String? = null, fallbackId: String? = null): String {
         val normalizedArtist = normalizeArtistName(artist)
         val normalizedUploader = normalizeArtistName(uploader)
         val titleWithoutArtistPrefix = if (normalizedArtist == null) title else {
@@ -29,7 +29,9 @@ internal object TrackMetadataNormalizer {
             title.replaceFirst(prefix, "")
         }
         val normalizedTitle = normalizeText(titleWithoutArtistPrefix)
-        return ((normalizedArtist ?: "uploader:" + normalizedUploader.orEmpty()) + "|" + normalizedTitle).trim('|')
+        val ownerKey = normalizedArtist ?: normalizedUploader?.let { "uploader:$it" }
+            ?: return "video:" + fallbackId.orEmpty()
+        return "$ownerKey|$normalizedTitle"
     }
 
     private fun artistFromChannelMarker(channel: String): String? {
