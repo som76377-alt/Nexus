@@ -253,13 +253,13 @@ class SearchSession internal constructor(
 
             page.items.forEach { track ->
                 val videoId = track.videoId ?: return@forEach
-                if (videoId !in seenVideoIds &&
-                    current.items.size + newItems.size < maxItems
-                ) {
+                if (videoId !in seenVideoIds && current.items.size + newItems.size < maxItems) {
                     seenVideoIds.add(videoId)
                     newItems += track
                 }
             }
+            // Merge alternate uploads while preserving richer metadata from later providers.
+            val mergedItems = CatalogTrackDeduplicator.merge(current.items + newItems)
 
             val noNewPages = if (newItems.isEmpty()) {
                 previous.consecutiveNoNewPages + 1
@@ -279,7 +279,7 @@ class SearchSession internal constructor(
                 consecutiveNoNewPages = noNewPages,
             )
             mutableState.value = current.copy(
-                items = current.items + newItems,
+                items = mergedItems,
                 hasMore = sourceProgress.values.any { it.hasMore },
                 completedSources = current.completedSources + source.provider,
                 failedSources = current.failedSources - source.provider
