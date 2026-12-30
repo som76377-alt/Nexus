@@ -21,7 +21,7 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
     override suspend fun fullyCached(sourceUrl: String): ResolvedAudio? = withContext(Dispatchers.IO) {
         val entry = read(sourceUrl)
         if (entry == null) {
-            PlaybackRecoveryTrace.record("audio_cache_full_lookup result=miss urlAgeMs=unknown", Player.STATE_IDLE, false)
+            PlaybackRecoveryTrace.recordWithoutPlayerState("audio_cache_full_lookup result=miss urlAgeMs=unknown")
             return@withContext null
         }
         val key = "${entry.videoId}:${entry.itag}"
@@ -29,10 +29,8 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
         val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
         val cached = if (length > 0L) cache.getCachedLength(key, 0L, length) else -1L
         val hit = AudioCachePolicy.isFullyCached(length, cached)
-        PlaybackRecoveryTrace.record(
-            "audio_cache_full_lookup result=${if (hit) "hit" else "miss"} urlAgeMs=${(System.currentTimeMillis() - entry.cachedAtMs).coerceAtLeast(0L)}",
-            Player.STATE_IDLE,
-            false
+        PlaybackRecoveryTrace.recordWithoutPlayerState(
+            "audio_cache_full_lookup result=${if (hit) "hit" else "miss"} urlAgeMs=${(System.currentTimeMillis() - entry.cachedAtMs).coerceAtLeast(0L)}"
         )
         if (hit) entry.toAudio() else null
     }
@@ -49,10 +47,8 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
                     currentNetworkHandle = currentNetworkHandle()
                 )
             } == true
-            PlaybackRecoveryTrace.record(
-                "audio_cache_fresh_url_lookup result=${if (reusable) "hit" else "miss"} urlAgeMs=${entry?.let { (nowEpochMs - it.cachedAtMs).coerceAtLeast(0L) } ?: "unknown"}",
-                Player.STATE_IDLE,
-                false
+            PlaybackRecoveryTrace.recordWithoutPlayerState(
+                "audio_cache_fresh_url_lookup result=${if (reusable) "hit" else "miss"} urlAgeMs=${entry?.let { (nowEpochMs - it.cachedAtMs).coerceAtLeast(0L) } ?: "unknown"}"
             )
             if (reusable) entry?.toAudio() else null
         }
