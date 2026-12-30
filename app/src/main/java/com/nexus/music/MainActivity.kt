@@ -34,6 +34,7 @@ import android.widget.Toast
 import androidx.media3.common.Player
 import coil3.load
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.catalog.CatalogTrackDeduplicator
 import com.nexus.music.catalog.normalizeArtistName
 import com.nexus.music.blend.TasteProfileComputer
 import com.nexus.music.library.LocalLibraryStore
@@ -1743,11 +1744,15 @@ class MainActivity : Activity() {
     ): Set<String> {
         if (generation != recommendationsGeneration || isFinishing || isDestroyed) return emptySet()
         val renderedShelfIds = linkedSetOf<String>()
+        val forYouTracks = CatalogTrackDeduplicator.merge(forYou)
+        val alreadyDisplayed = forYouTracks.toMutableList()
         val shelfTracks = shelves.mapNotNull { shelf ->
-            val tracks = shelf.buckets.flatMap { bucketResults[it.id].orEmpty() }
+            val candidates = CatalogTrackDeduplicator.merge(shelf.buckets.flatMap { bucketResults[it.id].orEmpty() })
                 .filterNot { it.url in excludedIds }
-                .distinctBy { it.url }
-                .take(HOME_POOL_LIMIT)
+            val tracks = candidates.filter { candidate ->
+                alreadyDisplayed.none { CatalogTrackDeduplicator.isDuplicate(it, candidate) }
+            }.take(HOME_POOL_LIMIT)
+            alreadyDisplayed += tracks
             if (tracks.isEmpty()) {
                 null
             } else {
@@ -1755,7 +1760,7 @@ class MainActivity : Activity() {
                 shelf.title to tracks
             }
         }
-        renderRecommendationTiles(forYou, shelfTracks)
+        renderRecommendationTiles(forYouTracks, shelfTracks)
         return renderedShelfIds
     }
 
@@ -1764,8 +1769,7 @@ class MainActivity : Activity() {
         bucket: DiscoveryBucket
     ): List<CatalogTrack> {
         val results = searchCatalogSafely(catalog, bucket.query, bucket.scope)
-        return filterHomeCandidates(results, bucket)
-            .distinctBy { it.url }
+        return CatalogTrackDeduplicator.merge(filterHomeCandidates(results, bucket))
     }
 
     private suspend fun searchCatalogSafely(
