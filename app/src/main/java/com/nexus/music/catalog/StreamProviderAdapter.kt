@@ -93,14 +93,16 @@ class NewPipeStreamProviderAdapter(
             .mapNotNull { item ->
                 val url = item.url?.takeIf(CatalogUrlValidator::isValidHttpsUrl)
                     ?: return@mapNotNull null
+                val metadata = TrackMetadataNormalizer.normalize(item.name.orEmpty(), item.uploaderName)
                 CatalogTrack(
                     url = url,
-                    title = item.name.orEmpty(),
-                    artist = item.uploaderName?.takeIf(String::isNotBlank),
+                    title = metadata.title,
+                    artist = metadata.artist,
                     thumbnailUrl = item.thumbnails.firstOrNull()?.url
                         ?.takeIf(CatalogUrlValidator::isValidHttpsUrl),
                     durationSeconds = item.duration.takeIf { it >= 0L },
-                    viewCount = item.viewCount.takeIf { it >= 0L }
+                    viewCount = item.viewCount.takeIf { it >= 0L },
+                    uploader = metadata.uploader
                 )
             }
 
