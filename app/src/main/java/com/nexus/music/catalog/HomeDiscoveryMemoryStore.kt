@@ -31,15 +31,29 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             .sortedByDescending { it.value }.take(MAX_ARTISTS).associate { it.toPair() }))
     }
 
+    /** Hides one song only; artist feedback is a separate action. */
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        val dismissed = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        val disliked = normalizeArtistName(track.artist)?.let { current.dislikedArtists + it }
-            ?: current.dislikedArtists
         writeMemory(current.copy(
-            dismissedTrackUrls = dismissed,
-            dislikedArtists = disliked.takeLastSet(MAX_ARTISTS)
+            dismissedTrackUrls = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
         ))
+    }
+
+    fun restoreTrack(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        writeMemory(current.copy(dismissedTrackUrls = current.dismissedTrackUrls - track.url))
+    }
+
+    fun recordArtistBlocked(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        val artist = normalizeArtistName(track.artist) ?: return@synchronized
+        writeMemory(current.copy(dislikedArtists = (current.dislikedArtists + artist).takeLastSet(MAX_ARTISTS)))
+    }
+
+    fun unblockArtist(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        val artist = normalizeArtistName(track.artist) ?: return@synchronized
+        writeMemory(current.copy(dislikedArtists = current.dislikedArtists - artist))
     }
 
     fun recordRecommended(tracks: List<CatalogTrack>) = synchronized(lock) {
@@ -101,5 +115,5 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
 }
 
 internal fun normalizeArtistName(value: String?): String? =
-    value?.trim()?.lowercase()
+    value?.trim()?.lowercase(java.util.Locale.ROOT)
         ?.takeIf { it.isNotEmpty() && it !in setOf("unknown artist", "various artists", "unknown", "n/a") }
