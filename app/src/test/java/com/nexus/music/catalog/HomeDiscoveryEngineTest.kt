@@ -94,6 +94,39 @@ class HomeDiscoveryEngineTest {
     }
 
     @Test
+    fun rankingMergesDuplicateUploadsOfTheSameSong() {
+        val firstUpload = track("upload-one", "Artist").copy(title = "Artist - Same Song")
+        val secondUpload = track("upload-two", "Artist").copy(title = "Same Song")
+        val ranked = HomeDiscoveryEngine.rankTracks(
+            tracks = listOf(firstUpload, secondUpload),
+            memory = emptyMemory(),
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 77L
+        )
+        assertEquals(1, ranked.size)
+    }
+
+    @Test
+    fun dismissingOneSongDoesNotBlockItsArtistOrOtherSongs() {
+        val dismissed = track("dismissed", "Artist").copy(title = "Same Song")
+        val duplicateUpload = track("duplicate", "Artist").copy(title = "Artist - Same Song")
+        val otherSong = track("other", "Artist").copy(title = "Different Song")
+        val memory = emptyMemory().copy(
+            dismissedTrackUrls = setOf(dismissed.url),
+            dismissedTrackIdentityKeys = setOf(TrackMetadataNormalizer.identityKey(dismissed.title, dismissed.artist))
+        )
+        val ranked = HomeDiscoveryEngine.rankTracks(
+            tracks = listOf(dismissed, duplicateUpload, otherSong),
+            memory = memory,
+            recentTracks = emptyList(),
+            savedTracks = emptyList(),
+            seed = 8L
+        )
+        assertEquals(listOf(otherSong), ranked)
+    }
+
+    @Test
     fun rankingIsStableForTheSameRecommendationGeneration() {
         val tracks = listOf(
             track("one", "Artist One"),
