@@ -6,7 +6,9 @@ data class CatalogTrack(
     val artist: String?,
     val thumbnailUrl: String?,
     val durationSeconds: Long?,
-    val viewCount: Long?
+    val viewCount: Long?,
+    /** Uploading channel/label, kept distinct from the actual performing artist. */
+    val uploader: String? = null
 )
 
 /**
