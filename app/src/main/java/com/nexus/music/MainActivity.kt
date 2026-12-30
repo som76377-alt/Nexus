@@ -2173,7 +2173,7 @@ class MainActivity : Activity() {
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
             val feedback = homeDiscoveryMemory.snapshot()
-            menu.add(if (track.url in feedback.dismissedTrackUrls) "Show this song again" else "Not interested")
+            menu.add(if (CatalogTrackDeduplicator.isDismissed(track, feedback.dismissedTrackUrls)) "Show this song again" else "Not interested")
             if (!track.artist.isNullOrBlank()) {
                 val blocked = normalizeArtistName(track.artist)?.let { it in feedback.dislikedArtists } == true
                 menu.add(if (blocked) "Unblock artist" else "Block artist")
