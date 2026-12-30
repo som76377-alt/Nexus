@@ -192,10 +192,11 @@ class InvidiousStreamProviderAdapter(
             .mapNotNull(thumbnails::optJSONObject)
             .firstNotNullOfOrNull { it.optString("url").takeIf(CatalogUrlValidator::isValidHttpsUrl) }
 
+        val metadata = TrackMetadataNormalizer.normalize(json.optString("title"), json.optString("author"))
         return ResolvedAudio(
             sourceUrl = JsonApiStreamProviderAdapter.youtubeUrl(videoId),
-            title = json.optString("title").takeIf(String::isNotBlank).orEmpty(),
-            artist = json.optString("author").takeIf(String::isNotBlank),
+            title = metadata.title,
+            artist = metadata.artist,
             thumbnailUrl = thumbnail,
             durationSeconds = json.optLong("lengthSeconds", -1L).takeIf { it >= 0L },
             audioUrl = selected.getString("url"),
