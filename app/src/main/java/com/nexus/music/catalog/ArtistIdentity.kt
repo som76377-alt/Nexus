@@ -50,6 +50,11 @@ internal object CatalogTrackDeduplicator {
         val firstArtist = normalizeArtistName(first.artist)
         val secondArtist = normalizeArtistName(second.artist)
         if (firstArtist != null && secondArtist != null && firstArtist != secondArtist) return false
+        if (firstArtist == null && secondArtist == null) {
+            val firstUploader = first.uploaderName?.trim()?.lowercase(Locale.ROOT)
+            val secondUploader = second.uploaderName?.trim()?.lowercase(Locale.ROOT)
+            if (firstUploader != null && secondUploader != null && firstUploader != secondUploader) return false
+        }
         val firstDuration = first.durationSeconds
         val secondDuration = second.durationSeconds
         return firstDuration == null || secondDuration == null ||
@@ -80,5 +85,5 @@ internal object CatalogTrackDeduplicator {
             .trim()
             .replace(Regex("\\s+"), " ")
 
-    private const val DURATION_TOLERANCE_SECONDS = 12L
+    private const val DURATION_TOLERANCE_SECONDS = 6L
 }
