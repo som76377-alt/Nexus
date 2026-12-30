@@ -304,10 +304,7 @@ class PdfBookReaderView(
         scope.launch {
             indices.forEach { index -> loadPageIntoCache(index, width) }
             curlView.post {
-                if (renderGeneration > 0) {
-                    curlView.setCurrentIndex(curlView.currentIndex)
-                    onReady?.invoke()
-                }
+                if (renderGeneration > 0) onReady?.invoke()
             }
         }
     }
