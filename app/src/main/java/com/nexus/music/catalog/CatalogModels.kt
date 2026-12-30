@@ -6,7 +6,9 @@ data class CatalogTrack(
     val artist: String?,
     val thumbnailUrl: String?,
     val durationSeconds: Long?,
-    val viewCount: Long?
+    val viewCount: Long?,
+    /** Channel/uploader identity, kept separate from the credited recording artist. */
+    val uploaderName: String? = null
 )
 
 /**
@@ -25,7 +27,8 @@ data class ResolvedAudio(
     /** Per-stream headers; device-local and never part of room state. */
     val requestHeaders: Map<String, String> = emptyMap(),
     /** Provider that produced this short-lived URL; used only for local retry selection. */
-    val provider: StreamProvider = StreamProvider.NEWPIPE
+    val provider: StreamProvider = StreamProvider.NEWPIPE,
+    val uploaderName: String? = null
 )
 
 /** Restrict provider-supplied headers to safe end-to-end request metadata. */
