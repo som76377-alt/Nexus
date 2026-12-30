@@ -2345,7 +2345,8 @@ class MainActivity : Activity() {
             artist = audio.artist,
             thumbnailUrl = audio.thumbnailUrl,
             durationSeconds = audio.durationSeconds,
-            viewCount = null
+            viewCount = null,
+            uploader = audio.uploader
         )
         libraryStore.recordPlayed(playedTrack)
         homeDiscoveryMemory.recordPlayed(playedTrack)
