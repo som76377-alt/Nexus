@@ -34,6 +34,8 @@ import android.widget.Toast
 import androidx.media3.common.Player
 import coil3.load
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.catalog.CatalogTrackDeduplicator
+import com.nexus.music.catalog.normalizeArtistName
 import com.nexus.music.blend.TasteProfileComputer
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
@@ -1742,11 +1744,15 @@ class MainActivity : Activity() {
     ): Set<String> {
         if (generation != recommendationsGeneration || isFinishing || isDestroyed) return emptySet()
         val renderedShelfIds = linkedSetOf<String>()
+        val forYouTracks = CatalogTrackDeduplicator.merge(forYou)
+        val alreadyDisplayed = forYouTracks.toMutableList()
         val shelfTracks = shelves.mapNotNull { shelf ->
-            val tracks = shelf.buckets.flatMap { bucketResults[it.id].orEmpty() }
+            val candidates = CatalogTrackDeduplicator.merge(shelf.buckets.flatMap { bucketResults[it.id].orEmpty() })
                 .filterNot { it.url in excludedIds }
-                .distinctBy { it.url }
-                .take(HOME_POOL_LIMIT)
+            val tracks = candidates.filter { candidate ->
+                alreadyDisplayed.none { CatalogTrackDeduplicator.isDuplicate(it, candidate) }
+            }.take(HOME_POOL_LIMIT)
+            alreadyDisplayed += tracks
             if (tracks.isEmpty()) {
                 null
             } else {
@@ -1754,7 +1760,7 @@ class MainActivity : Activity() {
                 shelf.title to tracks
             }
         }
-        renderRecommendationTiles(forYou, shelfTracks)
+        renderRecommendationTiles(forYouTracks, shelfTracks)
         return renderedShelfIds
     }
 
@@ -1763,8 +1769,7 @@ class MainActivity : Activity() {
         bucket: DiscoveryBucket
     ): List<CatalogTrack> {
         val results = searchCatalogSafely(catalog, bucket.query, bucket.scope)
-        return filterHomeCandidates(results, bucket)
-            .distinctBy { it.url }
+        return CatalogTrackDeduplicator.merge(filterHomeCandidates(results, bucket))
     }
 
     private suspend fun searchCatalogSafely(
@@ -2069,9 +2074,14 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setOnClickListener { startResolvingTrack(track) }
                 addView(text(track.title.ifBlank { "Untitled" }, 13f, primaryText, bold = true, maxLines = 2))
-                addView(text(track.artist ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
+                addView(text(track.artist ?: "Artist unknown", 11f, secondaryText, maxLines = 1).apply {
                     setPadding(0, dp(3), 0, 0)
                 })
+                track.uploaderName?.takeIf(String::isNotBlank)?.let { uploader ->
+                    addView(text("Uploader · $uploader", 10f, secondaryText, maxLines = 1).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                }
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
@@ -2128,9 +2138,14 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, 0, 0)
         }
         details.addView(text(track.title.ifBlank { "Untitled" }, 14f, primaryText, bold = true, maxLines = 2))
-        details.addView(text(track.artist ?: "Unknown artist", 12f, secondaryText, maxLines = 1).apply {
+        details.addView(text(track.artist ?: "Artist unknown", 12f, secondaryText, maxLines = 1).apply {
             setPadding(0, dp(5), 0, 0)
         })
+        track.uploaderName?.takeIf(String::isNotBlank)?.let { uploader ->
+            details.addView(text("Uploader · $uploader", 10f, secondaryText, maxLines = 1).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
         val metadata = listOfNotNull(
             track.durationSeconds?.takeIf { it >= 0 }?.let(CatalogFormatting::duration),
             track.viewCount?.takeIf { it >= 0 }?.let(CatalogFormatting::views)
@@ -2157,6 +2172,12 @@ class MainActivity : Activity() {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
+            val feedback = homeDiscoveryMemory.snapshot()
+            menu.add(if (CatalogTrackDeduplicator.isDismissed(track, feedback.dismissedTrackUrls)) "Show this song again" else "Not interested")
+            if (!track.artist.isNullOrBlank()) {
+                val blocked = normalizeArtistName(track.artist)?.let { it in feedback.dislikedArtists } == true
+                menu.add(if (blocked) "Unblock artist" else "Block artist")
+            }
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Save" -> {
@@ -2174,6 +2195,26 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
+                    "Not interested" -> {
+                        homeDiscoveryMemory.recordNotInterested(track)
+                        Toast.makeText(this@MainActivity, "This song will be hidden from recommendations.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Show this song again" -> {
+                        homeDiscoveryMemory.restoreTrack(track)
+                        Toast.makeText(this@MainActivity, "This song can appear in recommendations again.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Block artist" -> {
+                        homeDiscoveryMemory.recordArtistBlocked(track)
+                        Toast.makeText(this@MainActivity, "Artist blocked from recommendations.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Unblock artist" -> {
+                        homeDiscoveryMemory.unblockArtist(track)
+                        Toast.makeText(this@MainActivity, "Artist unblocked.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
                 }
                 true
             }
@@ -2305,7 +2346,8 @@ class MainActivity : Activity() {
             artist = audio.artist,
             thumbnailUrl = audio.thumbnailUrl,
             durationSeconds = audio.durationSeconds,
-            viewCount = null
+            viewCount = null,
+            uploaderName = audio.uploaderName
         )
         libraryStore.recordPlayed(playedTrack)
         homeDiscoveryMemory.recordPlayed(playedTrack)

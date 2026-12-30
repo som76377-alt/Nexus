@@ -46,7 +46,8 @@ class JsonApiStreamProviderAdapterTest {
             .resolveAudio("https://www.youtube.com/watch?v=abcdefghijk")
 
         assertEquals("Track", result.title)
-        assertEquals("Artist", result.artist)
+        assertTrue(result.artist == null)
+        assertEquals("Artist", result.uploaderName)
         assertEquals("https://media.example/audio.m4a", result.audioUrl)
         assertEquals(128000, result.averageBitrate)
         assertEquals("https://www.youtube.com/watch?v=abcdefghijk", result.sourceUrl)
@@ -66,10 +67,22 @@ class JsonApiStreamProviderAdapterTest {
 
         assertEquals(1, results.size)
         assertEquals("https://www.youtube.com/watch?v=abcdefghijk", results.single().url)
-        assertEquals("Artist", results.single().artist)
+        assertTrue(results.single().artist == null)
+        assertEquals("Artist", results.single().uploaderName)
         assertEquals("/api/v1/search?q=ambient%20music", server.takeRequest().path)
     }
 
+
+    @Test
+    fun pipedTopicSearchSeparatesArtistCreditFromUploader() = runBlocking {
+        server.enqueue(MockResponse().setBody(
+            """[{"type":"stream","url":"/watch?v=abcdefghijk","title":"Song title","uploader":"Singer Name - Topic","duration":180,"views":12}]"""
+        ))
+        val result = PipedStreamProviderAdapter(listOf(server.url("/").toString()))
+            .search("song", YoutubeSearchScope.EVERYTHING).single()
+        assertEquals("Singer Name", result.artist)
+        assertEquals("Singer Name - Topic", result.uploaderName)
+    }
 
     @Test
     fun malformedSearchJsonBecomesProviderResponseFailure() = runBlocking {

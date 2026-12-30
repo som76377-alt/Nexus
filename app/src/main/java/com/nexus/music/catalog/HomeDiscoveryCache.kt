@@ -62,14 +62,15 @@ internal object HomeDiscoveryCacheCodec {
                 encodeValue(track.artist),
                 encodeValue(track.thumbnailUrl),
                 encodeValue(track.durationSeconds?.toString()),
-                encodeValue(track.viewCount?.toString())
+                encodeValue(track.viewCount?.toString()),
+                encodeValue(track.uploaderName)
             ).joinToString(".")
         }
 
     private fun decodeTracks(value: String): List<CatalogTrack> =
         if (value.isEmpty()) emptyList() else value.split(";").mapNotNull { row ->
             val fields = row.split(".")
-            if (fields.size != 6) return@mapNotNull null
+            if (fields.size != 6 && fields.size != 7) return@mapNotNull null
             val values = fields.map(::decodeValue)
             val url = values[0] ?: return@mapNotNull null
             val title = values[1] ?: return@mapNotNull null
@@ -79,7 +80,8 @@ internal object HomeDiscoveryCacheCodec {
                 artist = values[2],
                 thumbnailUrl = values[3],
                 durationSeconds = values[4]?.toLongOrNull(),
-                viewCount = values[5]?.toLongOrNull()
+                viewCount = values[5]?.toLongOrNull(),
+                uploaderName = values.getOrNull(6)
             )
         }
 

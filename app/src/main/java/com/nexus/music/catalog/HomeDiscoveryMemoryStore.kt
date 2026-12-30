@@ -11,6 +11,29 @@ internal data class HomeDiscoveryMemory(
     val recommendedTrackUrls: Set<String>
 )
 
+/** Pure, reversible feedback transitions shared by persistence and unit tests. */
+internal object HomeDiscoveryFeedback {
+    fun dismissTrack(memory: HomeDiscoveryMemory, track: CatalogTrack) =
+        memory.copy(dismissedTrackUrls = (memory.dismissedTrackUrls + track.url + CatalogTrackDeduplicator.dismissalKeys(track)).takeLast(MAX_TRACKS))
+
+    fun restoreTrack(memory: HomeDiscoveryMemory, track: CatalogTrack) =
+        memory.copy(dismissedTrackUrls = memory.dismissedTrackUrls - track.url - CatalogTrackDeduplicator.dismissalKeys(track))
+
+    fun blockArtist(memory: HomeDiscoveryMemory, track: CatalogTrack): HomeDiscoveryMemory {
+        val artist = normalizeArtistName(track.artist) ?: return memory
+        return memory.copy(dislikedArtists = (memory.dislikedArtists + artist).takeLast(MAX_ARTISTS))
+    }
+
+    fun unblockArtist(memory: HomeDiscoveryMemory, track: CatalogTrack): HomeDiscoveryMemory {
+        val artist = normalizeArtistName(track.artist) ?: return memory
+        return memory.copy(dislikedArtists = memory.dislikedArtists - artist)
+    }
+
+    private fun Set<String>.takeLast(limit: Int): Set<String> = toList().takeLast(limit).toSet()
+    private const val MAX_ARTISTS = 80
+    private const val MAX_TRACKS = 500
+}
+
 /** Local-only recommendation memory. Temporary audio stream URLs are never stored. */
 internal class HomeDiscoveryMemoryStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
@@ -31,15 +54,25 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             .sortedByDescending { it.value }.take(MAX_ARTISTS).associate { it.toPair() }))
     }
 
+    /** Hides one song only; artist feedback is a separate action. */
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        val dismissed = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        val disliked = normalizeArtistName(track.artist)?.let { current.dislikedArtists + it }
-            ?: current.dislikedArtists
-        writeMemory(current.copy(
-            dismissedTrackUrls = dismissed,
-            dislikedArtists = disliked.takeLastSet(MAX_ARTISTS)
-        ))
+        writeMemory(HomeDiscoveryFeedback.dismissTrack(current, track))
+    }
+
+    fun restoreTrack(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        writeMemory(HomeDiscoveryFeedback.restoreTrack(current, track))
+    }
+
+    fun recordArtistBlocked(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        writeMemory(HomeDiscoveryFeedback.blockArtist(current, track))
+    }
+
+    fun unblockArtist(track: CatalogTrack) = synchronized(lock) {
+        val current = readMemory()
+        writeMemory(HomeDiscoveryFeedback.unblockArtist(current, track))
     }
 
     fun recordRecommended(tracks: List<CatalogTrack>) = synchronized(lock) {
@@ -62,7 +95,11 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         HomeDiscoveryMemory(
             playedArtistWeights = weights,
             dismissedTrackUrls = root.optJSONArray("dismissed_tracks").toStringSet(),
-            dislikedArtists = root.optJSONArray("disliked_artists").toStringSet(),
+            // v1 populated disliked_artists as a side effect of Not interested.
+            // Those legacy values were not explicit artist blocks and must not survive the split.
+            dislikedArtists = if (root.optInt("feedback_schema_version", 1) >= 2) {
+                root.optJSONArray("disliked_artists").toStringSet()
+            } else emptySet(),
             recommendedTrackUrls = root.optJSONArray("recommended_tracks").toStringSet()
         )
     }.getOrDefault(HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet()))
@@ -71,6 +108,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         val weights = JSONObject()
         memory.playedArtistWeights.forEach { (artist, weight) -> weights.put(artist, weight) }
         val root = JSONObject()
+            .put("feedback_schema_version", 2)
             .put("played_artist_weights", weights)
             .put("dismissed_tracks", memory.dismissedTrackUrls.toJsonArray())
             .put("disliked_artists", memory.dislikedArtists.toJsonArray())
@@ -101,5 +139,5 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
 }
 
 internal fun normalizeArtistName(value: String?): String? =
-    value?.trim()?.lowercase()
+    value?.trim()?.lowercase(java.util.Locale.ROOT)
         ?.takeIf { it.isNotEmpty() && it !in setOf("unknown artist", "various artists", "unknown", "n/a") }
