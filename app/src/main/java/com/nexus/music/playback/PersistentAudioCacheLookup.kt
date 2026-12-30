@@ -115,7 +115,8 @@ internal class PersistentAudioCacheLookup(context: Context) : AudioCacheLookup {
     private data class Entry(
         val videoId: String, val itag: String, val title: String, val artist: String?,
         val thumbnailUrl: String?, val mimeType: String?, val durationMs: Long,
-        val averageBitrate: Int?, val audioUrl: String, val expiryEpochMs: Long, val provider: StreamProvider,
+        val averageBitrate: Int?, val audioUrl: String, val expiryEpochMs: Long, val cachedAtMs: Long,
+        val provider: StreamProvider,
         val networkHandle: String?, val requestHeaders: Map<String, String>
     ) {
         fun toAudio() = ResolvedAudio(
