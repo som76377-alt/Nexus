@@ -12,16 +12,21 @@ internal object TrackMetadataNormalizer {
         val cleanTitle = title.trim().replace(Regex("\\s+"), " ")
         val uploader = channelTitle?.trim()?.takeIf(String::isNotBlank)
         val channelArtist = uploader?.let(::artistFromChannelMarker)
-        val titleArtist = artistFromTitle(cleanTitle)
-        val displayTitle = titleArtist?.let { artist ->
-            cleanTitle.replaceFirst(
-                Regex("^" + Regex.escape(artist) + "\\s*[-–—:]\\s*", RegexOption.IGNORE_CASE),
-                ""
-            ).trim()
-        }?.takeIf(String::isNotBlank) ?: cleanTitle
+        val split = channelArtist?.let { confirmedArtist ->
+            val sides = Regex("^(.{2,120}?)\\s+[-–—]\\s+(.{2,160})$").matchEntire(cleanTitle)
+            sides?.let {
+                val left = it.groupValues[1].trim()
+                val right = it.groupValues[2].trim()
+                when {
+                    sameArtist(left, confirmedArtist) -> confirmedArtist to right
+                    sameArtist(right, confirmedArtist) -> confirmedArtist to left
+                    else -> null
+                }
+            }
+        }
         return Metadata(
-            title = displayTitle,
-            artist = titleArtist ?: channelArtist,
+            title = split?.second ?: cleanTitle,
+            artist = split?.first ?: channelArtist,
             uploader = uploader
         )
     }
@@ -41,29 +46,23 @@ internal object TrackMetadataNormalizer {
     }
 
     private fun artistFromChannelMarker(channel: String): String? {
-        val topic = Regex("(?i)\\s*[-–—]\\s*topic\\s*$")
-        val vevo = Regex("(?i)\\s*vevo\\s*$")
-        val value = when {
-            topic.containsMatchIn(channel) -> topic.replace(channel, "")
-            vevo.containsMatchIn(channel) -> vevo.replace(channel, "")
-            else -> return null
-        }.trim().trimEnd('-', '–', '—', ' ')
-        return normalizeArtistName(value)?.takeIf { it.length >= 2 }?.let { value }
+        val markerPatterns = listOf(
+            Regex("(?i)\\s*[-–—]\\s*topic\\s*$"),
+            Regex("(?i)\\s*vevo\\s*$"),
+            Regex("(?i)\\s*[-–—]?\\s*official(?:\\s+artist\\s+channel)?\\s*$")
+        )
+        val value = markerPatterns.firstNotNullOfOrNull { marker ->
+            if (marker.containsMatchIn(channel)) marker.replace(channel, "").trim()
+            else null
+        } ?: return null
+        return value.takeIf { it.length >= 2 }
     }
 
-    private fun artistFromTitle(title: String): String? {
-        val match = Regex("^(.{2,80}?)\\s+[-–—]\\s+(.{2,120})$").matchEntire(title) ?: return null
-        val candidate = match.groupValues[1].trim()
-        if (candidate.contains("official", ignoreCase = true) ||
-            candidate.equals("lyrics", ignoreCase = true) ||
-            candidate.equals("audio", ignoreCase = true)
-        ) return null
-        return normalizeArtistName(candidate)?.takeIf { it.length >= 2 }?.let { candidate }
-    }
+    private fun sameArtist(candidate: String, confirmedArtist: String): Boolean =
+        normalizeText(candidate) == normalizeText(confirmedArtist)
 
     private fun normalizeText(value: String): String =
         value.lowercase()
-            .replace(Regex("\\[[^]]*]"), " ")
             .replace(Regex("\\([^)]*(official|lyrics|audio|video)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
