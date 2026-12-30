@@ -17,7 +17,7 @@ class HomeDiscoveryFeedbackTest {
     private val memory = HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet())
 
     @Test fun dismissingOneSongDoesNotBlockItsArtistOrOtherSongs() {
-        val dismissed = memory.copy(dismissedTrackUrls = setOf(track.url))
+        val dismissed = HomeDiscoveryFeedback.dismissTrack(memory, track)
         val ranked = HomeDiscoveryEngine.rankTracks(
             listOf(track, otherSong), dismissed, emptyList(), emptyList(), seed = 1L
         )
@@ -26,7 +26,7 @@ class HomeDiscoveryFeedbackTest {
     }
 
     @Test fun artistBlockingHidesAllSongsByThatArtistWithoutDismissingTracks() {
-        val blocked = memory.copy(dislikedArtists = setOf("artist"))
+        val blocked = HomeDiscoveryFeedback.blockArtist(memory, track)
         val ranked = HomeDiscoveryEngine.rankTracks(
             listOf(track, otherSong), blocked, emptyList(), emptyList(), seed = 1L
         )
@@ -35,9 +35,11 @@ class HomeDiscoveryFeedbackTest {
     }
 
     @Test fun bothFeedbackTypesCanBeUndoneIndependently() {
-        val both = memory.copy(dismissedTrackUrls = setOf(track.url), dislikedArtists = setOf("artist"))
-        val restoreSong = both.copy(dismissedTrackUrls = both.dismissedTrackUrls - track.url)
-        val unblockArtist = both.copy(dislikedArtists = both.dislikedArtists - "artist")
+        val both = HomeDiscoveryFeedback.blockArtist(
+            HomeDiscoveryFeedback.dismissTrack(memory, track), track
+        )
+        val restoreSong = HomeDiscoveryFeedback.restoreTrack(both, track)
+        val unblockArtist = HomeDiscoveryFeedback.unblockArtist(both, track)
         assertTrue(track.url !in restoreSong.dismissedTrackUrls)
         assertTrue("artist" in restoreSong.dislikedArtists)
         assertTrue(track.url in unblockArtist.dismissedTrackUrls)
