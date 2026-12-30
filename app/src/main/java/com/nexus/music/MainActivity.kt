@@ -2215,8 +2215,7 @@ class MainActivity : Activity() {
             .setMessage("Only this card is hidden. The artist remains in your recommendations.")
             .setPositiveButton("Undo") { _, _ ->
                 homeDiscoveryMemory.undoNotInterested(track)
-                dismissedRecommendationPlacements.remove(track.url)
-                restoreRecommendationCards(removed)
+                restoreRecommendationCards(dismissedRecommendationPlacements.remove(track.url).orEmpty())
             }
             .setNegativeButton("Done", null)
             .show()
@@ -2235,8 +2234,7 @@ class MainActivity : Activity() {
             .setMessage("Songs attributed to ${track.artist} will be filtered from recommendations. Other artists are unaffected.")
             .setPositiveButton("Undo") { _, _ ->
                 homeDiscoveryMemory.undoBlockArtist(track)
-                blockedRecommendationPlacements.remove(artistKey)
-                restoreRecommendationCards(removed)
+                restoreRecommendationCards(blockedRecommendationPlacements.remove(artistKey).orEmpty())
             }
             .setNegativeButton("Done", null)
             .show()
