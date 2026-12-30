@@ -22,6 +22,46 @@ class PlaybackRecoveryRetryPolicyTest {
     }
 
     @Test
+    fun moreThanThreeSeparateDropsOnOneSongGetFreshBudgetsAfterTenSecondsPlaying() {
+        val gate = NetworkRecoveryRetryGate()
+        val successfulPlayback = SuccessfulPlaybackRetryBudget()
+
+        repeat(4) { drop ->
+            assertEquals(500L, gate.nextDelayMs("same-song"))
+            assertEquals(1_000L, gate.nextDelayMs("same-song"))
+            assertEquals(2_000L, gate.nextDelayMs("same-song"))
+            assertEquals(null, gate.nextDelayMs("same-song"))
+
+            val start = drop * 20_000L
+            assertFalse(successfulPlayback.update("same-song", true, start))
+            assertFalse(successfulPlayback.update("same-song", true, start + 9_999L))
+            assertTrue(successfulPlayback.update("same-song", true, start + 10_000L))
+            gate.reset("same-song")
+        }
+        assertEquals(500L, gate.nextDelayMs("same-song"))
+    }
+
+    @Test
+    fun interruptedPlaybackDoesNotResetRetryBudget() {
+        val gate = NetworkRecoveryRetryGate()
+        val successfulPlayback = SuccessfulPlaybackRetryBudget()
+        assertEquals(500L, gate.nextDelayMs("same-song"))
+        assertFalse(successfulPlayback.update("same-song", true, 0L))
+        assertFalse(successfulPlayback.update("same-song", false, 9_000L))
+        assertFalse(successfulPlayback.update("same-song", true, 10_000L))
+        assertEquals(1_000L, gate.nextDelayMs("same-song"))
+    }
+
+    @Test
+    fun freshUrlFetchNetworkErrorsAreRecognizedThroughCauseChain() {
+        assertTrue(NetworkFetchFailurePolicy.isTransient(java.net.SocketException("reset")))
+        assertTrue(NetworkFetchFailurePolicy.isTransient(java.net.SocketTimeoutException("timeout")))
+        assertTrue(NetworkFetchFailurePolicy.isTransient(java.io.IOException("io")))
+        assertTrue(NetworkFetchFailurePolicy.isTransient(IllegalStateException("wrapped", java.io.IOException("io"))))
+        assertFalse(NetworkFetchFailurePolicy.isTransient(IllegalArgumentException("not a network failure")))
+    }
+
+    @Test
     fun trackTransitionDropsOldNetworkRetryState() {
         val gate = NetworkRecoveryRetryGate()
         assertEquals(500L, gate.nextDelayMs("track-a"))
