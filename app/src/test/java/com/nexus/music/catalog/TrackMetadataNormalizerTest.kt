@@ -37,7 +37,7 @@ class TrackMetadataNormalizerTest {
     fun doesNotGuessArtistFromAlbumHyphenatedTitleWithoutChannelConfirmation() {
         val metadata = TrackMetadataNormalizer.normalize("Tum Hi Ho - Aashiqui 2", "Arijit Singh - Topic")
         assertEquals("Tum Hi Ho - Aashiqui 2", metadata.title)
-        assertEquals("Arijit Singh", metadata.artist)
+        assertEquals(null, metadata.artist)
     }
 
     @Test
