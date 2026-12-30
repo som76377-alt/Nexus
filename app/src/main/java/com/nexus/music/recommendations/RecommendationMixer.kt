@@ -2,6 +2,7 @@ package com.nexus.music.recommendations
 
 import android.content.Context
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.catalog.CatalogTrackDeduplicator
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -80,7 +81,7 @@ object RecommendationMixer {
                 }
             }
         }
-        return result.take(limit)
+        return CatalogTrackDeduplicator.merge(result).take(limit)
     }
 }
 
