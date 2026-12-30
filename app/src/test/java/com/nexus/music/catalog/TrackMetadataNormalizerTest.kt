@@ -1,6 +1,7 @@
 package com.nexus.music.catalog
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class TrackMetadataNormalizerTest {
@@ -21,6 +22,7 @@ class TrackMetadataNormalizerTest {
     fun artistTitlePrefixSuppliesArtistWhenChannelIsOnlyUploader() {
         val metadata = TrackMetadataNormalizer.normalize("Artist Name - Song title", "Music Label")
         assertEquals("Artist Name", metadata.artist)
+        assertEquals("Song title", metadata.title)
         assertEquals("Music Label", metadata.uploader)
     }
 
@@ -29,6 +31,14 @@ class TrackMetadataNormalizerTest {
         val metadata = TrackMetadataNormalizer.normalize("Song title", "Random Reuploader")
         assertEquals(null, metadata.artist)
         assertEquals("Random Reuploader", metadata.uploader)
+    }
+
+    @Test
+    fun unknownArtistAndUploaderDoNotCollapseDifferentVideos() {
+        assertNotEquals(
+            TrackMetadataNormalizer.identityKey("Same title", null, null, "video-a"),
+            TrackMetadataNormalizer.identityKey("Same title", null, null, "video-b")
+        )
     }
 
     @Test
