@@ -34,6 +34,7 @@ import android.widget.Toast
 import androidx.media3.common.Player
 import coil3.load
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.catalog.normalizeArtistName
 import com.nexus.music.blend.TasteProfileComputer
 import com.nexus.music.library.LocalLibraryStore
 import com.nexus.music.ui.LibraryView
@@ -2157,6 +2158,12 @@ class MainActivity : Activity() {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
+            val feedback = homeDiscoveryMemory.snapshot()
+            menu.add(if (track.url in feedback.dismissedTrackUrls) "Show this song again" else "Not interested")
+            if (!track.artist.isNullOrBlank()) {
+                val blocked = normalizeArtistName(track.artist) in feedback.dislikedArtists
+                menu.add(if (blocked) "Unblock artist" else "Block artist")
+            }
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Save" -> {
@@ -2174,6 +2181,26 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
+                    "Not interested" -> {
+                        homeDiscoveryMemory.recordNotInterested(track)
+                        Toast.makeText(this@MainActivity, "This song will be hidden from recommendations.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Show this song again" -> {
+                        homeDiscoveryMemory.restoreTrack(track)
+                        Toast.makeText(this@MainActivity, "This song can appear in recommendations again.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Block artist" -> {
+                        homeDiscoveryMemory.recordArtistBlocked(track)
+                        Toast.makeText(this@MainActivity, "Artist blocked from recommendations.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Unblock artist" -> {
+                        homeDiscoveryMemory.unblockArtist(track)
+                        Toast.makeText(this@MainActivity, "Artist unblocked.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
                 }
                 true
             }
@@ -2305,7 +2332,8 @@ class MainActivity : Activity() {
             artist = audio.artist,
             thumbnailUrl = audio.thumbnailUrl,
             durationSeconds = audio.durationSeconds,
-            viewCount = null
+            viewCount = null,
+            uploaderName = audio.uploaderName
         )
         libraryStore.recordPlayed(playedTrack)
         homeDiscoveryMemory.recordPlayed(playedTrack)
