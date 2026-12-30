@@ -79,6 +79,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
 
     private fun readMemory(): HomeDiscoveryMemory = runCatching {
         val root = JSONObject(preferences.getString(KEY, "{}") ?: "{}")
+        val legacyArtistDismissals = root.optInt("schema_version", 1) < 2
         val weightsJson = root.optJSONObject("played_artist_weights") ?: JSONObject()
         val weights = buildMap {
             val keys = weightsJson.keys()
@@ -91,7 +92,10 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         HomeDiscoveryMemory(
             playedArtistWeights = weights,
             dismissedTrackUrls = root.optJSONArray("dismissed_tracks").toStringSet(),
-            dislikedArtists = root.optJSONArray("disliked_artists").toStringSet(),
+            // v1 conflated "Not interested" with artist blocking. No explicit block action
+            // existed in v1, so clear those inferred blocks rather than preserve false positives.
+            dislikedArtists = if (legacyArtistDismissals) emptySet()
+                else root.optJSONArray("disliked_artists").toStringSet(),
             recommendedTrackUrls = root.optJSONArray("recommended_tracks").toStringSet(),
             dismissedTrackIdentityKeys = root.optJSONArray("dismissed_track_identities").toStringSet()
         )
@@ -101,6 +105,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         val weights = JSONObject()
         memory.playedArtistWeights.forEach { (artist, weight) -> weights.put(artist, weight) }
         val root = JSONObject()
+            .put("schema_version", 2)
             .put("played_artist_weights", weights)
             .put("dismissed_tracks", memory.dismissedTrackUrls.toJsonArray())
             .put("disliked_artists", memory.dislikedArtists.toJsonArray())
