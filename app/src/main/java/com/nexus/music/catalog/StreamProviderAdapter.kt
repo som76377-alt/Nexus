@@ -119,16 +119,18 @@ class NewPipeStreamProviderAdapter(
                 val selected = AudioStreamSelector.bestPlayable(info.audioStreams, preferLowBitrate())
                     ?: throw ProviderContentException("No directly playable audio stream was returned for this item.")
 
+                val metadata = TrackMetadataNormalizer.normalize(info.name, info.uploaderName)
                 ResolvedAudio(
                     sourceUrl = canonicalSourceUrl,
-                    title = info.name,
-                    artist = info.uploaderName?.takeIf(String::isNotBlank),
+                    title = metadata.title,
+                    artist = metadata.artist,
                     thumbnailUrl = info.thumbnails.firstOrNull()?.url
                         ?.takeIf(CatalogUrlValidator::isValidHttpsUrl),
                     durationSeconds = info.duration.takeIf { it >= 0L },
                     audioUrl = selected.content,
                     averageBitrate = selected.averageBitrate.takeIf { it > 0 },
-                    mimeType = selected.format?.mimeType
+                    mimeType = selected.format?.mimeType,
+                    uploader = metadata.uploader
                 )
             }
         } catch (error: ParsingException) {
