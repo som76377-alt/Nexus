@@ -253,7 +253,7 @@ class SearchSession internal constructor(
 
             page.items.forEach { track ->
                 val videoId = track.videoId ?: return@forEach
-                if (videoId !in seenVideoIds && current.items.size + newItems.size < maxItems) {
+                if (videoId !in seenVideoIds && mergedItems.size < maxItems) {
                     seenVideoIds.add(videoId)
                     newItems += track
                 }
