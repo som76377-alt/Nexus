@@ -133,7 +133,7 @@ internal object HomeDiscoveryEngine {
 
         val remaining = CatalogTrackDeduplicator.merge(tracks).asSequence()
             .filterNot { track ->
-                track.url in memory.dismissedTrackUrls ||
+                CatalogTrackDeduplicator.isDismissed(track, memory.dismissedTrackUrls) ||
                     normalizeArtistName(track.artist)?.let { it in memory.dislikedArtists } == true
             }
             .toMutableList()
