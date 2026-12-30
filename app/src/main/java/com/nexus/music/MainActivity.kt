@@ -2069,7 +2069,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setOnClickListener { startResolvingTrack(track) }
                 addView(text(track.title.ifBlank { "Untitled" }, 13f, primaryText, bold = true, maxLines = 2))
-                addView(text(track.artist ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
+                addView(text(track.artist ?: track.uploader ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
                     setPadding(0, dp(3), 0, 0)
                 })
             },
@@ -2157,6 +2157,10 @@ class MainActivity : Activity() {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
+            menu.add(if (homeDiscoveryMemory.isNotInterested(track)) "Undo Not interested" else "Not interested")
+            if (track.artist != null) {
+                menu.add(if (homeDiscoveryMemory.isArtistBlocked(track)) "Unblock artist" else "Block artist")
+            }
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Save" -> {
@@ -2174,6 +2178,27 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
+                    "Not interested" -> {
+                        homeDiscoveryMemory.recordNotInterested(track)
+                        Toast.makeText(this@MainActivity, "Song hidden. You can undo this from its menu.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Undo Not interested" -> {
+                        homeDiscoveryMemory.undoNotInterested(track)
+                        Toast.makeText(this@MainActivity, "Song restored.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
+                    "Block artist" -> {
+                        if (homeDiscoveryMemory.recordBlockArtist(track)) {
+                            Toast.makeText(this@MainActivity, "Artist blocked. Undo from this menu.", Toast.LENGTH_SHORT).show()
+                            loadHomeShelves(reroll = true)
+                        }
+                    }
+                    "Unblock artist" -> {
+                        homeDiscoveryMemory.undoBlockArtist(track)
+                        Toast.makeText(this@MainActivity, "Artist unblocked.", Toast.LENGTH_SHORT).show()
+                        loadHomeShelves(reroll = true)
+                    }
                 }
                 true
             }
