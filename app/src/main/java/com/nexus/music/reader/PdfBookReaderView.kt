@@ -61,6 +61,7 @@ class PdfBookReaderView(
     private var title = "PDF book"
     private var syncStatus: String? = null
     private var remoteTargetIndex: Int? = null
+    private var suppressNextPageChange = false
     private var lastRenderWidth = 0
 
     private val pageProvider = object : CurlTextureView.PageProvider {
@@ -150,7 +151,9 @@ class PdfBookReaderView(
                 override fun onCurrentIndexChanged(view: CurlTextureView, currentIndex: Int) {
                     if (currentIndex !in 0 until pageCount) return
                     val remote = remoteTargetIndex
-                    if (remote != null && currentIndex == remote) {
+                    if (suppressNextPageChange) {
+                        suppressNextPageChange = false
+                    } else if (remote != null && currentIndex == remote) {
                         remoteTargetIndex = null
                     } else if (remote == null) {
                         onUserPageChanged(currentIndex + 1)
@@ -234,6 +237,7 @@ class PdfBookReaderView(
                 curlView.pageProvider = pageProvider
                 prefetchAround(currentPage - 1, lastRenderWidth) {
                     if (generation == renderGeneration) {
+                        suppressNextPageChange = true
                         curlView.setCurrentIndex(currentPage - 1)
                         pageNumber.setText(currentPage.toString())
                         updateStatus()
