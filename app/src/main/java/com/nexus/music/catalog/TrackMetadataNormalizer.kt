@@ -21,14 +21,15 @@ internal object TrackMetadataNormalizer {
     }
 
     /** Stable key shared by alternate uploads of the same named recording. */
-    fun identityKey(title: String, artist: String?): String {
+    fun identityKey(title: String, artist: String?, uploader: String? = null): String {
         var normalizedTitle = normalizeText(title)
         val normalizedArtist = normalizeArtistName(artist)
+        val normalizedUploader = normalizeArtistName(uploader)
         if (normalizedArtist != null) {
             val prefix = Regex("^" + Regex.escape(normalizedArtist) + "\\s*[-–—:]\\s*", RegexOption.IGNORE_CASE)
             normalizedTitle = normalizedTitle.replace(prefix, "")
         }
-        return (normalizedArtist.orEmpty() + "|" + normalizedTitle).trim('|')
+        return ((normalizedArtist ?: "uploader:" + normalizedUploader.orEmpty()) + "|" + normalizedTitle).trim('|')
     }
 
     private fun artistFromChannelMarker(channel: String): String? {
