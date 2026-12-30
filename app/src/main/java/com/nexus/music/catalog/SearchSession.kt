@@ -253,7 +253,7 @@ class SearchSession internal constructor(
 
             page.items.forEach { track ->
                 val videoId = track.videoId ?: return@forEach
-                if (videoId !in seenVideoIds && mergedItems.size < maxItems) {
+                if (videoId !in seenVideoIds && current.items.size + newItems.size < maxItems) {
                     seenVideoIds.add(videoId)
                     newItems += track
                 }
@@ -270,7 +270,7 @@ class SearchSession internal constructor(
                 page.nextCursor != null &&
                 pageNumber < maxPagesPerSource &&
                 noNewPages < maxConsecutiveNoNewPages &&
-                current.items.size + newItems.size < maxItems
+                mergedItems.size < maxItems
 
             sourceProgress[source.provider] = SourceProgress(
                 cursor = page.nextCursor.takeIf { canContinue },
