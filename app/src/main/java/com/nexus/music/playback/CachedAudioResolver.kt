@@ -45,10 +45,14 @@ internal class CachedAudioResolver(
         if (tracing) NexusPerformance.event(trace!!, "audio_cache_fresh_url_lookup_begin")
         val freshUrl = if (constrainedNetwork) null else cache.freshUrl(sourceUrl, now)
         if (tracing) {
+            val cacheResult = if (constrainedNetwork) "bypassed_constrained_network"
+                else if (freshUrl == null) "miss" else "hit"
+            val cachedStreamDetails = freshUrl?.let {
+                " provider=" + it.provider.key + " request_header_count=" + it.requestHeaders.size
+            }.orEmpty()
             NexusPerformance.event(trace!!, "audio_cache_fresh_url_lookup_complete",
                 "duration_ms=" + (NexusPerformance.nowMs() - stageStartedAt) +
-                    " result=" + if (constrainedNetwork) "bypassed_constrained_network"
-                    else if (freshUrl == null) "miss" else "hit")
+                    " result=" + cacheResult + cachedStreamDetails)
         }
         freshUrl?.let { return it }
 

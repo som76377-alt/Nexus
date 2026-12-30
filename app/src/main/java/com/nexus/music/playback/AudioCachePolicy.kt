@@ -65,6 +65,16 @@ internal object AudioCachePolicy {
     fun isUrlFresh(expiryEpochMs: Long, nowEpochMs: Long): Boolean =
         expiryEpochMs - STALE_EARLY_MS > nowEpochMs
 
+    fun canReuseUrl(
+        provider: com.nexus.music.catalog.StreamProvider,
+        expiryEpochMs: Long,
+        nowEpochMs: Long,
+        cachedNetworkHandle: String?,
+        currentNetworkHandle: String?
+    ): Boolean = isUrlFresh(expiryEpochMs, nowEpochMs) &&
+        (provider != com.nexus.music.catalog.StreamProvider.NEWPIPE ||
+            (!cachedNetworkHandle.isNullOrBlank() && cachedNetworkHandle == currentNetworkHandle))
+
     /** Unknown length is never treated as a complete offline entry. */
     fun isFullyCached(contentLength: Long, cachedLength: Long): Boolean =
         contentLength > 0L && cachedLength >= contentLength
