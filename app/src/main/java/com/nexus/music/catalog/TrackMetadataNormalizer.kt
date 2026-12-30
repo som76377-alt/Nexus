@@ -3,7 +3,8 @@ package com.nexus.music.catalog
 /**
  * Separates the creator/uploader channel from the artist represented by a track.
  * Channel names are not treated as artists unless they carry an explicit YouTube
- * artist marker (Topic/VEVO); a clear "Artist - Title" title is also authoritative.
+ * artist marker (Topic/VEVO/Official). A hyphenated title is split only when
+ * one side exactly matches that channel-confirmed artist.
  */
 internal object TrackMetadataNormalizer {
     data class Metadata(val title: String, val artist: String?, val uploader: String?)
