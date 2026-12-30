@@ -261,6 +261,7 @@ class PlaybackService : MediaSessionService() {
         val failedProvidersBySource = mutableMapOf<String, MutableSet<StreamProvider>>()
         val freshNewPipeRetryGate = FreshNewPipeRetryGate()
         val networkRecoveryRetryGate = NetworkRecoveryRetryGate()
+        val successfulPlaybackRetryBudget = SuccessfulPlaybackRetryBudget()
         val bufferingFreshUrlGate = BufferingFreshUrlGate()
         var bufferingRecoveryJob: Job? = null
         var activeRecoverySource: String? = null
@@ -390,7 +391,12 @@ class PlaybackService : MediaSessionService() {
                 try {
                     // A 403 invalidates both the failed byte-cache entry and its persisted URL metadata.
                     audioCacheLookup.evictFailed(sourceUrl, failedStreamUrl)
-                    val fresh = catalog.resolveAudioFromProvider(sourceUrl, StreamProvider.NEWPIPE)
+                    val fresh = NetworkFetchFailurePolicy.fetchWithBackoff(
+                        sourceUrl = sourceUrl,
+                        gate = networkRecoveryRetryGate
+                    ) {
+                        catalog.resolveAudioFromProvider(sourceUrl, StreamProvider.NEWPIPE)
+                    }
                     if (localStreamRecovery.replaceResolved(sourceUrl, fresh, resumePositionMs, resumeWhenReady)) {
                         PlaybackRecoveryTrace.record(
                             "fresh_newpipe_retry_succeeded provider=newpipe",
@@ -479,7 +485,12 @@ class PlaybackService : MediaSessionService() {
                 if (exoPlayer.currentMediaItem?.mediaId != sourceUrl) return@launch
                 try {
                     audioCacheLookup.evictFailed(sourceUrl, failedStreamUrl)
-                    val fresh = catalog.resolveAudioFromProvider(sourceUrl, provider)
+                    val fresh = NetworkFetchFailurePolicy.fetchWithBackoff(
+                        sourceUrl = sourceUrl,
+                        gate = networkRecoveryRetryGate
+                    ) {
+                        catalog.resolveAudioFromProvider(sourceUrl, provider)
+                    }
                     if (localStreamRecovery.replaceResolved(sourceUrl, fresh, resumePositionMs, resumeWhenReady)) {
                         PlaybackRecoveryTrace.record(
                             "fresh_stream_url_retry_succeeded reason=${reason} provider=${provider.key}",
@@ -626,6 +637,7 @@ class PlaybackService : MediaSessionService() {
                 bufferingRecoveryJob?.cancel()
                 bufferingRecoveryJob = null
                 networkRecoveryRetryGate.retainOnly(currentSource)
+                successfulPlaybackRetryBudget.retainOnly(currentSource)
                 bufferingFreshUrlGate.retainOnly(currentSource)
                 val isRecoveryReplacement = recoveryReplacementMediaId == currentSource
                 if (isRecoveryReplacement) {
@@ -811,12 +823,24 @@ class PlaybackService : MediaSessionService() {
         // Sampling on the player service keeps background audio sessions observable.
         serviceScope.launch {
             while (isActive) {
+                val sampleTimeMs = SystemClock.elapsedRealtime()
                 playbackListeningTracker.sample(
                     isPlaying = exoPlayer.isPlaying,
                     positionMs = exoPlayer.currentPosition,
-                    elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+                    elapsedRealtimeMs = sampleTimeMs,
                     durationMs = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
                 )
+                val sourceUrl = exoPlayer.currentMediaItem?.mediaId.orEmpty()
+                if (sourceUrl.isNotBlank() &&
+                    successfulPlaybackRetryBudget.update(sourceUrl, exoPlayer.isPlaying, sampleTimeMs)
+                ) {
+                    networkRecoveryRetryGate.reset(sourceUrl)
+                    PlaybackRecoveryTrace.record(
+                        "network_retry_budget_reset afterSuccessfulPlaybackMs=10000",
+                        exoPlayer.playbackState,
+                        exoPlayer.playWhenReady
+                    )
+                }
                 delay(1_000L)
             }
         }
