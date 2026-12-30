@@ -60,6 +60,25 @@ internal class SuccessfulPlaybackRetryBudget(
 }
 
 internal object NetworkFetchFailurePolicy {
+    suspend fun <T> fetchWithBackoff(
+        sourceUrl: String,
+        gate: NetworkRecoveryRetryGate,
+        wait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+        fetch: suspend () -> T
+    ): T {
+        while (true) {
+            try {
+                return fetch()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!isTransient(error)) throw error
+                val delayMs = gate.nextDelayMs(sourceUrl) ?: throw error
+                wait(delayMs)
+            }
+        }
+    }
+
     fun isTransient(error: Throwable): Boolean {
         val seen = mutableSetOf<Throwable>()
         var current: Throwable? = error
