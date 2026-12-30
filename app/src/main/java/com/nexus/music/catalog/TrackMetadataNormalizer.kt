@@ -13,8 +13,14 @@ internal object TrackMetadataNormalizer {
         val uploader = channelTitle?.trim()?.takeIf(String::isNotBlank)
         val channelArtist = uploader?.let(::artistFromChannelMarker)
         val titleArtist = artistFromTitle(cleanTitle)
+        val displayTitle = titleArtist?.let { artist ->
+            cleanTitle.replaceFirst(
+                Regex("^" + Regex.escape(artist) + "\\s*[-–—:]\\s*", RegexOption.IGNORE_CASE),
+                ""
+            ).trim()
+        }?.takeIf(String::isNotBlank) ?: cleanTitle
         return Metadata(
-            title = cleanTitle,
+            title = displayTitle,
             artist = titleArtist ?: channelArtist,
             uploader = uploader
         )
@@ -42,7 +48,7 @@ internal object TrackMetadataNormalizer {
             vevo.containsMatchIn(channel) -> vevo.replace(channel, "")
             else -> return null
         }.trim().trimEnd('-', '–', '—', ' ')
-        return normalizeArtistName(value)?.takeIf { it.length >= 2 }
+        return normalizeArtistName(value)?.takeIf { it.length >= 2 }?.let { value }
     }
 
     private fun artistFromTitle(title: String): String? {
@@ -52,7 +58,7 @@ internal object TrackMetadataNormalizer {
             candidate.equals("lyrics", ignoreCase = true) ||
             candidate.equals("audio", ignoreCase = true)
         ) return null
-        return normalizeArtistName(candidate)?.takeIf { it.length >= 2 }
+        return normalizeArtistName(candidate)?.takeIf { it.length >= 2 }?.let { candidate }
     }
 
     private fun normalizeText(value: String): String =
