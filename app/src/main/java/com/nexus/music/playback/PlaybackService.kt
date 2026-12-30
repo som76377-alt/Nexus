@@ -343,12 +343,21 @@ class PlaybackService : MediaSessionService() {
             serviceScope.launch {
                 try {
                     audioCacheLookup.evictFailed(sourceUrl, failedStreamUrl)
-                    val recovered = localStreamRecovery.recover(
+                    val recovered = NetworkFetchFailurePolicy.fetchWithBackoff(
                         sourceUrl = sourceUrl,
-                        excludedProviders = excludedProviders,
-                        resumePositionMs = resumePositionMs,
-                        resumeWhenReady = resumeWhenReady
-                    )
+                        gate = networkRecoveryRetryGate,
+                        shouldContinue = {
+                            exoPlayer.currentMediaItem?.mediaId == sourceUrl &&
+                                activeRecoverySource == sourceUrl
+                        }
+                    ) {
+                        localStreamRecovery.recover(
+                            sourceUrl = sourceUrl,
+                            excludedProviders = excludedProviders,
+                            resumePositionMs = resumePositionMs,
+                            resumeWhenReady = resumeWhenReady
+                        )
+                    }
                     if (recovered) {
                         PlaybackRecoveryTrace.record("recovery_attempt_succeeded", exoPlayer.playbackState, exoPlayer.playWhenReady)
                         mutableRecoveryStatus.value = null
