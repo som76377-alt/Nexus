@@ -62,6 +62,26 @@ class PlaybackRecoveryRetryPolicyTest {
     }
 
     @Test
+    fun freshUrlFetchRetriesNetworkFailureThenReturnsSuccessfulResult() = kotlinx.coroutines.runBlocking {
+        val gate = NetworkRecoveryRetryGate()
+        val delays = mutableListOf<Long>()
+        var attempts = 0
+        val result = NetworkFetchFailurePolicy.fetchWithBackoff(
+            sourceUrl = "same-song",
+            gate = gate,
+            wait = { delays += it }
+        ) {
+            attempts++
+            if (attempts == 1) throw java.net.SocketException("connection reset")
+            "fresh-url-resolved"
+        }
+
+        assertEquals("fresh-url-resolved", result)
+        assertEquals(2, attempts)
+        assertEquals(listOf(500L), delays)
+    }
+
+    @Test
     fun trackTransitionDropsOldNetworkRetryState() {
         val gate = NetworkRecoveryRetryGate()
         assertEquals(500L, gate.nextDelayMs("track-a"))
