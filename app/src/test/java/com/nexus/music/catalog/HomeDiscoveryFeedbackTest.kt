@@ -17,11 +17,22 @@ class HomeDiscoveryFeedbackTest {
     private val memory = HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet())
 
     @Test fun dismissingOneSongDoesNotBlockItsArtistOrOtherSongs() {
+        val alternateUpload = track.copy(
+            url = "https://www.youtube.com/watch?v=zyxwvutsrqp",
+            uploaderName = "Different label"
+        )
+        val sameTitleDifferentArtist = track.copy(
+            url = "https://www.youtube.com/watch?v=abcdefghij2",
+            artist = "Another artist"
+        )
         val dismissed = HomeDiscoveryFeedback.dismissTrack(memory, track)
         val ranked = HomeDiscoveryEngine.rankTracks(
-            listOf(track, otherSong), dismissed, emptyList(), emptyList(), seed = 1L
+            listOf(track, alternateUpload, otherSong, sameTitleDifferentArtist),
+            dismissed, emptyList(), emptyList(), seed = 1L
         )
-        assertEquals(listOf(otherSong), ranked)
+        assertEquals(2, ranked.size)
+        assertTrue(otherSong in ranked)
+        assertTrue(sameTitleDifferentArtist in ranked)
         assertTrue(dismissed.dislikedArtists.isEmpty())
     }
 
