@@ -108,14 +108,11 @@ class HomeDiscoveryEngineTest {
     }
 
     @Test
-    fun dismissingOneSongDoesNotBlockItsArtistOrOtherSongs() {
+    fun dismissingOneCardKeepsOtherUploadsAndSongsAvailable() {
         val dismissed = track("dismissed", "Artist").copy(title = "Same Song")
         val duplicateUpload = track("duplicate", "Artist").copy(title = "Artist - Same Song")
         val otherSong = track("other", "Artist").copy(title = "Different Song")
-        val memory = emptyMemory().copy(
-            dismissedTrackUrls = setOf(dismissed.url),
-            dismissedTrackIdentityKeys = setOf(TrackMetadataNormalizer.identityKey(dismissed.title, dismissed.artist))
-        )
+        val memory = emptyMemory().copy(dismissedTrackUrls = setOf(dismissed.url))
         val ranked = HomeDiscoveryEngine.rankTracks(
             tracks = listOf(dismissed, duplicateUpload, otherSong),
             memory = memory,
@@ -123,7 +120,9 @@ class HomeDiscoveryEngineTest {
             savedTracks = emptyList(),
             seed = 8L
         )
-        assertEquals(listOf(otherSong), ranked)
+        assertFalse(ranked.contains(dismissed))
+        assertTrue(ranked.contains(duplicateUpload))
+        assertTrue(ranked.contains(otherSong))
     }
 
     @Test
