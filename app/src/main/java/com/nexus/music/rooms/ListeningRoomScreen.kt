@@ -80,7 +80,10 @@ import java.util.Locale
 private const val CHAT_PAGE_SIZE = 50
 private const val MAX_CHAT_CATCH_UP_PAGES = 3
 
-class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
+class ListeningRoomScreen(
+    private val host: Activity,
+    private val onActiveRoomChanged: (String?) -> Unit = {}
+) : FrameLayout(host) {
     private val pendingMessageOutbox by lazy {
         PendingRoomMessageOutbox(SharedPreferencesPendingRoomMessageStorage(host.applicationContext))
     }
@@ -807,6 +810,7 @@ class ListeningRoomScreen(private val host: Activity) : FrameLayout(host) {
                     if (roomId != id || roomSessionGeneration != sessionGeneration) {
                         return@collect
                     }
+                    onActiveRoomChanged(roomState.roomId)
                     if (roomState.roomId == null ||
                         roomState.lastError == "This room has expired or your membership ended."
                     ) {

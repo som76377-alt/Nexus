@@ -153,6 +153,8 @@ sealed interface RoomRealtimeSignal {
     ) : RoomRealtimeSignal
     data class ConnectionChanged(val connected: Boolean) : RoomRealtimeSignal
     data class HeartbeatReply(val receivedAtElapsedMs: Long) : RoomRealtimeSignal
+    /** Durable shared-reader state changed; consumers fetch the latest row from Postgres. */
+    data object SharedDocumentInvalidated : RoomRealtimeSignal
 }
 
 data class RoomPlaybackReadyResult(

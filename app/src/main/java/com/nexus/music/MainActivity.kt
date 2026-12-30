@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -70,6 +71,8 @@ import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
+import com.nexus.music.reader.PdfBookReaderView
+import com.nexus.music.rooms.RoomSharedDocument
 import com.nexus.music.playback.PlaybackConnection
 import com.nexus.music.playback.PlaybackSnapshot
 import com.nexus.music.playback.PlaybackService
@@ -100,6 +103,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.File
+import java.security.MessageDigest
 import kotlin.random.Random
 
 /**
@@ -478,7 +483,9 @@ class MainActivity : Activity() {
     private fun registerBackNavigation() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val callback = android.window.OnBackInvokedCallback {
-                if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
+                if (activeContentKey == "pdf-reader") {
+                    pdfReaderView?.closeReader()
+                } else if (::nowPlayingView.isInitialized && nowPlayingView.visibility == View.VISIBLE) {
                     nowPlayingView.visibility = View.GONE
                 } else if (activeContentKey != "home") {
                     showHome()
@@ -775,10 +782,133 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Blend appears when a partner is connected.", Toast.LENGTH_SHORT).show()
     }
 
+    private val pdfPickerRequestCode = 7314
+    private var selectedPdfUri: Uri? = null
+    private var pdfReaderView: PdfBookReaderView? = null
+    private var sharedPdfSyncJob: Job? = null
+    private var sharedPdfPageJob: Job? = null
+    private var sharedPdfRoomId: String? = null
+    private var sharedPdfDocumentId: String? = null
+    private var sharedPdfPendingUpload = false
+    private var sharedPdfDownloadGeneration = 0L
+
+    private fun pickPdfFromDevice() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(picker, pdfPickerRequestCode)
+    }
+
+    @Deprecated("Deprecated in Android; retained for the platform document picker result.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pdfPickerRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        selectedPdfUri = uri
+        openPickedPdf(uri)
+    }
+
+
+    private fun createPdfReader(): PdfBookReaderView {
+        pdfReaderView?.let { return it }
+        return PdfBookReaderView(
+            context = this,
+            onClose = {
+                pdfReaderView = null
+                showYou()
+            },
+            onUserPageChanged = ::publishSharedPdfPage
+        ).also { pdfReaderView = it }
+    }
+
+    private fun openPickedPdf(uri: Uri) {
+        val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
+        activityScope.launch {
+            try {
+                val displayName = queryPdfDisplayName(uri)
+                val file = withContext(Dispatchers.IO) {
+                    val target = File(cacheDir, "nexus-local-" + java.util.UUID.randomUUID() + ".pdf")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(32768)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 104857600L) { "PDF exceeds the 100 MB room-reader limit." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: throw java.io.IOException("Couldn't read the selected PDF.")
+                    target
+                }
+                val sha256 = withContext(Dispatchers.IO) {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(32768)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it) }
+                }
+                val reader = createPdfReader()
+                reader.open(Uri.fromFile(file), displayName)
+                displayContent(reader, "pdf-reader")
+                renderBottomNavigation(NexusUi.NavigationTab.YOU)
+                if (roomId == null) {
+                    sharedPdfSyncJob?.cancel()
+                    sharedPdfSyncJob = null
+                    sharedPdfRoomId = null
+                    sharedPdfDocumentId = null
+                    reader.setSyncStatus("Private on this device")
+                    return@launch
+                }
+                sharedPdfPendingUpload = true
+                sharedPdfDocumentId = null
+                val api = PlaybackService.awaitRoomsApi()
+                startSharedPdfSync(roomId, api)
+                val document = api.uploadSharedDocument(roomId, file, displayName, sha256)
+                sharedPdfDocumentId = document.documentId
+                sharedPdfPendingUpload = false
+                reader.setSyncStatus("Shared with your room")
+                reader.showPageFromRemote(document.currentPage)
+                refreshSharedPdfState(roomId, api)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                sharedPdfPendingUpload = false
+                Toast.makeText(this@MainActivity, "Couldn't open/share PDF: " + (error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun queryPdfDisplayName(uri: Uri): String {
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+        return name?.takeIf { it.isNotBlank() } ?: "PDF book"
+    }
+
     private fun showYou() {
         if (!::mainScroll.isInitialized) return
         youRenderGeneration++
-        (updatePanel.parent as? ViewGroup)?.removeView(updatePanel)
         val youContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenBackground)
@@ -786,21 +916,141 @@ class MainActivity : Activity() {
         youContent.addView(
             YouView(
                 context = this,
-                partnerStatus = "Not connected",
-                roomStatus = "Open Rooms to connect",
-                reduceEffects = experienceSettings.reduceEffects || experienceSettings.effectsShouldBeReduced(),
-                hapticsEnabled = experienceSettings.hapticsEnabled,
-                onReduceEffectsChanged = { experienceSettings.reduceEffects = it },
-                onHapticsChanged = { experienceSettings.hapticsEnabled = it },
-                onAbout = ::showAboutNexus
+                onPickPdf = ::pickPdfFromDevice
             ),
             LinearLayout.LayoutParams(-1, -2)
         )
-        youContent.addView(updatePanel, LinearLayout.LayoutParams(-1, -2).apply {
-            setMargins(dp(22), dp(10), dp(22), dp(24))
-        })
         displayContent(youContent, "you")
         renderBottomNavigation(NexusUi.NavigationTab.YOU)
+        startSharedPdfSyncForActiveRoom()
+    }
+
+
+    private fun startSharedPdfSync(roomId: String, api: com.nexus.music.rooms.RoomsApi) {
+        val controller = PlaybackService.currentRoomController() ?: return
+        if (sharedPdfRoomId == roomId && sharedPdfSyncJob?.isActive == true) return
+        sharedPdfSyncJob?.cancel()
+        if (sharedPdfRoomId != roomId) sharedPdfDocumentId = null
+        sharedPdfRoomId = roomId
+        sharedPdfSyncJob = activityScope.launch {
+            val eventJob = launch {
+                controller.sharedDocumentEvents.collect {
+                    refreshSharedPdfState(roomId, api)
+                }
+            }
+            refreshSharedPdfState(roomId, api)
+            eventJob.join()
+        }
+    }
+
+    private suspend fun refreshSharedPdfState(
+        roomId: String,
+        api: com.nexus.music.rooms.RoomsApi
+    ) {
+        if (sharedPdfPendingUpload || sharedPdfRoomId != roomId) return
+        val document = runCatching { api.loadSharedDocument(roomId) }.getOrNull() ?: return
+        applySharedPdfDocument(roomId, api, document)
+    }
+
+    private suspend fun applySharedPdfDocument(
+        roomId: String,
+        api: com.nexus.music.rooms.RoomsApi,
+        document: RoomSharedDocument
+    ) {
+        if (sharedPdfPendingUpload || sharedPdfRoomId != roomId) return
+        if (document.documentId != sharedPdfDocumentId || pdfReaderView == null) {
+            val generation = ++sharedPdfDownloadGeneration
+            val file = File(cacheDir, "nexus-shared-" + document.documentId + ".pdf")
+            try {
+                api.downloadSharedDocument(document.objectPath, file)
+                val valid = withContext(Dispatchers.IO) {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(32768)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it) }.equals(document.sha256, true)
+                }
+                if (!valid) throw java.io.IOException("The shared PDF failed its integrity check.")
+                if (generation != sharedPdfDownloadGeneration || sharedPdfRoomId != roomId) {
+                    file.delete()
+                    return
+                }
+                sharedPdfDocumentId = document.documentId
+                val reader = createPdfReader()
+                reader.open(Uri.fromFile(file), document.displayName, document.currentPage)
+                displayContent(reader, "pdf-reader")
+                renderBottomNavigation(NexusUi.NavigationTab.YOU)
+            } catch (error: Exception) {
+                file.delete()
+                Toast.makeText(this, "Shared PDF couldn't be opened: " + (error.message ?: "download failed"), Toast.LENGTH_LONG).show()
+            }
+        } else {
+            pdfReaderView?.showPageFromRemote(document.currentPage)
+        }
+    }
+
+    private fun publishSharedPdfPage(page: Int) {
+        if (sharedPdfPendingUpload) return
+        val roomId = sharedPdfRoomId ?: return
+        val documentId = sharedPdfDocumentId ?: return
+        sharedPdfPageJob?.cancel()
+        sharedPdfPageJob = activityScope.launch {
+            kotlinx.coroutines.delay(120L)
+            val api = PlaybackService.awaitRoomsApi()
+            var lastError: Throwable? = null
+            for (attempt in 0 until 3) {
+                if (sharedPdfRoomId != roomId || sharedPdfDocumentId != documentId ||
+                    pdfReaderView?.currentPageNumber() != page
+                ) return@launch
+                try {
+                    api.publishSharedDocumentPage(roomId, documentId, page)
+                    pdfReaderView?.setSyncStatus("Synced with your room")
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    lastError = error
+                    if (attempt < 2) kotlinx.coroutines.delay(350L * (attempt + 1))
+                }
+            }
+            pdfReaderView?.setSyncStatus("Sync retry needed · " + (lastError?.message ?: "network unavailable"))
+        }
+    }
+
+    private fun onActiveRoomChanged(roomId: String?) {
+        if (roomId == null) {
+            sharedPdfSyncJob?.cancel()
+            sharedPdfSyncJob = null
+            sharedPdfRoomId = null
+            sharedPdfDocumentId = null
+            return
+        }
+        activityScope.launch {
+            runCatching { PlaybackService.awaitRoomsApi() }.getOrNull()?.let { api ->
+                startSharedPdfSync(roomId, api)
+            }
+        }
+    }
+
+    private fun startSharedPdfSyncForActiveRoom() {
+        val roomId = PlaybackService.currentRoomController()?.state?.value?.roomId
+        if (roomId == null) {
+            sharedPdfSyncJob?.cancel()
+            sharedPdfSyncJob = null
+            sharedPdfRoomId = null
+            sharedPdfDocumentId = null
+            return
+        }
+        activityScope.launch {
+            runCatching { PlaybackService.awaitRoomsApi() }.getOrNull()?.let { api ->
+                startSharedPdfSync(roomId, api)
+            }
+        }
     }
 
     private fun showAboutNexus() {
@@ -813,10 +1063,11 @@ class MainActivity : Activity() {
 
     private fun openRoomPage() {
         youRenderGeneration++
-        val screen = roomScreen ?: ListeningRoomScreen(this).also { roomScreen = it }
+        val screen = roomScreen ?: ListeningRoomScreen(this, ::onActiveRoomChanged).also { roomScreen = it }
         if (isActivityStarted) screen.onHostStart()
         displayContent(screen, "rooms")
         renderBottomNavigation(NexusUi.NavigationTab.ROOMS)
+        startSharedPdfSyncForActiveRoom()
     }
 
     /**
