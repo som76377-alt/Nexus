@@ -2108,7 +2108,7 @@ class MainActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener { startResolvingTrack(track) }
-            contentDescription = "Play ${track.title.ifBlank { "Untitled" }} by ${track.artist ?: "Unknown artist"}"
+            contentDescription = "Play ${track.title.ifBlank { "Untitled" }} by ${track.artist ?: track.uploader ?: "Unknown artist"}"
         }
         val thumbnail = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2124,7 +2124,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, 0, 0)
         }
         details.addView(text(track.title.ifBlank { "Untitled" }, 14f, primaryText, bold = true, maxLines = 2))
-        details.addView(text(track.artist ?: "Unknown artist", 12f, secondaryText, maxLines = 1).apply {
+        details.addView(text(track.artist ?: track.uploader ?: "Unknown artist", 12f, secondaryText, maxLines = 1).apply {
             setPadding(0, dp(5), 0, 0)
         })
         val metadata = listOfNotNull(
