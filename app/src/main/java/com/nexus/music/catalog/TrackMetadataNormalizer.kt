@@ -12,6 +12,7 @@ internal object TrackMetadataNormalizer {
         val cleanTitle = title.trim().replace(Regex("\\s+"), " ")
         val uploader = channelTitle?.trim()?.takeIf(String::isNotBlank)
         val channelArtist = uploader?.let(::artistFromChannelMarker)
+        val hasTitleSeparator = Regex("^.{2,120}?\\s+[-–—]\\s+.{2,160}$").matches(cleanTitle)
         val split = channelArtist?.let { confirmedArtist ->
             val sides = Regex("^(.{2,120}?)\\s+[-–—]\\s+(.{2,160})$").matchEntire(cleanTitle)
             sides?.let {
@@ -26,7 +27,7 @@ internal object TrackMetadataNormalizer {
         }
         return Metadata(
             title = split?.second ?: cleanTitle,
-            artist = split?.first ?: channelArtist,
+            artist = split?.first ?: if (hasTitleSeparator) null else channelArtist,
             uploader = uploader
         )
     }
