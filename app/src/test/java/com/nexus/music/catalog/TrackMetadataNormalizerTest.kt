@@ -20,10 +20,10 @@ class TrackMetadataNormalizerTest {
 
     @Test
     fun artistTitlePrefixSuppliesArtistWhenChannelIsOnlyUploader() {
-        val metadata = TrackMetadataNormalizer.normalize("Artist Name - Song title", "Music Label")
+        val metadata = TrackMetadataNormalizer.normalize("Artist Name - Song title", "Artist Name - Topic")
         assertEquals("Artist Name", metadata.artist)
         assertEquals("Song title", metadata.title)
-        assertEquals("Music Label", metadata.uploader)
+        assertEquals("Artist Name - Topic", metadata.uploader)
     }
 
     @Test
