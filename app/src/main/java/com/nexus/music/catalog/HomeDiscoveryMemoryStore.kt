@@ -14,10 +14,10 @@ internal data class HomeDiscoveryMemory(
 /** Pure, reversible feedback transitions shared by persistence and unit tests. */
 internal object HomeDiscoveryFeedback {
     fun dismissTrack(memory: HomeDiscoveryMemory, track: CatalogTrack) =
-        memory.copy(dismissedTrackUrls = (memory.dismissedTrackUrls + track.url).takeLast(MAX_TRACKS))
+        memory.copy(dismissedTrackUrls = (memory.dismissedTrackUrls + track.url + CatalogTrackDeduplicator.dismissalKeys(track)).takeLast(MAX_TRACKS))
 
     fun restoreTrack(memory: HomeDiscoveryMemory, track: CatalogTrack) =
-        memory.copy(dismissedTrackUrls = memory.dismissedTrackUrls - track.url)
+        memory.copy(dismissedTrackUrls = memory.dismissedTrackUrls - track.url - CatalogTrackDeduplicator.dismissalKeys(track))
 
     fun blockArtist(memory: HomeDiscoveryMemory, track: CatalogTrack): HomeDiscoveryMemory {
         val artist = normalizeArtistName(track.artist) ?: return memory
