@@ -37,6 +37,25 @@ internal object ArtistIdentityResolver {
 internal object CatalogTrackDeduplicator {
     fun isDuplicate(first: CatalogTrack, second: CatalogTrack): Boolean = sameRecording(first, second)
 
+    /** Stores stable song keys so alternate uploads stay dismissed. */
+    fun dismissalKeys(track: CatalogTrack): Set<String> {
+        val title = normalizedTitle(track.title)
+        if (title.isBlank()) return emptySet()
+        val artist = normalizeArtistName(track.artist)
+        return buildSet {
+            add("song:" + title)
+            if (artist != null) add("artist:" + artist + ":" + title)
+        }
+    }
+
+    fun isDismissed(track: CatalogTrack, dismissed: Set<String>): Boolean {
+        if (track.url in dismissed) return true
+        val title = normalizedTitle(track.title)
+        val artist = normalizeArtistName(track.artist)
+        return if (artist != null) ("artist:" + artist + ":" + title) in dismissed
+        else ("song:" + title) in dismissed
+    }
+
     fun merge(tracks: List<CatalogTrack>): List<CatalogTrack> {
         val result = mutableListOf<CatalogTrack>()
         tracks.forEach { candidate ->
