@@ -171,6 +171,7 @@ class RecommendationCacheStore(context: Context) {
                     .put("url", track.url)
                     .put("title", track.title)
                     .put("artist", track.artist ?: "")
+                    .put("uploader", track.uploaderName ?: "")
                     .put("thumbnail", track.thumbnailUrl ?: "")
                     .put("duration", track.durationSeconds ?: -1L)
                     .put("views", track.viewCount ?: -1L)
@@ -193,7 +194,8 @@ class RecommendationCacheStore(context: Context) {
                         artist = item.optString("artist").takeIf(String::isNotBlank),
                         thumbnailUrl = item.optString("thumbnail").takeIf { it.startsWith("https://") },
                         durationSeconds = item.optLong("duration", -1L).takeIf { it >= 0L },
-                        viewCount = item.optLong("views", -1L).takeIf { it >= 0L }
+                        viewCount = item.optLong("views", -1L).takeIf { it >= 0L },
+                        uploaderName = item.optString("uploader").takeIf(String::isNotBlank)
                     )
                 )
             }
