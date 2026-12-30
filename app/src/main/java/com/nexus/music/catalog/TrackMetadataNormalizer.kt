@@ -22,13 +22,13 @@ internal object TrackMetadataNormalizer {
 
     /** Stable key shared by alternate uploads of the same named recording. */
     fun identityKey(title: String, artist: String?, uploader: String? = null): String {
-        var normalizedTitle = normalizeText(title)
         val normalizedArtist = normalizeArtistName(artist)
         val normalizedUploader = normalizeArtistName(uploader)
-        if (normalizedArtist != null) {
-            val prefix = Regex("^" + Regex.escape(normalizedArtist) + "\\s*[-–—:]\\s*", RegexOption.IGNORE_CASE)
-            normalizedTitle = normalizedTitle.replace(prefix, "")
+        val titleWithoutArtistPrefix = if (normalizedArtist == null) title else {
+            val prefix = Regex("^" + Regex.escape(artist.orEmpty().trim()) + "\\s*[-–—:]\\s*", RegexOption.IGNORE_CASE)
+            title.replaceFirst(prefix, "")
         }
+        val normalizedTitle = normalizeText(titleWithoutArtistPrefix)
         return ((normalizedArtist ?: "uploader:" + normalizedUploader.orEmpty()) + "|" + normalizedTitle).trim('|')
     }
 
