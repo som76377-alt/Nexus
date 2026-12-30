@@ -35,6 +35,8 @@ internal object ArtistIdentityResolver {
 
 /** Collapses alternate uploads of the same recording, but preserves distinct artists/versions. */
 internal object CatalogTrackDeduplicator {
+    fun isDuplicate(first: CatalogTrack, second: CatalogTrack): Boolean = sameRecording(first, second)
+
     fun merge(tracks: List<CatalogTrack>): List<CatalogTrack> {
         val result = mutableListOf<CatalogTrack>()
         tracks.forEach { candidate ->
