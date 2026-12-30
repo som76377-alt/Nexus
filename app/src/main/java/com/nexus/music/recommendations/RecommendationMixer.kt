@@ -28,7 +28,7 @@ object RecommendationMixer {
         val seen = excludedIds.toMutableSet()
         val taste = tasteTracks.asSequence()
             .filter { it.url.isNotBlank() && it.url !in seen }
-            .distinctBy { com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(it.title, it.artist) }
+            .distinctBy { com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader) }
             .take((limit * 0.60f).toInt())
             .toList()
             .onEach { seen += it.url }
