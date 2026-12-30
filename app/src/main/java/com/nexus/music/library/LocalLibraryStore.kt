@@ -167,6 +167,7 @@ class LocalLibraryStore(context: Context) {
                             title = item.optString("title"),
                             artist = item.optString("artist").takeIf(String::isNotBlank),
                             thumbnailUrl = item.optString("thumbnail").takeIf(CatalogUrlValidator::isValidHttpsUrl),
+                            uploader = item.optString("uploader").takeIf(String::isNotBlank),
                             durationSeconds = item.optLong("duration", -1L).takeIf { it >= 0L },
                             viewCount = item.optLong("views", -1L).takeIf { it >= 0L }
                         )
@@ -184,6 +185,7 @@ class LocalLibraryStore(context: Context) {
                     .put("url", track.url)
                     .put("title", track.title)
                     .put("artist", track.artist ?: "")
+                    .put("uploader", track.uploader ?: "")
                     .put("thumbnail", track.thumbnailUrl ?: "")
                     .put("duration", track.durationSeconds ?: -1L)
                     .put("views", track.viewCount ?: -1L)
