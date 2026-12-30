@@ -9,8 +9,8 @@ import java.util.Locale
 internal data class PlaybackRecoveryTraceEvent(
     val timestampMs: Long,
     val reason: String,
-    val playerState: Int,
-    val playWhenReady: Boolean
+    val playerState: Int?,
+    val playWhenReady: Boolean?
 )
 
 /** Bounded, process-local event buffer used only by the debug recovery screen. */
@@ -33,8 +33,9 @@ internal class PlaybackRecoveryTraceBuffer(private val capacity: Int = 250) {
     fun formattedSnapshot(): String {
         val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
         return snapshot().joinToString("\n") { event ->
-            "${formatter.format(Date(event.timestampMs))} | ${event.reason} | " +
-                "state=${stateName(event.playerState)} | playWhenReady=${event.playWhenReady}"
+            "${formatter.format(Date(event.timestampMs))} | ${event.reason}" +
+                (event.playerState?.let { " | state=${stateName(it)}" } ?: "") +
+                (event.playWhenReady?.let { " | playWhenReady=$it" } ?: "")
         }
     }
 
@@ -60,6 +61,18 @@ internal object PlaybackRecoveryTrace {
                 reason = reason,
                 playerState = playerState,
                 playWhenReady = playWhenReady
+            )
+        )
+    }
+
+    fun recordWithoutPlayerState(reason: String) {
+        if (!BuildConfig.DEBUG) return
+        buffer.record(
+            PlaybackRecoveryTraceEvent(
+                timestampMs = System.currentTimeMillis(),
+                reason = reason,
+                playerState = null,
+                playWhenReady = null
             )
         )
     }
