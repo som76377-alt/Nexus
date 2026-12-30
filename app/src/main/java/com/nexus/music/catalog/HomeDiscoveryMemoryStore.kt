@@ -36,7 +36,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
         val dismissed = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        val identities = (current.dismissedTrackIdentityKeys + TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader)).takeLastSet(MAX_TRACKS)
+        val identities = (current.dismissedTrackIdentityKeys + TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)).takeLastSet(MAX_TRACKS)
         writeMemory(current.copy(dismissedTrackUrls = dismissed, dismissedTrackIdentityKeys = identities))
     }
 
@@ -52,7 +52,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         val current = readMemory()
         writeMemory(current.copy(
             dismissedTrackUrls = current.dismissedTrackUrls - track.url,
-            dismissedTrackIdentityKeys = current.dismissedTrackIdentityKeys - TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader)
+            dismissedTrackIdentityKeys = current.dismissedTrackIdentityKeys - TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)
         ))
     }
 
