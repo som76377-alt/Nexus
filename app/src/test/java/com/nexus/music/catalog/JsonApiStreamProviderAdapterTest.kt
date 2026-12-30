@@ -74,6 +74,17 @@ class JsonApiStreamProviderAdapterTest {
 
 
     @Test
+    fun pipedTopicSearchSeparatesArtistCreditFromUploader() = runBlocking {
+        server.enqueue(MockResponse().setBody(
+            """[{"type":"stream","url":"/watch?v=abcdefghijk","title":"Song title","uploader":"Singer Name - Topic","duration":180,"views":12}]"""
+        ))
+        val result = PipedStreamProviderAdapter(listOf(server.url("/").toString()))
+            .search("song", YoutubeSearchScope.EVERYTHING).single()
+        assertEquals("Singer Name", result.artist)
+        assertEquals("Singer Name - Topic", result.uploaderName)
+    }
+
+    @Test
     fun malformedSearchJsonBecomesProviderResponseFailure() = runBlocking {
         server.enqueue(MockResponse().setBody("{"))
 
