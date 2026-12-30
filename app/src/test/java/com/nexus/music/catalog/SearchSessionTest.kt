@@ -172,6 +172,39 @@ class SearchSessionTest {
 
 
     @Test
+    fun alternateUploadsOfSameRecordingMergeAcrossProviders() = runTest {
+        val original = track(1).copy(title = "Song title", durationSeconds = 180L)
+        val alternate = track(2).copy(
+            title = "Song title",
+            durationSeconds = 183L,
+            thumbnailUrl = "https://img.example/song.jpg",
+            viewCount = 900L
+        )
+        val manager = SearchSessionManager(
+            parentScope = this,
+            sources = listOf(
+                FakeSearchSource(StreamProvider.NEWPIPE) { _, _, _ ->
+                    delay(50L)
+                    SearchPage(listOf(original), null, false)
+                },
+                FakeSearchSource(StreamProvider.PIPED) { _, _, _ ->
+                    delay(100L)
+                    SearchPage(listOf(alternate), null, false)
+                }
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler)
+        )
+        val session = manager.start("song title", YoutubeSearchScope.EVERYTHING)
+        advanceUntilIdle()
+
+        assertEquals(1, session.state.value.items.size)
+        assertEquals("Artist", session.state.value.items.single().artist)
+        assertEquals(900L, session.state.value.items.single().viewCount)
+        assertEquals("https://img.example/song.jpg", session.state.value.items.single().thumbnailUrl)
+        manager.cancelActive()
+    }
+
+    @Test
     fun oneValidEmptyResponseMeansSearchIsNotUnavailable() = runTest {
         val manager = SearchSessionManager(
             parentScope = this,
