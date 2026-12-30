@@ -95,7 +95,11 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         HomeDiscoveryMemory(
             playedArtistWeights = weights,
             dismissedTrackUrls = root.optJSONArray("dismissed_tracks").toStringSet(),
-            dislikedArtists = root.optJSONArray("disliked_artists").toStringSet(),
+            // v1 populated disliked_artists as a side effect of Not interested.
+            // Those legacy values were not explicit artist blocks and must not survive the split.
+            dislikedArtists = if (root.optInt("feedback_schema_version", 1) >= 2) {
+                root.optJSONArray("disliked_artists").toStringSet()
+            } else emptySet(),
             recommendedTrackUrls = root.optJSONArray("recommended_tracks").toStringSet()
         )
     }.getOrDefault(HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet()))
@@ -104,6 +108,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         val weights = JSONObject()
         memory.playedArtistWeights.forEach { (artist, weight) -> weights.put(artist, weight) }
         val root = JSONObject()
+            .put("feedback_schema_version", 2)
             .put("played_artist_weights", weights)
             .put("dismissed_tracks", memory.dismissedTrackUrls.toJsonArray())
             .put("disliked_artists", memory.dislikedArtists.toJsonArray())
