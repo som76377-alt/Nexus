@@ -132,9 +132,10 @@ internal object HomeDiscoveryEngine {
         val savedUrls = savedTracks.mapTo(hashSetOf()) { it.url }
 
         val remaining = tracks.asSequence()
-            .distinctBy { it.url }
+            .distinctBy { TrackMetadataNormalizer.identityKey(it.title, it.artist) }
             .filterNot { track ->
                 track.url in memory.dismissedTrackUrls ||
+                    TrackMetadataNormalizer.identityKey(track.title, track.artist) in memory.dismissedTrackIdentityKeys ||
                     normalizeArtistName(track.artist)?.let { it in memory.dislikedArtists } == true
             }
             .toMutableList()
