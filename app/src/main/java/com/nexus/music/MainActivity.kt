@@ -1735,6 +1735,7 @@ class MainActivity : Activity() {
 
     private fun renderRecommendationLoading() {
         recommendationTilePlacements.clear()
+        recommendationTilePlacements.clear()
         homeShelvesContainer.removeAllViews()
         addRecommendationHeader()
         homeShelvesContainer.addView(
@@ -2170,13 +2171,17 @@ class MainActivity : Activity() {
     }
 
     private fun removeRecommendationCards(
-        predicate: (CatalogTrack) -> Boolean
+        predicate: (RecommendationTilePlacement) -> Boolean
     ): List<RecommendationTilePlacement> {
-        val removed = recommendationTilePlacements.filter { predicate(it.track) }
-            .sortedWith(compareBy<RecommendationTilePlacement> { it.row.hashCode() }.thenBy { it.index })
+        val removed = recommendationTilePlacements.filter(predicate).map { placement ->
+            placement.copy(
+                index = placement.row.indexOfChild(placement.tile).coerceAtLeast(0),
+                scrollX = placement.horizontal.scrollX
+            )
+        }.sortedWith(compareBy<RecommendationTilePlacement> { it.row.hashCode() }.thenBy { it.index })
         removed.forEach { placement ->
             placement.row.removeView(placement.tile)
-            recommendationTilePlacements.remove(placement)
+            recommendationTilePlacements.removeAll { it.tile === placement.tile }
         }
         return removed
     }
@@ -2194,10 +2199,10 @@ class MainActivity : Activity() {
 
     private fun dismissRecommendationSong(track: CatalogTrack, tile: View? = null) {
         homeDiscoveryMemory.recordNotInterested(track)
-        val removed = removeRecommendationCards { candidate ->
-            if (tile != null) recommendationTilePlacements.any { it.tile === tile && it.track.url == candidate.url }
-            else candidate.url == track.url
-        }.filter { tile == null || it.tile === tile }
+        val removed = removeRecommendationCards { placement ->
+            if (tile != null) placement.tile === tile
+            else placement.track.url == track.url
+        }
         AlertDialog.Builder(this)
             .setTitle("Song hidden")
             .setMessage("Only this card is hidden. The artist remains in your recommendations.")
@@ -2213,7 +2218,7 @@ class MainActivity : Activity() {
         if (!homeDiscoveryMemory.recordBlockArtist(track)) return
         val artistKey = track.artist?.trim()?.lowercase().orEmpty()
         val removed = removeRecommendationCards {
-            it.artist?.trim()?.lowercase() == artistKey
+            it.track.artist?.trim()?.lowercase() == artistKey
         }
         AlertDialog.Builder(this)
             .setTitle("Artist blocked")
