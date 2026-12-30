@@ -26,29 +26,40 @@ object RecommendationMixer {
     ): List<CatalogTrack> {
         if (limit <= 0) return emptyList()
         val seen = excludedIds.toMutableSet()
+        val seenIdentities = mutableSetOf<String>()
         val taste = tasteTracks.asSequence()
-            .filter { it.url.isNotBlank() && it.url !in seen }
+            .filter { track ->
+                val identity = com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader)
+                track.url.isNotBlank() && track.url !in seen && identity !in seenIdentities
+            }
             .distinctBy { com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader) }
             .take((limit * 0.60f).toInt())
             .toList()
-            .onEach { seen += it.url }
+            .onEach {
+                seen += it.url
+                seenIdentities += com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader)
+            }
 
         // Rotate discovery buckets per refresh, but preserve each bucket's relevance
         // ranking. One pick per bucket is attempted before any bucket gets a second.
         val buckets = genreTracks.entries
             .filter { it.key.isNotBlank() && it.value.isNotEmpty() }
             .sortedBy { Random(seed xor it.key.hashCode().toLong()).nextLong() }
-            .map { entry -> entry.value.distinctBy { it.url } }
+            .map { entry -> entry.value.distinctBy { com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader) } }
         val explorationLimit = (limit - taste.size).coerceAtLeast(0)
         val exploration = mutableListOf<CatalogTrack>()
         while (exploration.size < explorationLimit) {
             var added = false
             for (bucket in buckets) {
                 if (exploration.size >= explorationLimit) break
-                val candidate = bucket.firstOrNull { it.url.isNotBlank() && it.url !in seen }
+                val candidate = bucket.firstOrNull {
+                    it.url.isNotBlank() && it.url !in seen &&
+                        com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader) !in seenIdentities
+                }
                 if (candidate != null) {
                     exploration += candidate
                     seen += candidate.url
+                    seenIdentities += com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(candidate.title, candidate.artist, candidate.uploader)
                     added = true
                 }
             }
