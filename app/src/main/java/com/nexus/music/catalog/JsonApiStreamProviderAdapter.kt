@@ -104,16 +104,18 @@ class PipedStreamProviderAdapter(
             preferLowBitrate = preferLowBitrate()
         ) ?: throw ProviderContentException("Piped returned no directly playable original audio stream.")
 
+        val metadata = TrackMetadataNormalizer.normalize(json.optString("title"), json.optString("uploader"))
         return ResolvedAudio(
             sourceUrl = JsonApiStreamProviderAdapter.youtubeUrl(videoId),
-            title = json.optString("title").takeIf(String::isNotBlank).orEmpty(),
-            artist = json.optString("uploader").takeIf(String::isNotBlank),
+            title = metadata.title,
+            artist = metadata.artist,
             thumbnailUrl = json.optString("thumbnailUrl").takeIf(CatalogUrlValidator::isValidHttpsUrl),
             durationSeconds = json.optLong("duration", -1L).takeIf { it >= 0L },
             audioUrl = selected.getString("url"),
             averageBitrate = selected.optInt("bitrate", 0).takeIf { it > 0 },
             mimeType = selected.optString("mimeType").takeIf(String::isNotBlank),
-            requestHeaders = parseSelectedStreamHeaders(selected)
+            requestHeaders = parseSelectedStreamHeaders(selected),
+            uploader = metadata.uploader
         )
     }
 }
@@ -199,7 +201,8 @@ class InvidiousStreamProviderAdapter(
             audioUrl = selected.getString("url"),
             averageBitrate = selected.optInt("bitrate", 0).takeIf { it > 0 },
             mimeType = selected.optString("type").takeIf(String::isNotBlank),
-            requestHeaders = parseSelectedStreamHeaders(selected)
+            requestHeaders = parseSelectedStreamHeaders(selected),
+            uploader = metadata.uploader
         )
     }
 }
