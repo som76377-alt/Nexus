@@ -47,7 +47,7 @@ internal class SuccessfulPlaybackRetryBudget(
         }
         val started = playingSinceMs ?: nowMs.also { playingSinceMs = it }
         if (nowMs - started < requiredPlaybackMs) return false
-        playingSinceMs = nowMs
+        playingSinceMs = null
         return true
     }
 
