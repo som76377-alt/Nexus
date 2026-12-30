@@ -8,7 +8,8 @@ internal data class HomeDiscoveryMemory(
     val playedArtistWeights: Map<String, Int>,
     val dismissedTrackUrls: Set<String>,
     val dislikedArtists: Set<String>,
-    val recommendedTrackUrls: Set<String>
+    val recommendedTrackUrls: Set<String>,
+    val dismissedTrackIdentityKeys: Set<String> = emptySet()
 )
 
 /** Local-only recommendation memory. Temporary audio stream URLs are never stored. */
@@ -35,7 +36,8 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
         val dismissed = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        writeMemory(current.copy(dismissedTrackUrls = dismissed))
+        val identities = (current.dismissedTrackIdentityKeys + TrackMetadataNormalizer.identityKey(track.title, track.artist)).takeLastSet(MAX_TRACKS)
+        writeMemory(current.copy(dismissedTrackUrls = dismissed, dismissedTrackIdentityKeys = identities))
     }
 
     /** Artist blocking is a separate, explicit action. */
@@ -48,7 +50,10 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
 
     fun undoNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        writeMemory(current.copy(dismissedTrackUrls = current.dismissedTrackUrls - track.url))
+        writeMemory(current.copy(
+            dismissedTrackUrls = current.dismissedTrackUrls - track.url,
+            dismissedTrackIdentityKeys = current.dismissedTrackIdentityKeys - TrackMetadataNormalizer.identityKey(track.title, track.artist)
+        ))
     }
 
     fun undoBlockArtist(track: CatalogTrack): Boolean = synchronized(lock) {
@@ -87,7 +92,8 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             playedArtistWeights = weights,
             dismissedTrackUrls = root.optJSONArray("dismissed_tracks").toStringSet(),
             dislikedArtists = root.optJSONArray("disliked_artists").toStringSet(),
-            recommendedTrackUrls = root.optJSONArray("recommended_tracks").toStringSet()
+            recommendedTrackUrls = root.optJSONArray("recommended_tracks").toStringSet(),
+            dismissedTrackIdentityKeys = root.optJSONArray("dismissed_track_identities").toStringSet()
         )
     }.getOrDefault(HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet()))
 
@@ -99,6 +105,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             .put("dismissed_tracks", memory.dismissedTrackUrls.toJsonArray())
             .put("disliked_artists", memory.dislikedArtists.toJsonArray())
             .put("recommended_tracks", memory.recommendedTrackUrls.toJsonArray())
+            .put("dismissed_track_identities", memory.dismissedTrackIdentityKeys.toJsonArray())
         preferences.edit().putString(KEY, root.toString()).apply()
     }
 
