@@ -44,8 +44,6 @@ internal class HomeDiscoveryCacheStore(context: Context) {
 }
 
 internal object HomeDiscoveryPlanCodec {
-    private const val FLAGS = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-
     fun encode(plan: List<HomeShelfSpec>): String = plan.joinToString("\n") { spec ->
         listOf(spec.id, spec.title, spec.query, spec.scope.name).joinToString(".") { value ->
             java.util.Base64.getUrlEncoder().withoutPadding()
