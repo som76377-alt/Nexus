@@ -1849,12 +1849,6 @@ class MainActivity : Activity() {
         )
     }
 
-    private companion object {
-        const val FOR_YOU_REQUEST_TIMEOUT_MS = 5_500L
-        const val FOR_YOU_LASTFM_TIMEOUT_MS = 6_500L
-        const val FOR_YOU_OVERALL_TIMEOUT_MS = 20_000L
-    }
-
     private fun appendDynamicArtistShelves(
         sourcePage: List<HomeShelfSpec>,
         recentTracks: List<CatalogTrack>,
@@ -2680,6 +2674,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val FOR_YOU_REQUEST_TIMEOUT_MS = 5_500L
+        private const val FOR_YOU_LASTFM_TIMEOUT_MS = 6_500L
+        private const val FOR_YOU_OVERALL_TIMEOUT_MS = 20_000L
         private const val HOME_SHELF_TIMEOUT_MS = 6_000L
         private const val HOME_POOL_LIMIT = 40
         private const val HOME_SHELF_VISIBLE_LIMIT = 8
