@@ -1781,7 +1781,7 @@ class MainActivity : Activity() {
             if (generation != recommendationsGeneration) break
             val related = try {
                 withTimeoutOrNull(FOR_YOU_REQUEST_TIMEOUT_MS) {
-                    NexusCatalog.relatedTracks(this, seed.url, FOR_YOU_REQUEST_TIMEOUT_MS)
+                    NexusCatalog.relatedTracks(this@MainActivity, seed.url, FOR_YOU_REQUEST_TIMEOUT_MS)
                 }.orEmpty()
             } catch (_: ExtractorWorkPreemptedException) {
                 // Playback took the extractor lease. Skip this seed, not the whole feed.
