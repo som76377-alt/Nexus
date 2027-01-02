@@ -67,6 +67,7 @@ import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
 import com.nexus.music.catalog.ExtractorWorkPreemptedException
 import com.nexus.music.catalog.TrackMetadataNormalizer
+import com.nexus.music.catalog.normalizeArtistName
 import com.nexus.music.catalog.HomeDiscoveryEngine
 import com.nexus.music.catalog.HomeDiscoveryMemoryStore
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
