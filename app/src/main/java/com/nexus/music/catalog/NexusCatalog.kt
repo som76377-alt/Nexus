@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
 
 /**
  * Owns the process-wide catalogue instance used by UI search and playback.
@@ -28,11 +31,14 @@ object NexusCatalog {
         }
 
     /** Uses NewPipe's native related-items feed; no other provider is substituted here. */
-    suspend fun relatedTracks(context: Context, videoUrl: String): List<CatalogTrack> {
+    suspend fun relatedTracks(context: Context, videoUrl: String, operationTimeoutMs: Long = 5_000L): List<CatalogTrack> {
         repository(context)
         val adapter = sharedSearchAdapters.firstOrNull { it.provider == StreamProvider.NEWPIPE }
             as? NewPipeStreamProviderAdapter ?: NewPipeStreamProviderAdapter()
-        return adapter.relatedTracks(videoUrl)
+        val owner = currentCoroutineContext()[Job]
+        return withContext(ExtractorPriorityContext(ExtractorWorkPriority.BACKGROUND, owner, operationTimeoutMs)) {
+            adapter.relatedTracks(videoUrl)
+        }
     }
 
     fun searchSources(context: Context, scope: YoutubeSearchScope): List<SearchSource> {
