@@ -102,6 +102,49 @@ class PriorityAdmissionQueueTest {
     }
 
     @Test
+    fun recommendationWorkRunsAheadOfQueuedShelfWorkButPlaybackStillWins() = runBlocking {
+        val queue = PriorityAdmissionQueue()
+        val activeStarted = CompletableDeferred<Unit>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val activeShelf = launch {
+            queue.withLease(ExtractorWorkPriority.BACKGROUND) {
+                activeStarted.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        activeStarted.await()
+
+        val queuedShelf = launch {
+            queue.withLease(ExtractorWorkPriority.BACKGROUND) { order += "shelf" }
+        }
+        awaitQueued(queue, 1)
+        val recommendation = launch {
+            queue.withLease(ExtractorWorkPriority.RECOMMENDATION) { order += "recommendation" }
+        }
+        withTimeout(2_000L) {
+            recommendation.join()
+            queuedShelf.join()
+        }
+        assertTrue(activeShelf.isCancelled)
+        assertEquals(listOf("recommendation", "shelf"), order)
+
+        val secondHolderStarted = CompletableDeferred<Unit>()
+        val secondHolder = launch {
+            queue.withLease(ExtractorWorkPriority.RECOMMENDATION) {
+                secondHolderStarted.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        secondHolderStarted.await()
+        val playback = launch {
+            queue.withLease(ExtractorWorkPriority.FOREGROUND) { order += "playback" }
+        }
+        withTimeout(2_000L) { playback.join() }
+        assertTrue(secondHolder.isCancelled)
+        assertEquals("playback", order.last())
+    }
+
+    @Test
     fun cancellingQueuedWaiterDoesNotConsumeTheNextLease() = runBlocking {
         val queue = PriorityAdmissionQueue()
         val entered = CompletableDeferred<Unit>()
