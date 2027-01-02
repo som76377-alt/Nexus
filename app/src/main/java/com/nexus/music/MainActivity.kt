@@ -191,6 +191,8 @@ class MainActivity : Activity() {
     private val recommendationCache by lazy { RecommendationCacheStore(this) }
     private val discoveryShelves by lazy { readDiscoveryShelves() }
     private var recommendationStatusText: TextView? = null
+    private var forYouStatusText: TextView? = null
+    private var forYouDebugText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
     private val displayedRecommendationIds = LinkedHashSet<String>()
     private var recommendationReasons: Map<String, String> = emptyMap()
@@ -1650,10 +1652,13 @@ class MainActivity : Activity() {
                             launch {
                                 try {
                                     var latestPartial = lastForYouResult
-                                    val fresh = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
+                                    var lastDiagnostic = "Seeds: pending · Results: 0 · Timeouts: 0 · Filtered: 0"
+                                    val timedResult = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
                                         buildForYouRecommendations(
                                             catalog, recentTracks, savedTracks, generation
-                                        ) { partial ->
+                                        ) { partial, status, diagnostic ->
+                                            lastDiagnostic = diagnostic
+                                            updateForYouStatus(status, diagnostic)
                                             if (generation == recommendationsGeneration &&
                                                 !isFinishing && !isDestroyed && partial.isNotEmpty()
                                             ) {
@@ -1665,10 +1670,12 @@ class MainActivity : Activity() {
                                                 replacePickedForYouShelf(latestPartial, generation)
                                             }
                                         }
-                                    }.orEmpty()
+                                    }
+                                    val fresh = timedResult.orEmpty()
                                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
                                         return@launch
                                     }
+                                    if (timedResult == null) lastDiagnostic += " · Overall timeout: 30s"
                                     val resolved = ForYouResultPolicy.keepCachedWhenEmpty(
                                         latestPartial, fresh.map { it.track }
                                     )
@@ -1690,11 +1697,18 @@ class MainActivity : Activity() {
                                             )
                                         }
                                         replacePickedForYouShelf(resolved, generation)
+                                        updateForYouStatus("Picked for you updated", lastDiagnostic)
+                                    } else {
+                                        updateForYouStatus("No songs found yet", lastDiagnostic + " · saved row retained")
                                     }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Throwable) {
                                     android.util.Log.w("NexusRecommendations", "For You refresh failed", error)
+                                    updateForYouStatus(
+                                        "Could not find songs for you",
+                                        "Refresh failed: ${error.javaClass.simpleName} · saved row retained"
+                                    )
                                 }
                             }
                         }
@@ -1815,7 +1829,7 @@ class MainActivity : Activity() {
         recentTracks: List<CatalogTrack>,
         savedTracks: List<CatalogTrack>,
         generation: Long,
-        onPartialResult: (List<RankedForYouTrack>) -> Unit = {}
+        onProgress: (List<RankedForYouTrack>, String, String) -> Unit = { _, _, _ -> }
     ): List<RankedForYouTrack> {
         val signals = ListeningSignalReader.recent(this)
         if (generation != recommendationsGeneration) return emptyList()
@@ -1834,7 +1848,19 @@ class MainActivity : Activity() {
         val bestRecentSeeds = recentTracks.sortedByDescending(::seedValue).take(2)
         val bestSavedSeeds = savedTracks.sortedByDescending(::seedValue).take(2)
         val seeds = (bestRecentSeeds + bestSavedSeeds).distinctBy { it.url }.take(4)
-        if (seeds.isEmpty()) return emptyList()
+        var rawResults = 0
+        var timeouts = 0
+        var filteredOut = 0
+        var preempted = 0
+        fun publishProgress(status: String, ranked: List<RankedForYouTrack> = emptyList()) {
+            val diagnostic = "Seeds: ${seeds.size} · Results: $rawResults · Timeouts: $timeouts · Filtered: $filteredOut · Playback preemptions: $preempted"
+            onProgress(ranked, status, diagnostic)
+        }
+        publishProgress("Finding songs for you...")
+        if (seeds.isEmpty()) {
+            publishProgress("No listening seeds yet")
+            return emptyList()
+        }
 
         val candidateGroups = mutableListOf<List<CatalogTrack>>()
         val bucket = DiscoveryBucket("for-you", "Picked for you", "music", YoutubeSearchScope.MUSIC_SONGS)
@@ -1874,23 +1900,33 @@ class MainActivity : Activity() {
         fun publishPartial() {
             if (generation == recommendationsGeneration) {
                 val partial = rankCollectedCandidates()
-                if (partial.isNotEmpty()) onPartialResult(partial)
+                publishProgress(
+                    if (partial.isEmpty()) "Finding songs for you..." else "Found ${partial.size} songs for you",
+                    partial
+                )
             }
         }
 
         for (seed in seeds) {
             if (generation != recommendationsGeneration) break
             val related = try {
+                // ExtractorRuntime starts this deadline only after the NewPipe lease is acquired.
                 NexusCatalog.relatedTracks(this@MainActivity, seed.url, FOR_YOU_REQUEST_TIMEOUT_MS)
             } catch (_: ExtractorWorkPreemptedException) {
-                // Playback took the extractor lease. Skip this seed, not the whole feed.
+                preempted++
+                emptyList()
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                timeouts++
                 emptyList()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 emptyList()
             }
-            candidateGroups += filterHomeCandidates(related, bucket)
+            rawResults += related.size
+            val accepted = filterHomeCandidates(related, bucket)
+            filteredOut += (related.size - accepted.size).coerceAtLeast(0)
+            candidateGroups += accepted
             publishPartial()
         }
 
@@ -1900,6 +1936,9 @@ class MainActivity : Activity() {
                     LastFmSimilarTrackSource(BuildConfig.LASTFM_API_KEY)
                         .similarTracks(seeds, limit = 8)
                 }.orEmpty()
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                timeouts++
+                emptyList()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -1915,13 +1954,20 @@ class MainActivity : Activity() {
                         operationTimeoutMs = FOR_YOU_REQUEST_TIMEOUT_MS
                     )
                 } catch (_: ExtractorWorkPreemptedException) {
+                    preempted++
+                    emptyList()
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    timeouts++
                     emptyList()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     emptyList()
                 }
-                candidateGroups += filterHomeCandidates(found, bucket)
+                rawResults += found.size
+                val accepted = filterHomeCandidates(found, bucket)
+                filteredOut += (found.size - accepted.size).coerceAtLeast(0)
+                candidateGroups += accepted
                 publishPartial()
             }
         }
