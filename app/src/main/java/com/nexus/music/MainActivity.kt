@@ -1493,7 +1493,15 @@ class MainActivity : Activity() {
 
     /** Paint the last complete Home snapshot before any provider or database refresh starts. */
     private fun renderSavedHomeImmediately() {
-        val forYou = runCatching { homeCache.read("for-you")?.pool.orEmpty() }.getOrDefault(emptyList())
+        val memory = homeDiscoveryMemory.snapshot()
+        val forYou = runCatching { homeCache.read("for-you")?.pool.orEmpty() }
+            .getOrDefault(emptyList())
+            .filter { track ->
+                val identity = TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)
+                track.url !in memory.dismissedTrackUrls &&
+                    identity !in memory.dismissedTrackIdentityKeys &&
+                    normalizeArtistName(track.artist) !in memory.dislikedArtists
+            }
         val savedShelves = homeShelfSpecs.take(nextHomeShelfIndex).mapNotNull { spec ->
             val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
                 ?: recommendationCache.get(spec.id)?.let { tracks ->
@@ -1655,6 +1663,7 @@ class MainActivity : Activity() {
                             launch {
                                 try {
                                     var latestPartial = lastForYouResult
+                                    var publishedNewPartial = false
                                     var lastDiagnostic = "Seeds: pending · Results: 0 · Timeouts: 0 · Filtered: 0"
                                     val timedResult = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
                                         buildForYouRecommendations(
@@ -1666,6 +1675,7 @@ class MainActivity : Activity() {
                                                 !isFinishing && !isDestroyed && partial.isNotEmpty()
                                             ) {
                                                 latestPartial = partial.map { it.track }
+                                                publishedNewPartial = true
                                                 lastForYouResult = latestPartial
                                                 recommendationReasons = partial.associate {
                                                     it.track.url to it.reason
@@ -1700,7 +1710,13 @@ class MainActivity : Activity() {
                                             )
                                         }
                                         replacePickedForYouShelf(resolved, generation)
-                                        updateForYouStatus("Picked for you updated", lastDiagnostic)
+                                        val finalStatus = when {
+                                            timedResult == null && publishedNewPartial -> "Showing partial picks · refresh timed out"
+                                            timedResult == null -> "Refresh timed out · saved row retained"
+                                            fresh.isEmpty() -> "No new songs found · saved row retained"
+                                            else -> "Picked for you updated"
+                                        }
+                                        updateForYouStatus(finalStatus, lastDiagnostic)
                                     } else {
                                         updateForYouStatus("No songs found yet", lastDiagnostic + " · saved row retained")
                                     }
