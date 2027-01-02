@@ -20,6 +20,12 @@ internal data class RankedForYouTrack(
     val reason: String
 )
 
+internal object ForYouResultPolicy {
+    /** An empty/expired refresh must never erase a usable cached Home row. */
+    fun keepCachedWhenEmpty(cached: List<CatalogTrack>, fresh: List<CatalogTrack>): List<CatalogTrack> =
+        fresh.takeIf { it.isNotEmpty() } ?: cached
+}
+
 internal object RecommendationRanker {
     fun rank(
         candidates: List<CatalogTrack>,
@@ -91,11 +97,16 @@ internal object RecommendationRanker {
         val duration = track.durationSeconds ?: return false
         if (duration !in 45L..900L || track.title.trim().length < 2) return false
         val title = track.title.lowercase()
-        val disallowed = listOf(
-            "full album", "full albums", "album playlist", "playlist", "compilation",
-            "continuous mix", "karaoke", "reaction", "review", "interview", "podcast",
-            "news", "gameplay", "trailer", "documentary", "tutorial", "how to"
+        // Match complete, specific phrases only. Generic words such as "review",
+        // "reaction", "news", and "how to" can be legitimate song-title text.
+        val disallowedPhrases = listOf(
+            "full album", "full albums", "album playlist", "continuous mix",
+            "reaction video", "karaoke version", "podcast episode", "gameplay video",
+            "official trailer", "movie trailer", "music documentary", "song tutorial"
         )
-        return disallowed.none(title::contains) && track.url.startsWith("https://")
+        fun containsWholePhrase(phrase: String): Boolean =
+            Regex("(?<![\\\\p{L}\\\\p{N}])" + Regex.escape(phrase) + "(?![\\\\p{L}\\\\p{N}])")
+                .containsMatchIn(title)
+        return disallowedPhrases.none(::containsWholePhrase) && track.url.startsWith("https://")
     }
 }
