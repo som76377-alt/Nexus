@@ -7,6 +7,7 @@ import org.json.JSONObject
 internal data class HomeDiscoveryMemory(
     val playedArtistWeights: Map<String, Int>,
     val dismissedTrackUrls: Set<String>,
+    val dismissedTrackIdentityKeys: Set<String>,
     val dislikedArtists: Set<String>,
     val recommendedTrackUrls: Set<String>
 )
@@ -35,7 +36,9 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
     fun recordNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
         val dismissed = (current.dismissedTrackUrls + track.url).takeLastSet(MAX_TRACKS)
-        writeMemory(current.copy(dismissedTrackUrls = dismissed))
+        val identity = TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)
+        val identities = (current.dismissedTrackIdentityKeys + identity).takeLastSet(MAX_TRACKS)
+        writeMemory(current.copy(dismissedTrackUrls = dismissed, dismissedTrackIdentityKeys = identities))
     }
 
     /** Artist blocking is a separate, explicit action. */
@@ -48,7 +51,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
 
     fun undoNotInterested(track: CatalogTrack) = synchronized(lock) {
         val current = readMemory()
-        writeMemory(current.copy(dismissedTrackUrls = current.dismissedTrackUrls - track.url))
+        writeMemory(current.copy(dismissedTrackUrls = current.dismissedTrackUrls - track.url, dismissedTrackIdentityKeys = current.dismissedTrackIdentityKeys - TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)))
     }
 
     fun undoBlockArtist(track: CatalogTrack): Boolean = synchronized(lock) {
@@ -87,13 +90,14 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
         HomeDiscoveryMemory(
             playedArtistWeights = weights,
             dismissedTrackUrls = root.optJSONArray("dismissed_tracks").toStringSet(),
+            dismissedTrackIdentityKeys = root.optJSONArray("dismissed_track_identity_keys").toStringSet(),
             // v1 conflated "Not interested" with artist blocking. No explicit block action
             // existed in v1, so clear those inferred blocks rather than preserve false positives.
             dislikedArtists = if (legacyArtistDismissals) emptySet()
                 else root.optJSONArray("disliked_artists").toStringSet(),
             recommendedTrackUrls = root.optJSONArray("recommended_tracks").toStringSet()
         )
-    }.getOrDefault(HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet()))
+    }.getOrDefault(HomeDiscoveryMemory(emptyMap(), emptySet(), emptySet(), emptySet(), emptySet()))
 
     private fun writeMemory(memory: HomeDiscoveryMemory) {
         val weights = JSONObject()
@@ -102,6 +106,7 @@ internal class HomeDiscoveryMemoryStore(context: Context) {
             .put("schema_version", 2)
             .put("played_artist_weights", weights)
             .put("dismissed_tracks", memory.dismissedTrackUrls.toJsonArray())
+            .put("dismissed_track_identity_keys", memory.dismissedTrackIdentityKeys.toJsonArray())
             .put("disliked_artists", memory.dislikedArtists.toJsonArray())
             .put("recommended_tracks", memory.recommendedTrackUrls.toJsonArray())
         preferences.edit().putString(KEY, root.toString()).apply()
