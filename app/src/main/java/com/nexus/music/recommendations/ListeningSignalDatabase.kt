@@ -106,6 +106,21 @@ internal abstract class ListeningSignalDatabase : RoomDatabase() {
     }
 }
 
+internal object ListeningSignalReader {
+    suspend fun recent(context: Context, limit: Int = 1200): List<RecommendationSignal> =
+        ListeningSignalDatabase.get(context).listeningEvents().recentEvents(limit).map { event ->
+            RecommendationSignal(
+                trackUrl = event.trackUrl,
+                title = event.title,
+                artist = event.artist,
+                eventType = event.eventType,
+                isPositive = event.isPositive,
+                isNegative = event.isNegative,
+                replayIndex = event.replayIndex
+            )
+        }
+}
+
 /** Non-blocking writer shared by the playback service and explicit save/playlist actions. */
 internal object ListeningEventWriter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

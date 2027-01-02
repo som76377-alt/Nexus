@@ -106,6 +106,19 @@ class NewPipeStreamProviderAdapter(
                 )
             }
 
+    /** Related stream items exposed by NewPipe for one listened seed. */
+    suspend fun relatedTracks(videoUrl: String): List<CatalogTrack> = withContext(Dispatchers.IO) {
+        require(CatalogUrlValidator.isValidHttpsUrl(videoUrl))
+        try {
+            ExtractorRuntime.withDownloader(downloader) {
+                val service = NewPipe.getServiceByUrl(videoUrl)
+                StreamInfo.getInfo(service, videoUrl).relatedItems.toCatalogTracks()
+            }
+        } catch (error: ParsingException) {
+            throw ProviderResponseException("NewPipe related items could not be parsed.", error)
+        }
+    }
+
     override suspend fun resolveAudio(videoUrl: String): ResolvedAudio = withContext(Dispatchers.IO) {
         require(CatalogUrlValidator.isValidHttpsUrl(videoUrl)) {
             "A valid HTTPS video URL is required."

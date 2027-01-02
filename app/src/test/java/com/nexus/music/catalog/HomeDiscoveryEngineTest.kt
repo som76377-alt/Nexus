@@ -188,6 +188,7 @@ class HomeDiscoveryEngineTest {
     private fun emptyMemory() = HomeDiscoveryMemory(
         playedArtistWeights = emptyMap(),
         dismissedTrackUrls = emptySet(),
+        dismissedTrackIdentityKeys = emptySet(),
         dislikedArtists = emptySet(),
         recommendedTrackUrls = emptySet()
     )

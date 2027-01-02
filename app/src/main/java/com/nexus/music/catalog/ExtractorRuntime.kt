@@ -19,7 +19,7 @@ import kotlin.coroutines.CoroutineContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-internal enum class ExtractorWorkPriority { FOREGROUND, DIAGNOSTIC, BACKGROUND }
+internal enum class ExtractorWorkPriority { FOREGROUND, RECOMMENDATION, DIAGNOSTIC, BACKGROUND }
 
 /** Cancellation used only when higher-priority extractor work preempts background work. */
 internal class ExtractorWorkPreemptedException(message: String) : CancellationException(message)
