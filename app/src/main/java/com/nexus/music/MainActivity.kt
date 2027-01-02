@@ -1732,9 +1732,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val bestRecentSeeds = recentTracks.sortedByDescending(::seedValue).take(3)
-        val bestSavedSeeds = savedTracks.sortedByDescending(::seedValue).take(3)
-        val seeds = (bestRecentSeeds + bestSavedSeeds).distinctBy { it.url }.take(5)
+        val bestRecentSeeds = recentTracks.sortedByDescending(::seedValue).take(2)
+        val bestSavedSeeds = savedTracks.sortedByDescending(::seedValue).take(2)
+        val seeds = (bestRecentSeeds + bestSavedSeeds).distinctBy { it.url }.take(4)
         if (seeds.isEmpty()) return emptyList()
 
         val newPipeCandidates = seeds.flatMap { seed ->
@@ -1743,8 +1743,8 @@ class MainActivity : Activity() {
         }
         val lastFmCandidates = if (BuildConfig.LASTFM_API_KEY.isNotBlank()) {
             val similar = LastFmSimilarTrackSource(BuildConfig.LASTFM_API_KEY)
-                .similarTracks(seeds, limit = 12)
-            similar.take(6).flatMap { item ->
+                .similarTracks(seeds, limit = 8)
+            similar.take(4).flatMap { item ->
                 if (generation != recommendationsGeneration) return@flatMap emptyList()
                 runCatching {
                     catalog.searchWithPriority(
