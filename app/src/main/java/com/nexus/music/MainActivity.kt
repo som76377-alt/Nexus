@@ -1527,7 +1527,18 @@ class MainActivity : Activity() {
                 }
                 if (initialPage) {
                     lastForYouResult = withContext(Dispatchers.IO) {
-                        runCatching { homeCache.read("for-you")?.pool.orEmpty() }.getOrDefault(emptyList())
+                        val cached = runCatching { homeCache.read("for-you")?.pool.orEmpty() }.getOrDefault(emptyList())
+                        val memory = homeDiscoveryMemory.snapshot()
+                        val alreadyOwned = (recentTracks + savedTracks).mapTo(hashSetOf()) {
+                            TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader, it.url)
+                        }
+                        cached.filter { track ->
+                            val identity = TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)
+                            track.url !in memory.dismissedTrackUrls &&
+                                identity !in memory.dismissedTrackIdentityKeys &&
+                                identity !in alreadyOwned &&
+                                normalizeArtistName(track.artist) !in memory.dislikedArtists
+                        }.distinctBy { TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader, it.url) }
                     }
                 }
                 val cachedById = withContext(Dispatchers.IO) {
