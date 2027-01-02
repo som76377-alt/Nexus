@@ -14,11 +14,11 @@ class RecommendationRankerTest {
             track("loved", "Loved Artist")
         )
         val signals = listOf(
-            RecommendationSignal("s1", "Loved Artist", "PLAYBACK", true, false, 1),
-            RecommendationSignal("s2", "Loved Artist", "PLAYBACK", true, false, 2),
-            RecommendationSignal("s3", "Loved Artist", "SAVE", true, false, 0),
-            RecommendationSignal("s4", "Skip Artist", "PLAYBACK", false, true, 1),
-            RecommendationSignal("s5", "Skip Artist", "PLAYBACK", false, true, 2)
+            RecommendationSignal("s1", "Played Track", "Loved Artist", "PLAYBACK", true, false, 1),
+            RecommendationSignal("s2", "Played Track", "Loved Artist", "PLAYBACK", true, false, 2),
+            RecommendationSignal("s3", "Played Track", "Loved Artist", "SAVE", true, false, 0),
+            RecommendationSignal("s4", "Skipped Track", "Skip Artist", "PLAYBACK", false, true, 1),
+            RecommendationSignal("s5", "Skipped Track", "Skip Artist", "PLAYBACK", false, true, 2)
         )
         val ranked = RecommendationRanker.rank(
             candidates, signals, emptySet(), emptySet(), emptySet(), emptySet(), emptySet()
@@ -44,6 +44,25 @@ class RecommendationRankerTest {
         assertFalse(ranked.any { it.track.url == candidates.first().url })
         assertEquals(2, ranked.count { it.track.artist == "Artist A" })
         assertTrue(ranked.any { it.track.artist == "Artist B" })
+    }
+
+    @Test
+    fun excludesAlternateUploadsOfAPlayedSongByIdentity() {
+        val played = RecommendationSignal(
+            trackUrl = "https://www.youtube.com/watch?v=old",
+            title = "Same Song",
+            artist = "Same Artist",
+            eventType = "PLAYBACK",
+            isPositive = true,
+            isNegative = false,
+            replayIndex = 1
+        )
+        val alternateUpload = track("new-upload", "Same Artist").copy(title = "Same Song")
+        val ranked = RecommendationRanker.rank(
+            listOf(alternateUpload), listOf(played), emptySet(), emptySet(),
+            emptySet(), emptySet(), emptySet()
+        )
+        assertTrue(ranked.isEmpty())
     }
 
     @Test
