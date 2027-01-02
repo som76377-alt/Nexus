@@ -145,6 +145,15 @@ class RecommendationRankerTest {
     }
 
     @Test
+    fun partialForYouResultsSurviveOverallTimeoutFallback() {
+        val cached = listOf(track("cached", "Cached Artist"))
+        val partial = listOf(track("partial", "Partial Artist"))
+        // The timeout returns no final value; the last published partial is the fallback.
+        assertEquals(partial, ForYouResultPolicy.keepCachedWhenEmpty(partial, emptyList()))
+        assertEquals(partial, ForYouResultPolicy.keepCachedWhenEmpty(cached, partial))
+    }
+
+    @Test
     fun nonEmptyForYouRefreshReplacesCachedResults() {
         val cached = listOf(track("cached", "Cached Artist"))
         val fresh = listOf(track("fresh", "Fresh Artist"))
