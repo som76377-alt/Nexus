@@ -105,7 +105,7 @@ internal object RecommendationRanker {
             "official trailer", "movie trailer", "music documentary", "song tutorial"
         )
         fun containsWholePhrase(phrase: String): Boolean =
-            Regex("(?<![\\\\p{L}\\\\p{N}])" + Regex.escape(phrase) + "(?![\\\\p{L}\\\\p{N}])")
+            Regex("(?<![a-z0-9])" + Regex.escape(phrase) + "(?![a-z0-9])")
                 .containsMatchIn(title)
         return disallowedPhrases.none(::containsWholePhrase) && track.url.startsWith("https://")
     }
