@@ -17,7 +17,7 @@ class HomeDiscoveryCacheTest {
     @Test
     fun invalidPlanRowsAreIgnoredWithoutDroppingValidRows() {
         val plan = listOf(HomeShelfSpec("one", "One", "one query"))
-        val encoded = HomeDiscoveryPlanCodec.encode(plan) + "\\nnot-valid"
+        val encoded = HomeDiscoveryPlanCodec.encode(plan) + "\nnot-valid"
         assertEquals(plan, HomeDiscoveryPlanCodec.decode(encoded))
     }
 
