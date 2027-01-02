@@ -1,10 +1,12 @@
 package com.nexus.music.recommendations
 
 import com.nexus.music.catalog.CatalogTrack
+import com.nexus.music.catalog.TrackMetadataNormalizer
 import com.nexus.music.catalog.normalizeArtistName
 
 internal data class RecommendationSignal(
     val trackUrl: String,
+    val title: String,
     val artist: String?,
     val eventType: String,
     val isPositive: Boolean,
@@ -35,8 +37,14 @@ internal object RecommendationRanker {
         val normalizedSaved = savedSeedArtists.mapNotNull(::normalizeArtistName).toSet()
         val normalizedBlocked = blockedArtists.mapNotNull(::normalizeArtistName).toSet()
         val artistSignals = signals.groupBy { normalizeArtistName(it.artist) }.filterKeys { it != null }
+        val heardIdentityKeys = signals.asSequence()
+            .filter { it.eventType == "PLAYBACK" }
+            .mapTo(hashSetOf()) { TrackMetadataNormalizer.identityKey(it.title, it.artist, null, it.trackUrl) }
         val scored = candidates.asSequence()
             .filter { it.url.isNotBlank() && it.url !in heardTrackUrls && it.url !in dismissedTrackUrls }
+            .filterNot { track ->
+                TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url) in heardIdentityKeys
+            }
             .distinctBy { it.url }
             .filterNot { track ->
                 normalizeArtistName(track.artist)?.let { it in normalizedBlocked } == true
