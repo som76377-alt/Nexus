@@ -44,10 +44,14 @@ internal class HomeDiscoveryCacheStore(context: Context) {
 }
 
 internal object HomeDiscoveryPlanCodec {
+    private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    private val decodeTable = IntArray(128) { -1 }.also { table ->
+        ALPHABET.forEachIndexed { index, char -> table[char.code] = index }
+    }
+
     fun encode(plan: List<HomeShelfSpec>): String = plan.joinToString("\n") { spec ->
         listOf(spec.id, spec.title, spec.query, spec.scope.name).joinToString(".") { value ->
-            java.util.Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(value.toByteArray(Charsets.UTF_8))
+            encodeValue(value)
         }
     }
 
@@ -55,9 +59,7 @@ internal object HomeDiscoveryPlanCodec {
         .filter(String::isNotBlank)
         .mapNotNull { line ->
             runCatching {
-                val fields = line.split(".").map { encoded ->
-                    String(java.util.Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
-                }
+                val fields = line.split(".").map(::decodeValue)
                 if (fields.size != 4) return@runCatching null
                 HomeShelfSpec(
                     id = fields[0],
@@ -70,6 +72,42 @@ internal object HomeDiscoveryPlanCodec {
         .filter { it.id.isNotBlank() && it.title.isNotBlank() && it.query.isNotBlank() }
         .distinctBy { it.id }
         .toList()
+
+    private fun encodeValue(value: String): String {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        val output = StringBuilder((bytes.size * 4 + 2) / 3)
+        var index = 0
+        while (index < bytes.size) {
+            val first = bytes[index++].toInt() and 0xff
+            val hasSecond = index < bytes.size
+            val second = if (hasSecond) bytes[index++].toInt() and 0xff else 0
+            val hasThird = index < bytes.size
+            val third = if (hasThird) bytes[index++].toInt() and 0xff else 0
+            output.append(ALPHABET[first ushr 2])
+            output.append(ALPHABET[((first and 0x03) shl 4) or (second ushr 4)])
+            if (hasSecond) output.append(ALPHABET[((second and 0x0f) shl 2) or (third ushr 6)])
+            if (hasThird) output.append(ALPHABET[third and 0x3f])
+        }
+        return output.toString()
+    }
+
+    private fun decodeValue(value: String): String {
+        val output = ByteArray(value.length * 3 / 4 + 2)
+        var buffer = 0
+        var bits = 0
+        var written = 0
+        value.forEach { char ->
+            require(char.code < decodeTable.size && decodeTable[char.code] >= 0)
+            buffer = (buffer shl 6) or decodeTable[char.code]
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                output[written++] = ((buffer ushr bits) and 0xff).toByte()
+                buffer = buffer and ((1 shl bits) - 1)
+            }
+        }
+        return String(output.copyOf(written), Charsets.UTF_8)
+    }
 }
 
 internal object HomeDiscoveryCacheCodec {
