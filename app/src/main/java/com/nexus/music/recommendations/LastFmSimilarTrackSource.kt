@@ -4,6 +4,7 @@ import com.nexus.music.catalog.CatalogTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -15,7 +16,7 @@ internal data class SimilarTrackQuery(val artist: String, val title: String)
 internal class LastFmSimilarTrackSource(
     private val apiKey: String,
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .callTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
         .build()
 ) {
     suspend fun similarTracks(seeds: List<CatalogTrack>, limit: Int = 16): List<SimilarTrackQuery> =
@@ -41,7 +42,8 @@ internal class LastFmSimilarTrackSource(
                         .build()
                     val request = Request.Builder().url(url).get().build()
                     try {
-                        client.newCall(request).execute().use { response ->
+                        runInterruptible(Dispatchers.IO) {
+                            client.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) return@use
                             val root = JSONObject(response.body?.string().orEmpty())
                             val tracks = root.optJSONObject("similartracks")?.optJSONArray("track")
@@ -57,6 +59,7 @@ internal class LastFmSimilarTrackSource(
                                 )
                                 if (result.size >= limit) break
                             }
+                        }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
