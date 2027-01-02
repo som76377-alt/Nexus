@@ -29,6 +29,8 @@ internal object RecommendationRanker {
         heardTrackUrls: Set<String>,
         dismissedTrackUrls: Set<String>,
         blockedArtists: Set<String>,
+        dismissedTrackIdentityKeys: Set<String> = emptySet(),
+        savedTrackIdentityKeys: Set<String> = emptySet(),
         limit: Int = 20,
         maxPerCreator: Int = 2
     ): List<RankedForYouTrack> {
@@ -37,15 +39,17 @@ internal object RecommendationRanker {
         val normalizedSaved = savedSeedArtists.mapNotNull(::normalizeArtistName).toSet()
         val normalizedBlocked = blockedArtists.mapNotNull(::normalizeArtistName).toSet()
         val artistSignals = signals.groupBy { normalizeArtistName(it.artist) }.filterKeys { it != null }
-        val heardIdentityKeys = signals.asSequence()
+        val heardIdentityKeys = (signals.asSequence()
             .filter { it.eventType == "PLAYBACK" }
-            .mapTo(hashSetOf()) { TrackMetadataNormalizer.identityKey(it.title, it.artist, null, it.trackUrl) }
+            .map { TrackMetadataNormalizer.identityKey(it.title, it.artist, null, it.trackUrl) } + savedTrackIdentityKeys).toHashSet()
         val scored = candidates.asSequence()
             .filter { it.url.isNotBlank() && it.url !in heardTrackUrls && it.url !in dismissedTrackUrls }
-            .filterNot { track ->
-                TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url) in heardIdentityKeys
+            .filter { track ->
+                val identity = TrackMetadataNormalizer.identityKey(track.title, track.artist, track.uploader, track.url)
+                identity !in heardIdentityKeys && identity !in dismissedTrackIdentityKeys
             }
-            .distinctBy { it.url }
+            .filter(::isMusicCandidate)
+            .distinctBy { TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader, it.url) }
             .filterNot { track ->
                 normalizeArtistName(track.artist)?.let { it in normalizedBlocked } == true
             }
@@ -71,7 +75,7 @@ internal object RecommendationRanker {
                 }
                 RankedForYouTrack(track, score, reasons.take(2).joinToString(" · ").ifBlank { "New related discovery" }) to creator
             }
-            .sortedWith(compareByDescending<Pair<RankedForYouTrack, String>> { it.first.score }.thenBy { it.first.track.url })
+            .sortedByDescending { it.first.score }
             .toList()
         val counts = mutableMapOf<String, Int>()
         return scored.mapNotNull { (ranked, creator) ->
@@ -81,5 +85,17 @@ internal object RecommendationRanker {
                 ranked
             }
         }.take(limit)
+    }
+
+    private fun isMusicCandidate(track: CatalogTrack): Boolean {
+        val duration = track.durationSeconds ?: return false
+        if (duration !in 45L..900L || track.title.trim().length < 2) return false
+        val title = track.title.lowercase()
+        val disallowed = listOf(
+            "full album", "full albums", "album playlist", "playlist", "compilation",
+            "continuous mix", "karaoke", "reaction", "review", "interview", "podcast",
+            "news", "gameplay", "trailer", "documentary", "tutorial", "how to"
+        )
+        return disallowed.none(title::contains) && track.url.startsWith("https://")
     }
 }
