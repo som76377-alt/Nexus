@@ -1440,24 +1440,14 @@ class MainActivity : Activity() {
         audioPrefetch.cancelSpeculation()
 
         val generation = ++recommendationsGeneration
-        if (reroll || homeShelfSpecs.isEmpty()) {
-            val groups = discoveryShelves.map { shelf ->
-                HomeDiscoveryGroup(
-                    title = shelf.title,
-                    categories = shelf.buckets.map { bucket ->
-                        HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
-                    },
-                    id = shelf.id
-                )
-            }
-            homeShelfSpecs = HomeDiscoveryEngine.createInitialPlan(
-                groups = groups,
-                recentTracks = libraryStore.recentTracks(),
-                savedTracks = libraryStore.savedTracks(),
-                memory = homeDiscoveryMemory.snapshot(),
-                seed = Random.nextLong()
-            )
+        if (reroll) {
+            homeShelfSpecs = createNextHomeShelfPlan()
+            homeCache.writePlan(homeShelfSpecs)
             homeDiscoveryExcludedIds = recommendationHistory.shownIds() + displayedRecommendationIds
+        } else if (homeShelfSpecs.isEmpty()) {
+            homeShelfSpecs = homeCache.readPlan().ifEmpty {
+                createNextHomeShelfPlan().also(homeCache::writePlan)
+            }
         }
         nextHomeShelfIndex = minOf(HomeDiscoveryEngine.PAGE_SIZE, homeShelfSpecs.size)
         homePageLoading = false
@@ -1471,13 +1461,48 @@ class MainActivity : Activity() {
             }
             return
         }
-        renderRecommendationLoading()
+        renderSavedHomeImmediately()
         loadHomeDiscoveryPage(
             page = homeShelfSpecs.take(nextHomeShelfIndex),
             generation = generation,
             excludedIds = homeDiscoveryExcludedIds,
             initialPage = true
         )
+    }
+
+    private fun createNextHomeShelfPlan(): List<HomeShelfSpec> {
+        val groups = discoveryShelves.map { shelf ->
+            HomeDiscoveryGroup(
+                title = shelf.title,
+                categories = shelf.buckets.map { bucket ->
+                    HomeDiscoveryCategory(bucket.id, bucket.label, bucket.query, bucket.scope)
+                },
+                id = shelf.id
+            )
+        }
+        return HomeDiscoveryEngine.createInitialPlan(
+            groups = groups,
+            recentTracks = libraryStore.recentTracks(),
+            savedTracks = libraryStore.savedTracks(),
+            memory = homeDiscoveryMemory.snapshot(),
+            seed = Random.nextLong()
+        )
+    }
+
+    /** Paint the last complete Home snapshot before any provider or database refresh starts. */
+    private fun renderSavedHomeImmediately() {
+        val forYou = runCatching { homeCache.read("for-you")?.pool.orEmpty() }.getOrDefault(emptyList())
+        val savedShelves = homeShelfSpecs.take(nextHomeShelfIndex).mapNotNull { spec ->
+            val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
+                ?: recommendationCache.get(spec.id)?.let { tracks ->
+                    HomeShelfSnapshot(0L, tracks, tracks.take(HOME_SHELF_VISIBLE_LIMIT), emptyList())
+                }
+            val tracks = snapshot?.displayedTracks?.takeIf { it.isNotEmpty() } ?: snapshot?.pool.orEmpty()
+            tracks.takeIf { it.isNotEmpty() }?.let { spec.title to it }
+        }
+        lastForYouResult = forYou
+        renderRecommendationTiles(forYou, savedShelves)
+        recommendationStatusText?.visibility = View.GONE
     }
 
     /** Load another real set of query shelves only when the user scrolls near Home's end. */
@@ -1679,7 +1704,7 @@ class MainActivity : Activity() {
                     hasRenderedFeed = lastForYouResult.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
                 }
 
-                if (cachedById.isNotEmpty() || (initialPage && lastForYouResult.isNotEmpty())) renderLoadedFeed()
+                if (initialPage || cachedById.isNotEmpty()) renderLoadedFeed()
                 val now = System.currentTimeMillis()
                 val stale = page.filter { spec ->
                     val cached = homeSnapshots[spec.id]
@@ -1755,7 +1780,8 @@ class MainActivity : Activity() {
                         visibility = View.VISIBLE
                     }
                 }
-                appendDynamicArtistShelves(page, recentTracks, savedTracks)
+                // Keep this session's saved shelf plan stable. New categories are selected
+                // only by an explicit Reroll (or a future-session plan preparation).
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d(
                         "NexusPerformance",
@@ -1855,9 +1881,7 @@ class MainActivity : Activity() {
         for (seed in seeds) {
             if (generation != recommendationsGeneration) break
             val related = try {
-                withTimeoutOrNull(FOR_YOU_REQUEST_TIMEOUT_MS) {
-                    NexusCatalog.relatedTracks(this@MainActivity, seed.url, FOR_YOU_REQUEST_TIMEOUT_MS)
-                }.orEmpty()
+                NexusCatalog.relatedTracks(this@MainActivity, seed.url, FOR_YOU_REQUEST_TIMEOUT_MS)
             } catch (_: ExtractorWorkPreemptedException) {
                 // Playback took the extractor lease. Skip this seed, not the whole feed.
                 emptyList()
@@ -1884,14 +1908,12 @@ class MainActivity : Activity() {
             for (item in similar.take(4)) {
                 if (generation != recommendationsGeneration) break
                 val found = try {
-                    withTimeoutOrNull(FOR_YOU_REQUEST_TIMEOUT_MS) {
-                        catalog.searchWithPriority(
-                            "${item.artist} ${item.title} official audio",
-                            YoutubeSearchScope.MUSIC_SONGS,
-                            ExtractorWorkPriority.BACKGROUND,
-                            operationTimeoutMs = FOR_YOU_REQUEST_TIMEOUT_MS
-                        )
-                    }.orEmpty()
+                    catalog.searchWithPriority(
+                        "${item.artist} ${item.title} official audio",
+                        YoutubeSearchScope.MUSIC_SONGS,
+                        ExtractorWorkPriority.RECOMMENDATION,
+                        operationTimeoutMs = FOR_YOU_REQUEST_TIMEOUT_MS
+                    )
                 } catch (_: ExtractorWorkPreemptedException) {
                     emptyList()
                 } catch (cancelled: CancellationException) {
@@ -2115,17 +2137,18 @@ class MainActivity : Activity() {
     ) {
         homeShelvesContainer.removeAllViews()
         addRecommendationHeader()
-
         pickedForYouSection = if (forYou.isNotEmpty()) {
             addRecommendationShelf("Picked for you", forYou)
         } else {
-            null
+            createForYouPlaceholder("Finding songs for you...").also {
+                homeShelvesContainer.addView(it, verticalParams(8))
+            }
         }
         shelves.forEach { (title, tracks) -> addRecommendationShelf(title, tracks) }
 
         if (forYou.isEmpty() && shelves.isEmpty()) {
             recommendationStatusText?.apply {
-                text = "No fresh results"
+                text = "Finding music…"
                 visibility = View.VISIBLE
             }
         }
@@ -2133,6 +2156,34 @@ class MainActivity : Activity() {
             (forYou.take(HOME_SHELF_VISIBLE_LIMIT) +
                 shelves.flatMap { it.second.take(HOME_SHELF_VISIBLE_LIMIT) }).distinctBy { it.url }
         )
+    }
+
+    private fun createForYouPlaceholder(status: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("Picked for you", 17f, primaryText, bold = true), verticalParams(9))
+            val statusView = text(status, 12f, secondaryText).also { forYouStatusText = it }
+            addView(statusView, verticalParams(4))
+            if (BuildConfig.DEBUG) {
+                val diagnostics = text("Seeds: 0 · Results: 0 · Timeouts: 0 · Filtered: 0 · waiting", 11f, secondaryText)
+                    .apply {
+                        setTextIsSelectable(true)
+                        setOnClickListener {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("For You diagnostics", text))
+                            Toast.makeText(this@MainActivity, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                forYouDebugText = diagnostics
+                addView(diagnostics, verticalParams(3))
+            }
+        }
+
+    private fun updateForYouStatus(status: String, diagnostics: String? = null) {
+        forYouStatusText?.text = status
+        if (BuildConfig.DEBUG && diagnostics != null) {
+            forYouDebugText?.text = diagnostics + " · tap to copy"
+        }
     }
 
     private fun replacePickedForYouShelf(
@@ -2149,6 +2200,10 @@ class MainActivity : Activity() {
                 homeShelvesContainer.addView(section, 1.coerceAtMost(homeShelvesContainer.childCount))
                 pickedForYouSection = section
             }
+        } else {
+            val placeholder = createForYouPlaceholder("Finding songs for you...")
+            homeShelvesContainer.addView(placeholder, 1.coerceAtMost(homeShelvesContainer.childCount))
+            pickedForYouSection = placeholder
         }
         rememberDisplayedRecommendations(tracks)
     }
@@ -2732,9 +2787,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val FOR_YOU_REQUEST_TIMEOUT_MS = 5_500L
-        private const val FOR_YOU_LASTFM_TIMEOUT_MS = 6_500L
-        private const val FOR_YOU_OVERALL_TIMEOUT_MS = 20_000L
+        private const val FOR_YOU_REQUEST_TIMEOUT_MS = 8_000L
+        private const val FOR_YOU_LASTFM_TIMEOUT_MS = 8_000L
+        private const val FOR_YOU_OVERALL_TIMEOUT_MS = 30_000L
         private const val HOME_SHELF_TIMEOUT_MS = 6_000L
         private const val HOME_POOL_LIMIT = 40
         private const val HOME_SHELF_VISIBLE_LIMIT = 8
