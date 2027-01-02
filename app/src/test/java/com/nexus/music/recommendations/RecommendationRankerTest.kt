@@ -107,17 +107,48 @@ class RecommendationRankerTest {
     }
 
     @Test
-    fun filtersCompilationsAndObviousNonMusicVideos() {
+    fun filtersCompilationsAndSpecificNonMusicPhrases() {
         val ranked = RecommendationRanker.rank(
             listOf(
                 track("single", "Artist").copy(title = "Single Song", durationSeconds = 210L),
                 track("album", "Artist").copy(title = "Full Album 2024", durationSeconds = 3600L),
-                track("podcast", "Host").copy(title = "Podcast episode", durationSeconds = 600L),
-                track("tutorial", "Creator").copy(title = "How to play this song", durationSeconds = 300L)
+                track("reaction", "Creator").copy(title = "Reaction video: live concert", durationSeconds = 300L),
+                track("podcast", "Host").copy(title = "Podcast episode", durationSeconds = 600L)
             ),
             emptyList(), emptySet(), emptySet(), emptySet(), emptySet(), emptySet()
         )
         assertEquals(listOf("Single Song"), ranked.map { it.track.title })
+    }
+
+    @Test
+    fun ordinaryTitleWordsDoNotDisqualifyMusicCandidates() {
+        val titles = listOf(
+            "How to Save a Life",
+            "Reaction",
+            "Review",
+            "News",
+            "A Review of My Life"
+        )
+        val ranked = RecommendationRanker.rank(
+            titles.mapIndexed { index, title ->
+                track("ordinary-$index", "Artist $index").copy(title = title)
+            },
+            emptyList(), emptySet(), emptySet(), emptySet(), emptySet(), emptySet()
+        )
+        assertEquals(titles, ranked.map { it.track.title })
+    }
+
+    @Test
+    fun emptyForYouRefreshKeepsCachedResults() {
+        val cached = listOf(track("cached-one", "Cached Artist"), track("cached-two", "Other Artist"))
+        assertEquals(cached, ForYouResultPolicy.keepCachedWhenEmpty(cached, emptyList()))
+    }
+
+    @Test
+    fun nonEmptyForYouRefreshReplacesCachedResults() {
+        val cached = listOf(track("cached", "Cached Artist"))
+        val fresh = listOf(track("fresh", "Fresh Artist"))
+        assertEquals(fresh, ForYouResultPolicy.keepCachedWhenEmpty(cached, fresh))
     }
 
     @Test
