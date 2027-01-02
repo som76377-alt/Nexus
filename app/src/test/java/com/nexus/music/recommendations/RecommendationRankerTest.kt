@@ -106,6 +106,52 @@ class RecommendationRankerTest {
         assertTrue(ranked.single().reason.contains("recent listen"))
     }
 
+    @Test
+    fun filtersCompilationsAndObviousNonMusicVideos() {
+        val ranked = RecommendationRanker.rank(
+            listOf(
+                track("single", "Artist").copy(title = "Single Song", durationSeconds = 210L),
+                track("album", "Artist").copy(title = "Full Album 2024", durationSeconds = 3600L),
+                track("podcast", "Host").copy(title = "Podcast episode", durationSeconds = 600L),
+                track("tutorial", "Creator").copy(title = "How to play this song", durationSeconds = 300L)
+            ),
+            emptyList(), emptySet(), emptySet(), emptySet(), emptySet(), emptySet()
+        )
+        assertEquals(listOf("Single Song"), ranked.map { it.track.title })
+    }
+
+    @Test
+    fun savedAndDismissedIdentityKeysExcludeAlternateUploads() {
+        val savedIdentity = com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(
+            "Saved Song", "Saved Artist", null, "saved-url"
+        )
+        val dismissedIdentity = com.nexus.music.catalog.TrackMetadataNormalizer.identityKey(
+            "Hidden Song", "Hidden Artist", null, "hidden-url"
+        )
+        val ranked = RecommendationRanker.rank(
+            listOf(
+                track("alternate-saved", "Saved Artist").copy(title = "Saved Song"),
+                track("alternate-hidden", "Hidden Artist").copy(title = "Hidden Song"),
+                track("fresh", "Fresh Artist")
+            ),
+            emptyList(), emptySet(), emptySet(), emptySet(), emptySet(), emptySet(),
+            dismissedTrackIdentityKeys = setOf(dismissedIdentity),
+            savedTrackIdentityKeys = setOf(savedIdentity)
+        )
+        assertEquals(listOf("Fresh Artist"), ranked.map { it.track.artist })
+    }
+
+    @Test
+    fun scoreTiesPreserveSourceRelevanceOrder() {
+        val first = track("source-first", "Artist A")
+        val second = track("source-second", "Artist B")
+        val ranked = RecommendationRanker.rank(
+            listOf(first, second), emptyList(), emptySet(), emptySet(),
+            emptySet(), emptySet(), emptySet()
+        )
+        assertEquals(listOf(first.url, second.url), ranked.map { it.track.url })
+    }
+
     private fun track(id: String, artist: String?, uploader: String? = null) = CatalogTrack(
         url = "https://www.youtube.com/watch?v=$id",
         title = "Track $id",
