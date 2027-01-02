@@ -1,6 +1,7 @@
 package com.nexus.music.recommendations
 
 import com.nexus.music.catalog.CatalogTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -39,7 +40,7 @@ internal class LastFmSimilarTrackSource(
                         .addQueryParameter("format", "json")
                         .build()
                     val request = Request.Builder().url(url).get().build()
-                    runCatching {
+                    try {
                         client.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) return@use
                             val root = JSONObject(response.body?.string().orEmpty())
@@ -57,6 +58,10 @@ internal class LastFmSimilarTrackSource(
                                 if (result.size >= limit) break
                             }
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep successful results from earlier seeds when one request fails.
                     }
                 }
             result.values.toList()
