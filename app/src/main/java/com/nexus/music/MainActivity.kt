@@ -1645,7 +1645,7 @@ class MainActivity : Activity() {
                     hasRenderedFeed = lastForYouResult.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
                 }
 
-                if (cachedById.isNotEmpty()) renderLoadedFeed()
+                if (cachedById.isNotEmpty() || (initialPage && lastForYouResult.isNotEmpty())) renderLoadedFeed()
                 val now = System.currentTimeMillis()
                 val stale = page.filter { spec ->
                     val cached = homeSnapshots[spec.id]
