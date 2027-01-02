@@ -30,6 +30,47 @@ internal class HomeDiscoveryCacheStore(context: Context) {
     fun write(shelfId: String, snapshot: HomeShelfSnapshot) {
         preferences.edit().putString(shelfId, HomeDiscoveryCacheCodec.encode(snapshot)).apply()
     }
+
+    fun readPlan(): List<HomeShelfSpec> =
+        preferences.getString(PLAN_KEY, null)?.let(HomeDiscoveryPlanCodec::decode).orEmpty()
+
+    fun writePlan(plan: List<HomeShelfSpec>) {
+        preferences.edit().putString(PLAN_KEY, HomeDiscoveryPlanCodec.encode(plan)).apply()
+    }
+
+    private companion object {
+        const val PLAN_KEY = "__home_shelf_plan_v1"
+    }
+}
+
+internal object HomeDiscoveryPlanCodec {
+    private const val FLAGS = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+
+    fun encode(plan: List<HomeShelfSpec>): String = plan.joinToString("\\n") { spec ->
+        listOf(spec.id, spec.title, spec.query, spec.scope.name).joinToString(".") { value ->
+            Base64.encodeToString(value.toByteArray(Charsets.UTF_8), FLAGS)
+        }
+    }
+
+    fun decode(value: String): List<HomeShelfSpec> = value.lineSequence()
+        .filter(String::isNotBlank)
+        .mapNotNull { line ->
+            runCatching {
+                val fields = line.split(".").map { encoded ->
+                    String(Base64.decode(encoded, FLAGS), Charsets.UTF_8)
+                }
+                if (fields.size != 4) return@runCatching null
+                HomeShelfSpec(
+                    id = fields[0],
+                    title = fields[1],
+                    query = fields[2],
+                    scope = YoutubeSearchScope.valueOf(fields[3])
+                )
+            }.getOrNull()
+        }
+        .filter { it.id.isNotBlank() && it.title.isNotBlank() && it.query.isNotBlank() }
+        .distinctBy { it.id }
+        .toList()
 }
 
 internal object HomeDiscoveryCacheCodec {
