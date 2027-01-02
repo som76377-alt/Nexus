@@ -1515,6 +1515,7 @@ class MainActivity : Activity() {
         recommendationsJob = activityScope.launch {
             var discoveryTimedOut = false
             var hasRenderedFeed = false
+            var forYouBuildStarted = false
             try {
                 val catalog = withContext(Dispatchers.IO) { repository }
                 val (tasteTracks, recentTracks, savedTracks) = withContext(Dispatchers.IO) {
@@ -1604,7 +1605,9 @@ class MainActivity : Activity() {
                         renderedShelfIds += renderDiscoveryResults(
                             shelves, bucketResults, generation, lastForYouResult, excludedIds, emptyMap()
                         )
-                        activityScope.launch {
+                        if (!forYouBuildStarted) {
+                            forYouBuildStarted = true
+                            activityScope.launch {
                             val ranked = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
                                 buildForYouRecommendations(catalog, recentTracks, savedTracks, generation)
                             }.orEmpty()
@@ -1622,6 +1625,7 @@ class MainActivity : Activity() {
                                 )
                             }
                             replacePickedForYouShelf(lastForYouResult, generation)
+                            }
                         }
                     } else {
                         appendHomeShelves(page)
@@ -1845,7 +1849,13 @@ class MainActivity : Activity() {
         )
     }
 
-    private companion object {\n        const val FOR_YOU_REQUEST_TIMEOUT_MS = 5_500L\n        const val FOR_YOU_LASTFM_TIMEOUT_MS = 6_500L\n        const val FOR_YOU_OVERALL_TIMEOUT_MS = 20_000L\n    }\n\n    private fun appendDynamicArtistShelves(
+    private companion object {
+        const val FOR_YOU_REQUEST_TIMEOUT_MS = 5_500L
+        const val FOR_YOU_LASTFM_TIMEOUT_MS = 6_500L
+        const val FOR_YOU_OVERALL_TIMEOUT_MS = 20_000L
+    }
+
+    private fun appendDynamicArtistShelves(
         sourcePage: List<HomeShelfSpec>,
         recentTracks: List<CatalogTrack>,
         savedTracks: List<CatalogTrack>
