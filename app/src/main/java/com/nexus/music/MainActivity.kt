@@ -2184,7 +2184,9 @@ class MainActivity : Activity() {
         homeShelvesContainer.removeAllViews()
         addRecommendationHeader()
         pickedForYouSection = if (forYou.isNotEmpty()) {
-            addRecommendationShelf("Picked for you", forYou)
+            addRecommendationShelf("Picked for you", forYou)?.also {
+                addForYouDiagnostics(it, "Loaded saved For You row · waiting for refresh")
+            }
         } else {
             createForYouPlaceholder("Finding songs for you...").also {
                 homeShelvesContainer.addView(it, verticalParams(8))
@@ -2215,7 +2217,7 @@ class MainActivity : Activity() {
                     .apply {
                         setTextIsSelectable(true)
                         setOnClickListener {
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("For You diagnostics", text))
                             Toast.makeText(this@MainActivity, "Diagnostics copied", Toast.LENGTH_SHORT).show()
                         }
@@ -2224,6 +2226,23 @@ class MainActivity : Activity() {
                 addView(diagnostics, verticalParams(3))
             }
         }
+
+    private fun addForYouDiagnostics(section: LinearLayout, initial: String) {
+        if (!BuildConfig.DEBUG) return
+        val status = text(initial, 11f, secondaryText).also { forYouStatusText = it }
+        section.addView(status, verticalParams(3))
+        val diagnostic = text("Seeds: 0 · Results: 0 · Timeouts: 0 · Filtered: 0 · tap to copy", 10f, secondaryText)
+            .apply {
+                setTextIsSelectable(true)
+                setOnClickListener {
+                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("For You diagnostics", text))
+                    Toast.makeText(this@MainActivity, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                }
+            }
+        forYouDebugText = diagnostic
+        section.addView(diagnostic, verticalParams(2))
+    }
 
     private fun updateForYouStatus(status: String, diagnostics: String? = null) {
         forYouStatusText?.text = status
@@ -2242,6 +2261,7 @@ class MainActivity : Activity() {
         if (tracks.isNotEmpty()) {
             val section = addRecommendationShelf("Picked for you", tracks)
             if (section != null) {
+                addForYouDiagnostics(section, "Found ${tracks.size} songs for you")
                 homeShelvesContainer.removeView(section)
                 homeShelvesContainer.addView(section, 1.coerceAtMost(homeShelvesContainer.childCount))
                 pickedForYouSection = section
