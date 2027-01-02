@@ -36,7 +36,7 @@ object NexusCatalog {
         val adapter = sharedSearchAdapters.firstOrNull { it.provider == StreamProvider.NEWPIPE }
             as? NewPipeStreamProviderAdapter ?: NewPipeStreamProviderAdapter()
         val owner = currentCoroutineContext()[Job]
-        return withContext(ExtractorPriorityContext(ExtractorWorkPriority.BACKGROUND, owner, operationTimeoutMs)) {
+        return withContext(ExtractorPriorityContext(ExtractorWorkPriority.RECOMMENDATION, owner, operationTimeoutMs)) {
             adapter.relatedTracks(videoUrl)
         }
     }
