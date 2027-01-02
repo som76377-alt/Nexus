@@ -1667,7 +1667,7 @@ class MainActivity : Activity() {
                                     }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
-                                } catch (error: Exception) {
+                                } catch (error: Throwable) {
                                     android.util.Log.w("NexusRecommendations", "For You refresh failed", error)
                                 }
                             }
