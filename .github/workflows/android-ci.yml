@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       YOUTUBE_DATA_API_KEY: ${{ secrets.YOUTUBE_DATA_API_KEY }}
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
     steps:
       - name: Check out source
         uses: actions/checkout@v6
