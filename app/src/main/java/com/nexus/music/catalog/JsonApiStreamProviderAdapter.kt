@@ -71,14 +71,16 @@ class PipedStreamProviderAdapter(
                 if (item.optString("type") != "stream") continue
                 val rawUrl = item.optString("url").let { if (it.startsWith("/")) "https://www.youtube.com$it" else it }
                 val id = JsonApiStreamProviderAdapter.youtubeId(rawUrl) ?: continue
+                val metadata = TrackMetadataNormalizer.normalize(item.optString("title"), item.optString("uploader"))
                 add(
                     CatalogTrack(
                         url = JsonApiStreamProviderAdapter.youtubeUrl(id),
-                        title = item.optString("title").takeIf(String::isNotBlank).orEmpty(),
-                        artist = item.optString("uploader").takeIf(String::isNotBlank),
+                        title = metadata.title,
+                        artist = metadata.artist,
                         thumbnailUrl = item.optString("thumbnail").takeIf(CatalogUrlValidator::isValidHttpsUrl),
                         durationSeconds = item.optLong("duration", -1L).takeIf { it >= 0L },
-                        viewCount = item.optLong("views", -1L).takeIf { it >= 0L }
+                        viewCount = item.optLong("views", -1L).takeIf { it >= 0L },
+                        uploader = metadata.uploader
                     )
                 )
             }
@@ -102,16 +104,18 @@ class PipedStreamProviderAdapter(
             preferLowBitrate = preferLowBitrate()
         ) ?: throw ProviderContentException("Piped returned no directly playable original audio stream.")
 
+        val metadata = TrackMetadataNormalizer.normalize(json.optString("title"), json.optString("uploader"))
         return ResolvedAudio(
             sourceUrl = JsonApiStreamProviderAdapter.youtubeUrl(videoId),
-            title = json.optString("title").takeIf(String::isNotBlank).orEmpty(),
-            artist = json.optString("uploader").takeIf(String::isNotBlank),
+            title = metadata.title,
+            artist = metadata.artist,
             thumbnailUrl = json.optString("thumbnailUrl").takeIf(CatalogUrlValidator::isValidHttpsUrl),
             durationSeconds = json.optLong("duration", -1L).takeIf { it >= 0L },
             audioUrl = selected.getString("url"),
             averageBitrate = selected.optInt("bitrate", 0).takeIf { it > 0 },
             mimeType = selected.optString("mimeType").takeIf(String::isNotBlank),
-            requestHeaders = parseSelectedStreamHeaders(selected)
+            requestHeaders = parseSelectedStreamHeaders(selected),
+            uploader = metadata.uploader
         )
     }
 }
@@ -150,14 +154,16 @@ class InvidiousStreamProviderAdapter(
                 val thumbnail = (0 until thumbnails.length())
                     .mapNotNull(thumbnails::optJSONObject)
                     .firstNotNullOfOrNull { it.optString("url").takeIf(CatalogUrlValidator::isValidHttpsUrl) }
+                val metadata = TrackMetadataNormalizer.normalize(item.optString("title"), item.optString("author"))
                 add(
                     CatalogTrack(
                         url = JsonApiStreamProviderAdapter.youtubeUrl(id),
-                        title = item.optString("title").takeIf(String::isNotBlank).orEmpty(),
-                        artist = item.optString("author").takeIf(String::isNotBlank),
+                        title = metadata.title,
+                        artist = metadata.artist,
                         thumbnailUrl = thumbnail,
                         durationSeconds = item.optLong("lengthSeconds", -1L).takeIf { it >= 0L },
-                        viewCount = item.optLong("viewCount", -1L).takeIf { it >= 0L }
+                        viewCount = item.optLong("viewCount", -1L).takeIf { it >= 0L },
+                        uploader = metadata.uploader
                     )
                 )
             }
@@ -186,16 +192,18 @@ class InvidiousStreamProviderAdapter(
             .mapNotNull(thumbnails::optJSONObject)
             .firstNotNullOfOrNull { it.optString("url").takeIf(CatalogUrlValidator::isValidHttpsUrl) }
 
+        val metadata = TrackMetadataNormalizer.normalize(json.optString("title"), json.optString("author"))
         return ResolvedAudio(
             sourceUrl = JsonApiStreamProviderAdapter.youtubeUrl(videoId),
-            title = json.optString("title").takeIf(String::isNotBlank).orEmpty(),
-            artist = json.optString("author").takeIf(String::isNotBlank),
+            title = metadata.title,
+            artist = metadata.artist,
             thumbnailUrl = thumbnail,
             durationSeconds = json.optLong("lengthSeconds", -1L).takeIf { it >= 0L },
             audioUrl = selected.getString("url"),
             averageBitrate = selected.optInt("bitrate", 0).takeIf { it > 0 },
             mimeType = selected.optString("type").takeIf(String::isNotBlank),
-            requestHeaders = parseSelectedStreamHeaders(selected)
+            requestHeaders = parseSelectedStreamHeaders(selected),
+            uploader = metadata.uploader
         )
     }
 }

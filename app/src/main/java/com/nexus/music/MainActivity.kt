@@ -68,6 +68,7 @@ import com.nexus.music.catalog.HomeDiscoveryCacheStore
 import com.nexus.music.catalog.HomeShelfRefreshRunner
 import com.nexus.music.catalog.HomeShelfSnapshot
 import com.nexus.music.catalog.HomeShelfSpec
+import com.nexus.music.catalog.RecommendationCardOrder
 import com.nexus.music.catalog.refreshedHomeShelfSnapshot
 import com.nexus.music.rooms.ListeningRoomScreen
 import com.nexus.music.playback.PlaybackConnection
@@ -196,6 +197,17 @@ class MainActivity : Activity() {
     private var homePageLoading = false
     private var homeDiscoveryExcludedIds: Set<String> = emptySet()
     private val homeSnapshots = mutableMapOf<String, HomeShelfSnapshot>()
+    private data class RecommendationTilePlacement(
+        val track: CatalogTrack,
+        val tile: View,
+        val row: LinearLayout,
+        val horizontal: android.widget.HorizontalScrollView,
+        val index: Int,
+        val scrollX: Int
+    )
+    private val recommendationTilePlacements = mutableListOf<RecommendationTilePlacement>()
+    private val dismissedRecommendationPlacements = mutableMapOf<String, List<RecommendationTilePlacement>>()
+    private val blockedRecommendationPlacements = mutableMapOf<String, List<RecommendationTilePlacement>>()
     private val audioPrefetch by lazy {
         AudioPrefetchCoordinator(
             scope = activityScope,
@@ -1725,6 +1737,9 @@ class MainActivity : Activity() {
     }
 
     private fun renderRecommendationLoading() {
+        recommendationTilePlacements.clear()
+        dismissedRecommendationPlacements.clear()
+        blockedRecommendationPlacements.clear()
         homeShelvesContainer.removeAllViews()
         addRecommendationHeader()
         homeShelvesContainer.addView(
@@ -1964,7 +1979,18 @@ class MainActivity : Activity() {
             val start = nextTrackIndex
             val end = minOf(nextTrackIndex + HOME_SHELF_VISIBLE_LIMIT, tracks.size)
             while (nextTrackIndex < end) {
-                row.addView(buildRecommendationTile(tracks[nextTrackIndex]))
+                val track = tracks[nextTrackIndex]
+                val tile = buildRecommendationTile(track)
+                val index = row.childCount
+                row.addView(tile)
+                recommendationTilePlacements += RecommendationTilePlacement(
+                    track = track,
+                    tile = tile,
+                    row = row,
+                    horizontal = horizontal,
+                    index = index,
+                    scrollX = horizontal.scrollX
+                )
                 nextTrackIndex++
             }
             // The first batch is recorded by renderRecommendationTiles/appendHomeShelves.
@@ -2026,9 +2052,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(158), -2).apply { marginEnd = dp(14) }
         }
         tile.setOnLongClickListener {
-            homeDiscoveryMemory.recordNotInterested(track)
-            Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
-            loadHomeShelves(reroll = true)
+            dismissRecommendationSong(track, tile)
             true
         }
         val artFrame = FrameLayout(this)
@@ -2051,9 +2075,7 @@ class MainActivity : Activity() {
         }
         artFrame.addView(art, FrameLayout.LayoutParams(-1, -1))
         artFrame.setOnLongClickListener {
-            homeDiscoveryMemory.recordNotInterested(track)
-            Toast.makeText(this@MainActivity, "We'll show you less like this.", Toast.LENGTH_SHORT).show()
-            loadHomeShelves(reroll = true)
+            dismissRecommendationSong(track, tile)
             true
         }
         artFrame.setOnClickListener { startResolvingTrack(track) }
@@ -2069,7 +2091,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setOnClickListener { startResolvingTrack(track) }
                 addView(text(track.title.ifBlank { "Untitled" }, 13f, primaryText, bold = true, maxLines = 2))
-                addView(text(track.artist ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
+                addView(text(track.artist ?: track.uploader ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
                     setPadding(0, dp(3), 0, 0)
                 })
             },
@@ -2083,7 +2105,7 @@ class MainActivity : Activity() {
             minWidth = dp(36)
             minHeight = dp(44)
             contentDescription = "More actions for " + track.title
-            setOnClickListener { showTrackMenu(this, track) }
+            setOnClickListener { showTrackMenu(this, track, tile) }
         })
         tile.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         return tile
@@ -2112,7 +2134,7 @@ class MainActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener { startResolvingTrack(track) }
-            contentDescription = "Play ${track.title.ifBlank { "Untitled" }} by ${track.artist ?: "Unknown artist"}"
+            contentDescription = "Play ${track.title.ifBlank { "Untitled" }} by ${track.artist ?: track.uploader ?: "Unknown artist"}"
         }
         val thumbnail = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -2128,7 +2150,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, 0, 0)
         }
         details.addView(text(track.title.ifBlank { "Untitled" }, 14f, primaryText, bold = true, maxLines = 2))
-        details.addView(text(track.artist ?: "Unknown artist", 12f, secondaryText, maxLines = 1).apply {
+        details.addView(text(track.artist ?: track.uploader ?: "Unknown artist", 12f, secondaryText, maxLines = 1).apply {
             setPadding(0, dp(5), 0, 0)
         })
         val metadata = listOfNotNull(
@@ -2152,11 +2174,93 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun showTrackMenu(anchor: View, track: CatalogTrack) {
+    private fun removeRecommendationCards(
+        predicate: (RecommendationTilePlacement) -> Boolean
+    ): List<RecommendationTilePlacement> {
+        val removed = recommendationTilePlacements.filter(predicate).map { placement ->
+            placement.copy(
+                index = placement.row.indexOfChild(placement.tile).coerceAtLeast(0),
+                scrollX = placement.horizontal.scrollX
+            )
+        }.sortedWith(compareBy<RecommendationTilePlacement> { it.row.hashCode() }.thenBy { it.index })
+        removed.forEach { placement ->
+            placement.row.removeView(placement.tile)
+            recommendationTilePlacements.removeAll { it.tile === placement.tile }
+        }
+        return removed
+    }
+
+    private fun restoreRecommendationCards(removed: List<RecommendationTilePlacement>) {
+        removed.groupBy { it.row }.forEach { (row, placements) ->
+            placements.sortedBy { it.index }.forEach { placement ->
+                val index = RecommendationCardOrder.insertionIndex(row.childCount, placement.index)
+                row.addView(placement.tile, index)
+                placement.horizontal.scrollTo(placement.scrollX, 0)
+                recommendationTilePlacements += placement
+            }
+        }
+    }
+
+    private fun dismissRecommendationSong(track: CatalogTrack, tile: View? = null) {
+        homeDiscoveryMemory.recordNotInterested(track)
+        val removed = removeRecommendationCards { placement ->
+            if (tile != null) placement.tile === tile
+            else placement.track.url == track.url
+        }
+        dismissedRecommendationPlacements[track.url] =
+            (dismissedRecommendationPlacements[track.url].orEmpty() + removed).distinctBy { it.tile }
+        AlertDialog.Builder(this)
+            .setTitle("Song hidden")
+            .setMessage("Only this card is hidden. The artist remains in your recommendations.")
+            .setPositiveButton("Undo") { _, _ ->
+                homeDiscoveryMemory.undoNotInterested(track)
+                restoreRecommendationCards(dismissedRecommendationPlacements.remove(track.url).orEmpty())
+            }
+            .setNegativeButton("Done", null)
+            .show()
+    }
+
+    private fun blockRecommendationArtist(track: CatalogTrack) {
+        if (!homeDiscoveryMemory.recordBlockArtist(track)) return
+        val artistKey = track.artist?.trim()?.lowercase().orEmpty()
+        val removed = removeRecommendationCards {
+            it.track.artist?.trim()?.lowercase() == artistKey
+        }
+        blockedRecommendationPlacements[artistKey] =
+            (blockedRecommendationPlacements[artistKey].orEmpty() + removed).distinctBy { it.tile }
+        AlertDialog.Builder(this)
+            .setTitle("Artist blocked")
+            .setMessage("Songs attributed to ${track.artist} will be filtered from recommendations. Other artists are unaffected.")
+            .setPositiveButton("Undo") { _, _ ->
+                homeDiscoveryMemory.undoBlockArtist(track)
+                restoreRecommendationCards(blockedRecommendationPlacements.remove(artistKey).orEmpty())
+            }
+            .setNegativeButton("Done", null)
+            .show()
+    }
+
+    private fun undoRecommendationDismissal(track: CatalogTrack) {
+        homeDiscoveryMemory.undoNotInterested(track)
+        restoreRecommendationCards(dismissedRecommendationPlacements.remove(track.url).orEmpty())
+        Toast.makeText(this, "Song restored.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun unblockRecommendationArtist(track: CatalogTrack) {
+        if (!homeDiscoveryMemory.undoBlockArtist(track)) return
+        val artistKey = track.artist?.trim()?.lowercase().orEmpty()
+        restoreRecommendationCards(blockedRecommendationPlacements.remove(artistKey).orEmpty())
+        Toast.makeText(this, "Artist unblocked.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showTrackMenu(anchor: View, track: CatalogTrack, recommendationTile: View? = null) {
         PopupMenu(this, anchor).apply {
             menu.add(if (libraryStore.isSaved(track)) "Remove from Saved" else "Save")
             menu.add(if (libraryStore.isWatchLater(track)) "Remove from Watch later" else "Watch later")
             menu.add("Add to playlist")
+            menu.add(if (homeDiscoveryMemory.isNotInterested(track)) "Undo Not interested" else "Not interested")
+            if (track.artist != null) {
+                menu.add(if (homeDiscoveryMemory.isArtistBlocked(track)) "Unblock artist" else "Block artist")
+            }
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Save" -> {
@@ -2174,6 +2278,10 @@ class MainActivity : Activity() {
                     }
                     "Remove from Watch later" -> libraryStore.removeFromWatchLater(track)
                     "Add to playlist" -> showPlaylistChooser(track)
+                    "Not interested" -> dismissRecommendationSong(track, recommendationTile)
+                    "Undo Not interested" -> undoRecommendationDismissal(track)
+                    "Block artist" -> blockRecommendationArtist(track)
+                    "Unblock artist" -> unblockRecommendationArtist(track)
                 }
                 true
             }
@@ -2305,7 +2413,8 @@ class MainActivity : Activity() {
             artist = audio.artist,
             thumbnailUrl = audio.thumbnailUrl,
             durationSeconds = audio.durationSeconds,
-            viewCount = null
+            viewCount = null,
+            uploader = audio.uploader
         )
         libraryStore.recordPlayed(playedTrack)
         homeDiscoveryMemory.recordPlayed(playedTrack)
