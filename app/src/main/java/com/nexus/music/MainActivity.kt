@@ -1619,24 +1619,57 @@ class MainActivity : Activity() {
                         )
                         if (!forYouBuildStarted) {
                             forYouBuildStarted = true
-                            activityScope.launch {
-                            val ranked = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
-                                buildForYouRecommendations(catalog, recentTracks, savedTracks, generation)
-                            }.orEmpty()
-                            if (generation != recommendationsGeneration || isFinishing || isDestroyed) return@launch
-                            lastForYouResult = ranked.map { it.track }
-                            recommendationReasons = ranked.associate { it.track.url to it.reason }
-                            withContext(Dispatchers.IO) {
-                                val previous = runCatching { homeCache.read("for-you") }.getOrNull()
-                                homeCache.write(
-                                    "for-you",
-                                    refreshedHomeShelfSnapshot(
-                                        previous, System.currentTimeMillis(), lastForYouResult,
-                                        HOME_POOL_LIMIT, HOME_SHELF_VISIBLE_LIMIT, HOME_HISTORY_LIMIT
+                            // This job is a child of the current Home load. Reroll cancels
+                            // the parent job and therefore this recommendation work as well.
+                            launch {
+                                try {
+                                    var latestPartial = lastForYouResult
+                                    val fresh = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
+                                        buildForYouRecommendations(
+                                            catalog, recentTracks, savedTracks, generation
+                                        ) { partial ->
+                                            if (generation == recommendationsGeneration &&
+                                                !isFinishing && !isDestroyed && partial.isNotEmpty()
+                                            ) {
+                                                latestPartial = partial.map { it.track }
+                                                lastForYouResult = latestPartial
+                                                recommendationReasons = partial.associate {
+                                                    it.track.url to it.reason
+                                                }
+                                                replacePickedForYouShelf(latestPartial, generation)
+                                            }
+                                        }
+                                    }.orEmpty()
+                                    if (generation != recommendationsGeneration || isFinishing || isDestroyed) {
+                                        return@launch
+                                    }
+                                    val resolved = ForYouResultPolicy.keepCachedWhenEmpty(
+                                        latestPartial, fresh.map { it.track }
                                     )
-                                )
-                            }
-                            replacePickedForYouShelf(lastForYouResult, generation)
+                                    if (resolved.isNotEmpty()) {
+                                        lastForYouResult = resolved
+                                        if (fresh.isNotEmpty()) {
+                                            recommendationReasons = fresh.associate {
+                                                it.track.url to it.reason
+                                            }
+                                        }
+                                        withContext(Dispatchers.IO) {
+                                            val previous = runCatching { homeCache.read("for-you") }.getOrNull()
+                                            homeCache.write(
+                                                "for-you",
+                                                refreshedHomeShelfSnapshot(
+                                                    previous, System.currentTimeMillis(), resolved,
+                                                    HOME_POOL_LIMIT, HOME_SHELF_VISIBLE_LIMIT, HOME_HISTORY_LIMIT
+                                                )
+                                            )
+                                        }
+                                        replacePickedForYouShelf(resolved, generation)
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    android.util.Log.w("NexusRecommendations", "For You refresh failed", error)
+                                }
                             }
                         }
                     } else {
@@ -1754,7 +1787,8 @@ class MainActivity : Activity() {
         catalog: YoutubeCatalogRepository,
         recentTracks: List<CatalogTrack>,
         savedTracks: List<CatalogTrack>,
-        generation: Long
+        generation: Long,
+        onPartialResult: (List<RankedForYouTrack>) -> Unit = {}
     ): List<RankedForYouTrack> {
         val signals = ListeningSignalReader.recent(this)
         if (generation != recommendationsGeneration) return emptyList()
@@ -1777,6 +1811,46 @@ class MainActivity : Activity() {
 
         val candidateGroups = mutableListOf<List<CatalogTrack>>()
         val bucket = DiscoveryBucket("for-you", "Picked for you", "music", YoutubeSearchScope.MUSIC_SONGS)
+
+        fun rankCollectedCandidates(): List<RankedForYouTrack> {
+            val interleaved = buildList {
+                var index = 0
+                while (candidateGroups.any { index < it.size }) {
+                    candidateGroups.forEach { group -> group.getOrNull(index)?.let(::add) }
+                    index++
+                }
+            }
+            val heardUrls = signals.asSequence()
+                .filter { it.eventType == "PLAYBACK" }
+                .mapTo(mutableSetOf()) { it.trackUrl }
+            heardUrls += recentTracks.map { it.url }
+            heardUrls += savedTracks.map { it.url }
+            val savedIdentityKeys = savedTracks.mapTo(hashSetOf()) {
+                TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader, it.url)
+            }
+            val memory = homeDiscoveryMemory.snapshot()
+            return RecommendationRanker.rank(
+                candidates = interleaved,
+                signals = signals,
+                recentSeedArtists = bestRecentSeeds.mapNotNull { it.artist }.toSet(),
+                savedSeedArtists = bestSavedSeeds.mapNotNull { it.artist }.toSet(),
+                heardTrackUrls = heardUrls,
+                dismissedTrackUrls = memory.dismissedTrackUrls,
+                blockedArtists = memory.dislikedArtists,
+                dismissedTrackIdentityKeys = memory.dismissedTrackIdentityKeys,
+                savedTrackIdentityKeys = savedIdentityKeys,
+                limit = 20,
+                maxPerCreator = 2
+            )
+        }
+
+        fun publishPartial() {
+            if (generation == recommendationsGeneration) {
+                val partial = rankCollectedCandidates()
+                if (partial.isNotEmpty()) onPartialResult(partial)
+            }
+        }
+
         for (seed in seeds) {
             if (generation != recommendationsGeneration) break
             val related = try {
@@ -1792,6 +1866,7 @@ class MainActivity : Activity() {
                 emptyList()
             }
             candidateGroups += filterHomeCandidates(related, bucket)
+            publishPartial()
         }
 
         if (BuildConfig.LASTFM_API_KEY.isNotBlank() && generation == recommendationsGeneration) {
@@ -1824,41 +1899,11 @@ class MainActivity : Activity() {
                     emptyList()
                 }
                 candidateGroups += filterHomeCandidates(found, bucket)
+                publishPartial()
             }
         }
         if (generation != recommendationsGeneration) return emptyList()
-
-        // Round-robin the per-seed result lists so one prolific seed cannot crowd out
-        // discoveries from the others. Ranker preserves this source order for score ties.
-        val interleaved = buildList {
-            var index = 0
-            while (candidateGroups.any { index < it.size }) {
-                candidateGroups.forEach { group -> group.getOrNull(index)?.let(::add) }
-                index++
-            }
-        }
-        val heardUrls = signals.asSequence()
-            .filter { it.eventType == "PLAYBACK" }
-            .mapTo(mutableSetOf()) { it.trackUrl }
-        heardUrls += recentTracks.map { it.url }
-        heardUrls += savedTracks.map { it.url }
-        val savedIdentityKeys = savedTracks.mapTo(hashSetOf()) {
-            TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader, it.url)
-        }
-        val memory = homeDiscoveryMemory.snapshot()
-        return RecommendationRanker.rank(
-            candidates = interleaved,
-            signals = signals,
-            recentSeedArtists = bestRecentSeeds.mapNotNull { it.artist }.toSet(),
-            savedSeedArtists = bestSavedSeeds.mapNotNull { it.artist }.toSet(),
-            heardTrackUrls = heardUrls,
-            dismissedTrackUrls = memory.dismissedTrackUrls,
-            blockedArtists = memory.dislikedArtists,
-            dismissedTrackIdentityKeys = memory.dismissedTrackIdentityKeys,
-            savedTrackIdentityKeys = savedIdentityKeys,
-            limit = 20,
-            maxPerCreator = 2
-        )
+        return rankCollectedCandidates()
     }
 
     private fun appendDynamicArtistShelves(
