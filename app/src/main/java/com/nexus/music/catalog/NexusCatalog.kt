@@ -27,6 +27,14 @@ object NexusCatalog {
             }
         }
 
+    /** Uses NewPipe's native related-items feed; no other provider is substituted here. */
+    suspend fun relatedTracks(context: Context, videoUrl: String): List<CatalogTrack> {
+        repository(context)
+        val adapter = sharedSearchAdapters.firstOrNull { it.provider == StreamProvider.NEWPIPE }
+            as? NewPipeStreamProviderAdapter ?: NewPipeStreamProviderAdapter()
+        return adapter.relatedTracks(videoUrl)
+    }
+
     fun searchSources(context: Context, scope: YoutubeSearchScope): List<SearchSource> {
         val repository = repository(context)
         val newPipe = sharedSearchAdapters.firstOrNull { it.provider == StreamProvider.NEWPIPE }
