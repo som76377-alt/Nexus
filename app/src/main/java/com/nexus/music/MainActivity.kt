@@ -65,6 +65,8 @@ import com.nexus.music.catalog.RepositorySearchSource
 import com.nexus.music.catalog.YoutubeCatalogRepository
 import com.nexus.music.catalog.YoutubeSearchScope
 import com.nexus.music.catalog.ExtractorWorkPriority
+import com.nexus.music.catalog.ExtractorWorkPreemptedException
+import com.nexus.music.catalog.TrackMetadataNormalizer
 import com.nexus.music.catalog.HomeDiscoveryEngine
 import com.nexus.music.catalog.HomeDiscoveryMemoryStore
 import com.nexus.music.catalog.HomeDiscoveryCacheStore
@@ -103,6 +105,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import kotlin.random.Random
 
@@ -189,6 +192,7 @@ class MainActivity : Activity() {
     private var pickedForYouSection: LinearLayout? = null
     private val displayedRecommendationIds = LinkedHashSet<String>()
     private var recommendationReasons: Map<String, String> = emptyMap()
+    private var lastForYouResult: List<CatalogTrack> = emptyList()
     private val searchResultCache = LinkedHashMap<String, List<CatalogTrack>>()
     private val recommendationHistoryWriteMutex = Mutex()
     private var recommendationsGeneration = 0L
@@ -1520,6 +1524,11 @@ class MainActivity : Activity() {
                         libraryStore.savedTracks()
                     )
                 }
+                if (initialPage) {
+                    lastForYouResult = withContext(Dispatchers.IO) {
+                        runCatching { homeCache.read("for-you")?.pool.orEmpty() }.getOrDefault(emptyList())
+                    }
+                }
                 val cachedById = withContext(Dispatchers.IO) {
                     page.mapNotNull { spec ->
                         val snapshot = runCatching { homeCache.read(spec.id) }.getOrNull()
@@ -1567,7 +1576,7 @@ class MainActivity : Activity() {
                     rememberDisplayedRecommendations(appendedTracks)
                 }
 
-                suspend fun renderLoadedFeed() {
+                fun renderLoadedFeed() {
                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
                     val loadedSpecs = homeShelfSpecs.take(nextHomeShelfIndex)
                     val discoveryMemory = homeDiscoveryMemory.snapshot()
@@ -1589,22 +1598,35 @@ class MainActivity : Activity() {
                             listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
                         )
                     }
-                    val forYouRanked = buildForYouRecommendations(
-                        catalog = catalog,
-                        recentTracks = recentTracks,
-                        savedTracks = savedTracks,
-                        generation = generation
-                    )
-                    val forYou = forYouRanked.map { it.track }
-                    val forYouReasons = forYouRanked.associate { it.track.url to it.reason }
                     if (initialPage) {
-                        // The first page owns the initial feed render. Later pages append
-                        // only their new shelves and never rebuild existing rows.
-                        renderedShelfIds += renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds, forYouReasons)
+                        // Render cached For You and other shelves immediately; discovery work
+                        // runs independently and can never hold the first Home frame.
+                        renderedShelfIds += renderDiscoveryResults(
+                            shelves, bucketResults, generation, lastForYouResult, excludedIds, emptyMap()
+                        )
+                        activityScope.launch {
+                            val ranked = withTimeoutOrNull(FOR_YOU_OVERALL_TIMEOUT_MS) {
+                                buildForYouRecommendations(catalog, recentTracks, savedTracks, generation)
+                            }.orEmpty()
+                            if (generation != recommendationsGeneration || isFinishing || isDestroyed) return@launch
+                            lastForYouResult = ranked.map { it.track }
+                            recommendationReasons = ranked.associate { it.track.url to it.reason }
+                            withContext(Dispatchers.IO) {
+                                val previous = runCatching { homeCache.read("for-you") }.getOrNull()
+                                homeCache.write(
+                                    "for-you",
+                                    refreshedHomeShelfSnapshot(
+                                        previous, System.currentTimeMillis(), lastForYouResult,
+                                        HOME_POOL_LIMIT, HOME_SHELF_VISIBLE_LIMIT, HOME_HISTORY_LIMIT
+                                    )
+                                )
+                            }
+                            replacePickedForYouShelf(lastForYouResult, generation)
+                        }
                     } else {
                         appendHomeShelves(page)
                     }
-                    hasRenderedFeed = forYou.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
+                    hasRenderedFeed = lastForYouResult.isNotEmpty() || bucketResults.values.any { it.isNotEmpty() }
                 }
 
                 if (cachedById.isNotEmpty()) renderLoadedFeed()
@@ -1737,46 +1759,93 @@ class MainActivity : Activity() {
         val seeds = (bestRecentSeeds + bestSavedSeeds).distinctBy { it.url }.take(4)
         if (seeds.isEmpty()) return emptyList()
 
-        val newPipeCandidates = seeds.flatMap { seed ->
-            if (generation != recommendationsGeneration) return@flatMap emptyList()
-            runCatching { NexusCatalog.relatedTracks(this, seed.url) }.getOrDefault(emptyList())
-        }
-        val lastFmCandidates = if (BuildConfig.LASTFM_API_KEY.isNotBlank()) {
-            val similar = LastFmSimilarTrackSource(BuildConfig.LASTFM_API_KEY)
-                .similarTracks(seeds, limit = 8)
-            similar.take(4).flatMap { item ->
-                if (generation != recommendationsGeneration) return@flatMap emptyList()
-                runCatching {
-                    catalog.searchWithPriority(
-                        "${item.artist} ${item.title} official audio",
-                        YoutubeSearchScope.MUSIC_SONGS,
-                        ExtractorWorkPriority.BACKGROUND,
-                        operationTimeoutMs = 7_000L
-                    )
-                }.getOrDefault(emptyList())
+        val candidateGroups = mutableListOf<List<CatalogTrack>>()
+        val bucket = DiscoveryBucket("for-you", "Picked for you", "music", YoutubeSearchScope.MUSIC_SONGS)
+        for (seed in seeds) {
+            if (generation != recommendationsGeneration) break
+            val related = try {
+                withTimeoutOrNull(FOR_YOU_REQUEST_TIMEOUT_MS) {
+                    NexusCatalog.relatedTracks(this, seed.url, FOR_YOU_REQUEST_TIMEOUT_MS)
+                }.orEmpty()
+            } catch (_: ExtractorWorkPreemptedException) {
+                // Playback took the extractor lease. Skip this seed, not the whole feed.
+                emptyList()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
             }
-        } else emptyList()
+            candidateGroups += filterHomeCandidates(related, bucket)
+        }
 
+        if (BuildConfig.LASTFM_API_KEY.isNotBlank() && generation == recommendationsGeneration) {
+            val similar = try {
+                withTimeoutOrNull(FOR_YOU_LASTFM_TIMEOUT_MS) {
+                    LastFmSimilarTrackSource(BuildConfig.LASTFM_API_KEY)
+                        .similarTracks(seeds, limit = 8)
+                }.orEmpty()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (item in similar.take(4)) {
+                if (generation != recommendationsGeneration) break
+                val found = try {
+                    withTimeoutOrNull(FOR_YOU_REQUEST_TIMEOUT_MS) {
+                        catalog.searchWithPriority(
+                            "${item.artist} ${item.title} official audio",
+                            YoutubeSearchScope.MUSIC_SONGS,
+                            ExtractorWorkPriority.BACKGROUND,
+                            operationTimeoutMs = FOR_YOU_REQUEST_TIMEOUT_MS
+                        )
+                    }.orEmpty()
+                } catch (_: ExtractorWorkPreemptedException) {
+                    emptyList()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                candidateGroups += filterHomeCandidates(found, bucket)
+            }
+        }
         if (generation != recommendationsGeneration) return emptyList()
+
+        // Round-robin the per-seed result lists so one prolific seed cannot crowd out
+        // discoveries from the others. Ranker preserves this source order for score ties.
+        val interleaved = buildList {
+            var index = 0
+            while (candidateGroups.any { index < it.size }) {
+                candidateGroups.forEach { group -> group.getOrNull(index)?.let(::add) }
+                index++
+            }
+        }
         val heardUrls = signals.asSequence()
             .filter { it.eventType == "PLAYBACK" }
             .mapTo(mutableSetOf()) { it.trackUrl }
         heardUrls += recentTracks.map { it.url }
+        heardUrls += savedTracks.map { it.url }
+        val savedIdentityKeys = savedTracks.mapTo(hashSetOf()) {
+            TrackMetadataNormalizer.identityKey(it.title, it.artist, it.uploader, it.url)
+        }
         val memory = homeDiscoveryMemory.snapshot()
         return RecommendationRanker.rank(
-            candidates = newPipeCandidates + lastFmCandidates,
+            candidates = interleaved,
             signals = signals,
             recentSeedArtists = bestRecentSeeds.mapNotNull { it.artist }.toSet(),
             savedSeedArtists = bestSavedSeeds.mapNotNull { it.artist }.toSet(),
             heardTrackUrls = heardUrls,
             dismissedTrackUrls = memory.dismissedTrackUrls,
             blockedArtists = memory.dislikedArtists,
+            dismissedTrackIdentityKeys = memory.dismissedTrackIdentityKeys,
+            savedTrackIdentityKeys = savedIdentityKeys,
             limit = 20,
             maxPerCreator = 2
         )
     }
 
-    private fun appendDynamicArtistShelves(
+    private companion object {\n        const val FOR_YOU_REQUEST_TIMEOUT_MS = 5_500L\n        const val FOR_YOU_LASTFM_TIMEOUT_MS = 6_500L\n        const val FOR_YOU_OVERALL_TIMEOUT_MS = 20_000L\n    }\n\n    private fun appendDynamicArtistShelves(
         sourcePage: List<HomeShelfSpec>,
         recentTracks: List<CatalogTrack>,
         savedTracks: List<CatalogTrack>
