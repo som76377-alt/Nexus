@@ -48,7 +48,8 @@ internal object HomeDiscoveryPlanCodec {
 
     fun encode(plan: List<HomeShelfSpec>): String = plan.joinToString("\n") { spec ->
         listOf(spec.id, spec.title, spec.query, spec.scope.name).joinToString(".") { value ->
-            Base64.encodeToString(value.toByteArray(Charsets.UTF_8), FLAGS)
+            java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.toByteArray(Charsets.UTF_8))
         }
     }
 
@@ -57,7 +58,7 @@ internal object HomeDiscoveryPlanCodec {
         .mapNotNull { line ->
             runCatching {
                 val fields = line.split(".").map { encoded ->
-                    String(Base64.decode(encoded, FLAGS), Charsets.UTF_8)
+                    String(java.util.Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
                 }
                 if (fields.size != 4) return@runCatching null
                 HomeShelfSpec(
