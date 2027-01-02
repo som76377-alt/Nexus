@@ -51,9 +51,12 @@ import com.nexus.music.ui.DebugJankMonitor
 import com.nexus.music.ui.HomeDiscoveryCategory
 import com.nexus.music.ui.HomeDiscoveryGroup
 import com.nexus.music.recommendations.GenreBucket
-import com.nexus.music.recommendations.RecommendationMixer
 import com.nexus.music.recommendations.RecommendationHistoryStore
 import com.nexus.music.recommendations.RecommendationCacheStore
+import com.nexus.music.recommendations.ListeningSignalReader
+import com.nexus.music.recommendations.LastFmSimilarTrackSource
+import com.nexus.music.recommendations.RecommendationRanker
+import com.nexus.music.recommendations.RankedForYouTrack
 import com.nexus.music.catalog.ResolvedAudio
 import com.nexus.music.catalog.AudioNetworkPolicy
 import com.nexus.music.catalog.NexusCatalog
@@ -185,6 +188,7 @@ class MainActivity : Activity() {
     private var recommendationStatusText: TextView? = null
     private var pickedForYouSection: LinearLayout? = null
     private val displayedRecommendationIds = LinkedHashSet<String>()
+    private var recommendationReasons: Map<String, String> = emptyMap()
     private val searchResultCache = LinkedHashMap<String, List<CatalogTrack>>()
     private val recommendationHistoryWriteMutex = Mutex()
     private var recommendationsGeneration = 0L
@@ -1563,7 +1567,7 @@ class MainActivity : Activity() {
                     rememberDisplayedRecommendations(appendedTracks)
                 }
 
-                fun renderLoadedFeed() {
+                suspend fun renderLoadedFeed() {
                     if (generation != recommendationsGeneration || isFinishing || isDestroyed) return
                     val loadedSpecs = homeShelfSpecs.take(nextHomeShelfIndex)
                     val discoveryMemory = homeDiscoveryMemory.snapshot()
@@ -1585,24 +1589,18 @@ class MainActivity : Activity() {
                             listOf(DiscoveryBucket(spec.id, spec.title, spec.query, spec.scope))
                         )
                     }
-                    val rankedTasteTracks = HomeDiscoveryEngine.rankTracks(
-                        tracks = tasteTracks,
-                        memory = discoveryMemory,
+                    val forYouRanked = buildForYouRecommendations(
+                        catalog = catalog,
                         recentTracks = recentTracks,
                         savedTracks = savedTracks,
-                        seed = generation
+                        generation = generation
                     )
-                    val forYou = RecommendationMixer.mix(
-                        tasteTracks = rankedTasteTracks,
-                        genreTracks = bucketResults,
-                        seed = generation,
-                        excludedIds = excludedIds,
-                        limit = 20
-                    )
+                    val forYou = forYouRanked.map { it.track }
+                    val forYouReasons = forYouRanked.associate { it.track.url to it.reason }
                     if (initialPage) {
                         // The first page owns the initial feed render. Later pages append
                         // only their new shelves and never rebuild existing rows.
-                        renderedShelfIds += renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds)
+                        renderedShelfIds += renderDiscoveryResults(shelves, bucketResults, generation, forYou, excludedIds, forYouReasons)
                     } else {
                         appendHomeShelves(page)
                     }
@@ -1714,6 +1712,70 @@ class MainActivity : Activity() {
         }
     }
 
+    private suspend fun buildForYouRecommendations(
+        catalog: YoutubeCatalogRepository,
+        recentTracks: List<CatalogTrack>,
+        savedTracks: List<CatalogTrack>,
+        generation: Long
+    ): List<RankedForYouTrack> {
+        val signals = ListeningSignalReader.recent(this)
+        if (generation != recommendationsGeneration) return emptyList()
+        fun seedValue(track: CatalogTrack): Int {
+            val matching = signals.filter { it.trackUrl == track.url }
+            return matching.sumOf { event ->
+                when {
+                    event.eventType == "PLAYBACK" && event.isNegative -> -5
+                    event.eventType == "PLAYBACK" && event.isPositive && event.replayIndex > 1 -> 8
+                    event.eventType == "PLAYBACK" && event.isPositive -> 5
+                    event.eventType == "SAVE" || event.eventType == "PLAYLIST_ADD" -> 6
+                    else -> 0
+                }
+            }
+        }
+        val bestRecentSeeds = recentTracks.sortedByDescending(::seedValue).take(3)
+        val bestSavedSeeds = savedTracks.sortedByDescending(::seedValue).take(3)
+        val seeds = (bestRecentSeeds + bestSavedSeeds).distinctBy { it.url }.take(5)
+        if (seeds.isEmpty()) return emptyList()
+
+        val newPipeCandidates = seeds.flatMap { seed ->
+            if (generation != recommendationsGeneration) return@flatMap emptyList()
+            runCatching { NexusCatalog.relatedTracks(this, seed.url) }.getOrDefault(emptyList())
+        }
+        val lastFmCandidates = if (BuildConfig.LASTFM_API_KEY.isNotBlank()) {
+            val similar = LastFmSimilarTrackSource(BuildConfig.LASTFM_API_KEY)
+                .similarTracks(seeds, limit = 12)
+            similar.take(6).flatMap { item ->
+                if (generation != recommendationsGeneration) return@flatMap emptyList()
+                runCatching {
+                    catalog.searchWithPriority(
+                        "${item.artist} ${item.title} official audio",
+                        YoutubeSearchScope.MUSIC_SONGS,
+                        ExtractorWorkPriority.BACKGROUND,
+                        operationTimeoutMs = 7_000L
+                    )
+                }.getOrDefault(emptyList())
+            }
+        } else emptyList()
+
+        if (generation != recommendationsGeneration) return emptyList()
+        val heardUrls = signals.asSequence()
+            .filter { it.eventType == "PLAYBACK" }
+            .mapTo(mutableSetOf()) { it.trackUrl }
+        heardUrls += recentTracks.map { it.url }
+        val memory = homeDiscoveryMemory.snapshot()
+        return RecommendationRanker.rank(
+            candidates = newPipeCandidates + lastFmCandidates,
+            signals = signals,
+            recentSeedArtists = bestRecentSeeds.mapNotNull { it.artist }.toSet(),
+            savedSeedArtists = bestSavedSeeds.mapNotNull { it.artist }.toSet(),
+            heardTrackUrls = heardUrls,
+            dismissedTrackUrls = memory.dismissedTrackUrls,
+            blockedArtists = memory.dislikedArtists,
+            limit = 20,
+            maxPerCreator = 2
+        )
+    }
+
     private fun appendDynamicArtistShelves(
         sourcePage: List<HomeShelfSpec>,
         recentTracks: List<CatalogTrack>,
@@ -1753,7 +1815,8 @@ class MainActivity : Activity() {
         bucketResults: Map<String, List<CatalogTrack>>,
         generation: Long,
         forYou: List<CatalogTrack>,
-        excludedIds: Set<String>
+        excludedIds: Set<String>,
+        forYouReasons: Map<String, String>
     ): Set<String> {
         if (generation != recommendationsGeneration || isFinishing || isDestroyed) return emptySet()
         val renderedShelfIds = linkedSetOf<String>()
@@ -1769,6 +1832,7 @@ class MainActivity : Activity() {
                 shelf.title to tracks
             }
         }
+        recommendationReasons = forYouReasons
         renderRecommendationTiles(forYou, shelfTracks)
         return renderedShelfIds
     }
@@ -2094,6 +2158,13 @@ class MainActivity : Activity() {
                 addView(text(track.artist ?: track.uploader ?: "Unknown artist", 11f, secondaryText, maxLines = 1).apply {
                     setPadding(0, dp(3), 0, 0)
                 })
+                if (BuildConfig.DEBUG) {
+                    recommendationReasons[track.url]?.let { reason ->
+                        addView(text("Why: $reason", 9f, secondaryText, maxLines = 2).apply {
+                            setPadding(0, dp(4), 0, 0)
+                        })
+                    }
+                }
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
