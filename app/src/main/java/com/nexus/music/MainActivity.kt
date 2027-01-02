@@ -1503,7 +1503,10 @@ class MainActivity : Activity() {
             tracks.takeIf { it.isNotEmpty() }?.let { spec.title to it }
         }
         lastForYouResult = forYou
+        val previousExcludedIds = homeDiscoveryExcludedIds
         renderRecommendationTiles(forYou, savedShelves)
+        // Painting the saved Home must not mark its own tracks as excluded from this render.
+        homeDiscoveryExcludedIds = previousExcludedIds
         recommendationStatusText?.visibility = View.GONE
     }
 
