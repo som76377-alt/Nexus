@@ -111,6 +111,7 @@ internal object ListeningSignalReader {
         ListeningSignalDatabase.get(context).listeningEvents().recentEvents(limit).map { event ->
             RecommendationSignal(
                 trackUrl = event.trackUrl,
+                title = event.title,
                 artist = event.artist,
                 eventType = event.eventType,
                 isPositive = event.isPositive,
